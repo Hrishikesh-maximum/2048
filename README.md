@@ -54,7 +54,7 @@
     - Marimba/chime tones on merge (pitch dynamically scales with tile value).
     - Triumphant C-major arpeggio fanfare on reaching 2048.
     - Gentle descending minor chime on game over.
-  - Quick mute/unmute toggle button with saved preference.
+  - Quick mute/unmute toggle button with saved preference
 
 ---
 
