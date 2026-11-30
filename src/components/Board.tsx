@@ -1,14 +1,15 @@
 import React, { useRef, useEffect } from 'react';
-import type { Tile, Direction } from '../types/game';
+import type { Tile, Direction, GridSize } from '../types/game';
 import { TileView } from './TileView';
 
 interface BoardProps {
   tiles: Tile[];
   isDark: boolean;
+  gridSize: GridSize;
   onMove: (direction: Direction) => void;
 }
 
-export const Board: React.FC<BoardProps> = ({ tiles, isDark, onMove }) => {
+export const Board: React.FC<BoardProps> = ({ tiles, isDark, gridSize, onMove }) => {
   const boardRef = useRef<HTMLDivElement>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
@@ -64,18 +65,29 @@ export const Board: React.FC<BoardProps> = ({ tiles, isDark, onMove }) => {
     };
   }, [onMove]);
 
+  const gapPercent = gridSize === 6 ? 2 : 2.5;
+  const totalCells = gridSize * gridSize;
+  const cellRadiusClass = gridSize === 6 ? 'rounded-lg sm:rounded-xl' : 'rounded-xl';
+
   return (
     <div className="w-full max-w-[480px] mx-auto select-none touch-none">
       <div
         ref={boardRef}
         className="w-full aspect-square relative rounded-2xl p-[3%] bg-[#bbada0] dark:bg-[#1e293b] shadow-2xl border border-black/10 dark:border-slate-700/60 transition-colors duration-300"
       >
-        {/* Background Grid Cells (4x4 = 16 cells) */}
-        <div className="w-full h-full grid grid-cols-4 grid-rows-4 gap-[2.5%]">
-          {Array.from({ length: 16 }).map((_, index) => (
+        {/* Background Grid Cells (4x4 = 16 or 6x6 = 36 cells) */}
+        <div
+          className="w-full h-full grid"
+          style={{
+            gridTemplateColumns: `repeat(${gridSize}, minmax(0, 1fr))`,
+            gridTemplateRows: `repeat(${gridSize}, minmax(0, 1fr))`,
+            gap: `${gapPercent}%`,
+          }}
+        >
+          {Array.from({ length: totalCells }).map((_, index) => (
             <div
-              key={`bg-cell-${index}`}
-              className="w-full h-full rounded-xl bg-[#cdc1b4]/60 dark:bg-slate-800/80 shadow-inner transition-colors duration-300"
+              key={`bg-cell-${gridSize}-${index}`}
+              className={`w-full h-full ${cellRadiusClass} bg-[#cdc1b4]/60 dark:bg-slate-800/80 shadow-inner transition-colors duration-300`}
             />
           ))}
         </div>
@@ -83,7 +95,7 @@ export const Board: React.FC<BoardProps> = ({ tiles, isDark, onMove }) => {
         {/* Dynamic Interactive Tiles Layer */}
         <div className="absolute inset-[3%] pointer-events-none">
           {tiles.map((tile) => (
-            <TileView key={tile.id} tile={tile} isDark={isDark} />
+            <TileView key={tile.id} tile={tile} isDark={isDark} gridSize={gridSize} />
           ))}
         </div>
       </div>

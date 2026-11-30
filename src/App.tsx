@@ -75,11 +75,13 @@ export const App: React.FC = () => {
   // Main game hook
   const {
     gameState,
+    gridSize,
     bestScore,
     scorePopups,
     handleMove,
     undoLastMove,
     resetGame,
+    changeGridSize,
     continuePlaying,
     canUndo,
   } = useGame(soundEnabled);
@@ -169,6 +171,8 @@ export const App: React.FC = () => {
           moves={gameState.moves}
           timer={gameState.timer}
           scorePopups={scorePopups}
+          gridSize={gridSize}
+          onChangeGridSize={changeGridSize}
         />
 
         {/* Controls Bar */}
@@ -188,6 +192,7 @@ export const App: React.FC = () => {
         <Board
           tiles={gameState.tiles}
           isDark={theme === 'dark'}
+          gridSize={gridSize}
           onMove={handleMove}
         />
 

@@ -71,4 +71,15 @@ describe('Tile Colors & Styling', () => {
     const darkTile2048 = getTileStyle(2048, true);
     expect(darkTile2048.isGoldenGlow).toBe(true);
   });
+
+  it('scales font sizes down appropriately for 6x6 grid', () => {
+    const sixSingle = getTileStyle(2, false, 6);
+    expect(sixSingle.fontSize).toContain('text-xl');
+
+    const sixFourDigit = getTileStyle(2048, false, 6);
+    expect(sixFourDigit.fontSize).toContain('text-sm');
+
+    const sixFiveDigit = getTileStyle(16384, false, 6);
+    expect(sixFiveDigit.fontSize).toContain('text-[11px]');
+  });
 });

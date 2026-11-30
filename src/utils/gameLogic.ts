@@ -1,4 +1,4 @@
-import type { Direction, Tile } from '../types/game';
+import type { Direction, GridSize, Tile } from '../types/game';
 
 let tileCounter = 0;
 
@@ -8,15 +8,15 @@ export function generateTileId(): string {
 }
 
 /**
- * Returns a 4x4 matrix representation of tile values for easy inspection.
+ * Returns a gridSize x gridSize matrix representation of tile values for easy inspection.
  */
-export function getBoardMatrix(tiles: Tile[]): (Tile | null)[][] {
-  const matrix: (Tile | null)[][] = Array(4)
+export function getBoardMatrix(tiles: Tile[], gridSize: GridSize = 4): (Tile | null)[][] {
+  const matrix: (Tile | null)[][] = Array(gridSize)
     .fill(null)
-    .map(() => Array(4).fill(null));
+    .map(() => Array(gridSize).fill(null));
 
   for (const tile of tiles) {
-    if (tile.row >= 0 && tile.row < 4 && tile.col >= 0 && tile.col < 4) {
+    if (tile.row >= 0 && tile.row < gridSize && tile.col >= 0 && tile.col < gridSize) {
       matrix[tile.row][tile.col] = tile;
     }
   }
@@ -27,15 +27,18 @@ export function getBoardMatrix(tiles: Tile[]): (Tile | null)[][] {
 /**
  * Finds all empty (row, col) coordinates.
  */
-export function getEmptyPositions(tiles: Tile[]): { row: number; col: number }[] {
+export function getEmptyPositions(
+  tiles: Tile[],
+  gridSize: GridSize = 4
+): { row: number; col: number }[] {
   const occupied = new Set<string>();
   for (const tile of tiles) {
     occupied.add(`${tile.row},${tile.col}`);
   }
 
   const empty: { row: number; col: number }[] = [];
-  for (let r = 0; r < 4; r++) {
-    for (let c = 0; c < 4; c++) {
+  for (let r = 0; r < gridSize; r++) {
+    for (let c = 0; c < gridSize; c++) {
       if (!occupied.has(`${r},${c}`)) {
         empty.push({ row: r, col: c });
       }
@@ -48,8 +51,8 @@ export function getEmptyPositions(tiles: Tile[]): { row: number; col: number }[]
 /**
  * Spawns a new tile (90% chance of 2, 10% chance of 4) in a random empty position.
  */
-export function spawnRandomTile(tiles: Tile[]): Tile | null {
-  const empty = getEmptyPositions(tiles);
+export function spawnRandomTile(tiles: Tile[], gridSize: GridSize = 4): Tile | null {
+  const empty = getEmptyPositions(tiles, gridSize);
   if (empty.length === 0) return null;
 
   const randomIndex = Math.floor(Math.random() * empty.length);
@@ -69,10 +72,10 @@ export function spawnRandomTile(tiles: Tile[]): Tile | null {
 /**
  * Initializes a new board with 2 random tiles.
  */
-export function initializeBoard(): Tile[] {
-  const tile1 = spawnRandomTile([]);
+export function initializeBoard(gridSize: GridSize = 4): Tile[] {
+  const tile1 = spawnRandomTile([], gridSize);
   const initialTiles: Tile[] = tile1 ? [tile1] : [];
-  const tile2 = spawnRandomTile(initialTiles);
+  const tile2 = spawnRandomTile(initialTiles, gridSize);
   if (tile2) {
     initialTiles.push(tile2);
   }
@@ -90,7 +93,11 @@ export interface MoveResult {
  * Executes a move in the given direction.
  * Returns the new tiles, score gained, whether anything moved, and merge count.
  */
-export function moveBoard(currentTiles: Tile[], direction: Direction): MoveResult {
+export function moveBoard(
+  currentTiles: Tile[],
+  direction: Direction,
+  gridSize: GridSize = 4
+): MoveResult {
   // Clear transient animation flags before computing move
   const tiles: Tile[] = currentTiles.map((t) => ({
     ...t,
@@ -104,13 +111,13 @@ export function moveBoard(currentTiles: Tile[], direction: Direction): MoveResul
   let scoreGained = 0;
   let mergedCount = 0;
 
-  // Process 4 lines (either 4 rows or 4 columns)
+  // Process gridSize lines (either rows or columns)
   const isHorizontal = direction === 'LEFT' || direction === 'RIGHT';
   const isForward = direction === 'RIGHT' || direction === 'DOWN';
 
   const newTiles: Tile[] = [];
 
-  for (let lineIdx = 0; lineIdx < 4; lineIdx++) {
+  for (let lineIdx = 0; lineIdx < gridSize; lineIdx++) {
     // Collect all tiles on this line
     const lineTiles = tiles.filter((t) =>
       isHorizontal ? t.row === lineIdx : t.col === lineIdx
@@ -123,7 +130,7 @@ export function moveBoard(currentTiles: Tile[], direction: Direction): MoveResul
       return isForward ? posB - posA : posA - posB;
     });
 
-    let targetIdx = isForward ? 3 : 0;
+    let targetIdx = isForward ? gridSize - 1 : 0;
     const step = isForward ? -1 : 1;
 
     let i = 0;
@@ -150,7 +157,6 @@ export function moveBoard(currentTiles: Tile[], direction: Direction): MoveResul
           hasMoved = true;
         }
 
-        // The merged tile inherits the ID of the leading tile or generates a new ID
         newTiles.push({
           id: generateTileId(),
           value: mergedValue,
@@ -200,32 +206,32 @@ export function moveBoard(currentTiles: Tile[], direction: Direction): MoveResul
 /**
  * Checks if any valid move is possible on the current board.
  */
-export function canMakeAnyMove(tiles: Tile[]): boolean {
+export function canMakeAnyMove(tiles: Tile[], gridSize: GridSize = 4): boolean {
   // If there are empty cells, moves are always possible
-  if (tiles.length < 16) {
+  if (tiles.length < gridSize * gridSize) {
     return true;
   }
 
-  const matrix: number[][] = Array(4)
+  const matrix: number[][] = Array(gridSize)
     .fill(0)
-    .map(() => Array(4).fill(0));
+    .map(() => Array(gridSize).fill(0));
 
   for (const t of tiles) {
-    if (t.row >= 0 && t.row < 4 && t.col >= 0 && t.col < 4) {
+    if (t.row >= 0 && t.row < gridSize && t.col >= 0 && t.col < gridSize) {
       matrix[t.row][t.col] = t.value;
     }
   }
 
   // Check adjacent cells horizontally and vertically
-  for (let r = 0; r < 4; r++) {
-    for (let c = 0; c < 4; c++) {
+  for (let r = 0; r < gridSize; r++) {
+    for (let c = 0; c < gridSize; c++) {
       const val = matrix[r][c];
       if (val === 0) return true;
 
       // Check right neighbor
-      if (c < 3 && matrix[r][c + 1] === val) return true;
+      if (c < gridSize - 1 && matrix[r][c + 1] === val) return true;
       // Check bottom neighbor
-      if (r < 3 && matrix[r + 1][c] === val) return true;
+      if (r < gridSize - 1 && matrix[r + 1][c] === val) return true;
     }
   }
 

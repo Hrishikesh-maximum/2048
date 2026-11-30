@@ -138,7 +138,7 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ isOpen, onClose 
                 Win & Endless Mode
               </p>
               <p>
-                Create the <span className="font-bold text-amber-500">2048 tile</span> to win! You can choose to keep playing to chase 4096, 8192, and beyond. Made a bad move? Use <span className="font-semibold">Undo</span> anytime!
+                Create the <span className="font-bold text-amber-500">2048 tile</span> to win! Switch anytime between <span className="font-semibold">4×4</span> (Classic) and <span className="font-semibold">6×6</span> (Giant) grids—each saves its own board and best score. Made a bad move? Use <span className="font-semibold">Undo</span>!
               </p>
             </div>
           </div>

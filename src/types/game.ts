@@ -1,10 +1,12 @@
 export type Direction = 'UP' | 'DOWN' | 'LEFT' | 'RIGHT';
 
+export type GridSize = 4 | 6;
+
 export interface Tile {
   id: string;
   value: number;
-  row: number; // 0 to 3
-  col: number; // 0 to 3
+  row: number; // 0 to gridSize - 1
+  col: number; // 0 to gridSize - 1
   prevRow?: number;
   prevCol?: number;
   isNew?: boolean;
@@ -23,6 +25,7 @@ export interface SavedGameState {
 }
 
 export interface GameState {
+  gridSize: GridSize;
   tiles: Tile[];
   score: number;
   bestScore: number;

@@ -1,3 +1,5 @@
+import type { GridSize } from '../types/game';
+
 export interface TileStyle {
   background: string;
   color: string;
@@ -6,15 +8,31 @@ export interface TileStyle {
   isGoldenGlow?: boolean;
 }
 
-export function getTileStyle(value: number, isDark: boolean): TileStyle {
-  // Dynamic font size depending on number of digits
-  let fontSize = 'text-4xl sm:text-5xl font-extrabold';
-  if (value >= 100 && value < 1000) {
-    fontSize = 'text-3xl sm:text-4xl font-extrabold';
-  } else if (value >= 1000 && value < 10000) {
-    fontSize = 'text-2xl sm:text-3xl font-bold tracking-tight';
-  } else if (value >= 10000) {
-    fontSize = 'text-xl sm:text-2xl font-bold tracking-tighter';
+export function getTileStyle(
+  value: number,
+  isDark: boolean,
+  gridSize: GridSize = 4
+): TileStyle {
+  // Dynamic font size depending on number of digits and grid size
+  let fontSize: string;
+  if (gridSize === 6) {
+    fontSize = 'text-xl sm:text-3xl font-extrabold';
+    if (value >= 100 && value < 1000) {
+      fontSize = 'text-base sm:text-2xl font-extrabold';
+    } else if (value >= 1000 && value < 10000) {
+      fontSize = 'text-sm sm:text-lg font-bold tracking-tight';
+    } else if (value >= 10000) {
+      fontSize = 'text-[11px] sm:text-sm font-bold tracking-tighter';
+    }
+  } else {
+    fontSize = 'text-4xl sm:text-5xl font-extrabold';
+    if (value >= 100 && value < 1000) {
+      fontSize = 'text-3xl sm:text-4xl font-extrabold';
+    } else if (value >= 1000 && value < 10000) {
+      fontSize = 'text-2xl sm:text-3xl font-bold tracking-tight';
+    } else if (value >= 10000) {
+      fontSize = 'text-xl sm:text-2xl font-bold tracking-tighter';
+    }
   }
 
   // Exact requested colors with dark mode adaptations

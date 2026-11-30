@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import confetti from 'canvas-confetti';
-import type { Direction, GameState, SavedGameState, ScorePopup } from '../types/game';
+import type { Direction, GameState, GridSize, SavedGameState, ScorePopup } from '../types/game';
 import {
   initializeBoard,
   moveBoard,
@@ -10,8 +10,83 @@ import {
 } from '../utils/gameLogic';
 import { soundManager } from '../utils/audio';
 
-const STORAGE_KEY_BEST = '2048_best_score';
-const STORAGE_KEY_STATE = '2048_game_state';
+const STORAGE_KEY_GRID_SIZE = '2048_grid_size';
+const LEGACY_KEY_BEST = '2048_best_score';
+const LEGACY_KEY_STATE = '2048_game_state';
+
+function getBestKey(size: GridSize): string {
+  return `2048_best_score_${size}`;
+}
+
+function getStateKey(size: GridSize): string {
+  return `2048_game_state_${size}`;
+}
+
+function loadBestScore(size: GridSize): number {
+  try {
+    const saved = localStorage.getItem(getBestKey(size));
+    if (saved !== null) return parseInt(saved, 10) || 0;
+    if (size === 4) {
+      const legacy = localStorage.getItem(LEGACY_KEY_BEST);
+      if (legacy !== null) return parseInt(legacy, 10) || 0;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 0;
+}
+
+function loadGameState(size: GridSize): GameState {
+  const best = loadBestScore(size);
+  try {
+    const raw =
+      localStorage.getItem(getStateKey(size)) ??
+      (size === 4 ? localStorage.getItem(LEGACY_KEY_STATE) : null);
+
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.tiles) && parsed.tiles.length > 0) {
+        const loadedScore = parsed.score || 0;
+        return {
+          gridSize: size,
+          tiles: parsed.tiles,
+          score: loadedScore,
+          bestScore: Math.max(best, loadedScore),
+          moves: parsed.moves || 0,
+          timer: parsed.timer || 0,
+          isGameOver: parsed.isGameOver || false,
+          hasWon: parsed.hasWon || false,
+          hasContinued: parsed.hasContinued || false,
+          history: parsed.history || [],
+        };
+      }
+    }
+  } catch (e) {
+    console.error('Failed to load saved game state', e);
+  }
+
+  return {
+    gridSize: size,
+    tiles: initializeBoard(size),
+    score: 0,
+    bestScore: best,
+    moves: 0,
+    timer: 0,
+    isGameOver: false,
+    hasWon: false,
+    hasContinued: false,
+    history: [],
+  };
+}
+
+function loadInitialGridSize(): GridSize {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY_GRID_SIZE);
+    return saved === '6' ? 6 : 4;
+  } catch {
+    return 4;
+  }
+}
 
 export function useGame(soundEnabled: boolean) {
   // Sound manager sync
@@ -19,56 +94,30 @@ export function useGame(soundEnabled: boolean) {
     soundManager.setMuted(!soundEnabled);
   }, [soundEnabled]);
 
-  // Load best score from localStorage
-  const [bestScore, setBestScore] = useState<number>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY_BEST);
-      return saved ? parseInt(saved, 10) : 0;
-    } catch {
-      return 0;
-    }
-  });
-
-  // Load saved game or initialize fresh game
-  const [gameState, setGameState] = useState<GameState>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY_STATE);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed && Array.isArray(parsed.tiles) && parsed.tiles.length > 0) {
-          return {
-            tiles: parsed.tiles,
-            score: parsed.score || 0,
-            bestScore: parsed.bestScore || 0,
-            moves: parsed.moves || 0,
-            timer: parsed.timer || 0,
-            isGameOver: parsed.isGameOver || false,
-            hasWon: parsed.hasWon || false,
-            hasContinued: parsed.hasContinued || false,
-            history: parsed.history || [],
-          };
-        }
-      }
-    } catch (e) {
-      console.error('Failed to load saved game state', e);
-    }
-
-    const initialTiles = initializeBoard();
-    return {
-      tiles: initialTiles,
-      score: 0,
-      bestScore: 0,
-      moves: 0,
-      timer: 0,
-      isGameOver: false,
-      hasWon: false,
-      hasContinued: false,
-      history: [],
-    };
-  });
-
+  const [gameState, setGameState] = useState<GameState>(() =>
+    loadGameState(loadInitialGridSize())
+  );
   const [scorePopups, setScorePopups] = useState<ScorePopup[]>([]);
+
   const isMovingRef = useRef(false);
+  const moveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearPendingMove = useCallback(() => {
+    if (moveTimeoutRef.current !== null) {
+      clearTimeout(moveTimeoutRef.current);
+      moveTimeoutRef.current = null;
+    }
+    isMovingRef.current = false;
+  }, []);
+
+  // Cleanup pending move timeout on unmount
+  useEffect(() => {
+    return () => {
+      if (moveTimeoutRef.current !== null) {
+        clearTimeout(moveTimeoutRef.current);
+      }
+    };
+  }, []);
 
   // Timer interval: increments every second if game is active and not over
   useEffect(() => {
@@ -78,7 +127,6 @@ export function useGame(soundEnabled: boolean) {
 
     const interval = setInterval(() => {
       setGameState((prev) => {
-        // Only run timer if player has made at least one move or game is started
         if (prev.moves === 0 && prev.timer === 0) return prev;
         return {
           ...prev,
@@ -90,11 +138,13 @@ export function useGame(soundEnabled: boolean) {
     return () => clearInterval(interval);
   }, [gameState.isGameOver, gameState.hasWon, gameState.hasContinued]);
 
-  // Save state to localStorage whenever it changes
+  // Save state and best score to localStorage whenever gameState changes
   useEffect(() => {
     try {
+      localStorage.setItem(STORAGE_KEY_GRID_SIZE, String(gameState.gridSize));
+      localStorage.setItem(getBestKey(gameState.gridSize), gameState.bestScore.toString());
       localStorage.setItem(
-        STORAGE_KEY_STATE,
+        getStateKey(gameState.gridSize),
         JSON.stringify({
           tiles: gameState.tiles,
           score: gameState.score,
@@ -103,7 +153,7 @@ export function useGame(soundEnabled: boolean) {
           isGameOver: gameState.isGameOver,
           hasWon: gameState.hasWon,
           hasContinued: gameState.hasContinued,
-          history: gameState.history.slice(-5), // keep last 5 moves
+          history: gameState.history.slice(-5),
         })
       );
     } catch (e) {
@@ -111,45 +161,32 @@ export function useGame(soundEnabled: boolean) {
     }
   }, [gameState]);
 
-  // Update best score
-  useEffect(() => {
-    if (gameState.score > bestScore) {
-      setBestScore(gameState.score);
-      try {
-        localStorage.setItem(STORAGE_KEY_BEST, gameState.score.toString());
-      } catch (e) {
-        console.error('Failed to save best score', e);
-      }
-    }
-  }, [gameState.score, bestScore]);
-
   // Handle a move in a given direction
   const handleMove = useCallback(
     (direction: Direction) => {
       if (isMovingRef.current) return;
       if (gameState.isGameOver) return;
-      // If won and hasn't chosen to continue, block moves until decision
       if (gameState.hasWon && !gameState.hasContinued) return;
 
-      const result = moveBoard(gameState.tiles, direction);
+      const size = gameState.gridSize;
+      const result = moveBoard(gameState.tiles, direction, size);
 
       if (!result.hasMoved) {
-        // Invalid move: do not generate tile, do not increase moves
         return;
       }
 
       isMovingRef.current = true;
 
-      // Play move or merge sound
       if (result.mergedCount > 0) {
-        // Find highest merged tile
-        const highestVal = result.tiles.reduce((max, t) => (t.isMerged && t.value > max ? t.value : max), 0);
+        const highestVal = result.tiles.reduce(
+          (max, t) => (t.isMerged && t.value > max ? t.value : max),
+          0
+        );
         soundManager.playMerge(highestVal || 4);
       } else {
         soundManager.playMove();
       }
 
-      // Add score popup if score gained
       if (result.scoreGained > 0) {
         const popupId = `score-${Date.now()}-${Math.random()}`;
         setScorePopups((prev) => [...prev, { id: popupId, value: result.scoreGained }]);
@@ -158,7 +195,6 @@ export function useGame(soundEnabled: boolean) {
         }, 800);
       }
 
-      // Save previous state for undo (up to 5 steps back)
       const previousStateSnapshot: SavedGameState = {
         tiles: gameState.tiles,
         score: gameState.score,
@@ -168,13 +204,13 @@ export function useGame(soundEnabled: boolean) {
       const newScore = gameState.score + result.scoreGained;
       const newMoves = gameState.moves + 1;
 
-      // Spawn new tile after a tiny delay for visual flow
-      setTimeout(() => {
-        const spawnedTile = spawnRandomTile(result.tiles);
+      moveTimeoutRef.current = setTimeout(() => {
+        moveTimeoutRef.current = null;
+        const spawnedTile = spawnRandomTile(result.tiles, size);
         const updatedTiles = spawnedTile ? [...result.tiles, spawnedTile] : result.tiles;
 
         const won = !gameState.hasWon && !gameState.hasContinued && hasWinningTile(updatedTiles);
-        const gameOver = !canMakeAnyMove(updatedTiles);
+        const gameOver = !canMakeAnyMove(updatedTiles, size);
 
         if (won) {
           soundManager.playWin();
@@ -192,6 +228,7 @@ export function useGame(soundEnabled: boolean) {
           ...prev,
           tiles: updatedTiles,
           score: newScore,
+          bestScore: Math.max(prev.bestScore, newScore),
           moves: newMoves,
           isGameOver: gameOver,
           hasWon: won ? true : prev.hasWon,
@@ -207,8 +244,9 @@ export function useGame(soundEnabled: boolean) {
   // Undo Last Move
   const undoLastMove = useCallback(() => {
     if (gameState.history.length === 0) return;
-
+    clearPendingMove();
     soundManager.playClick();
+
     const lastHistory = gameState.history[gameState.history.length - 1];
     const newHistory = gameState.history.slice(0, -1);
 
@@ -220,25 +258,38 @@ export function useGame(soundEnabled: boolean) {
       isGameOver: false,
       history: newHistory,
     }));
-  }, [gameState.history]);
+  }, [gameState.history, clearPendingMove]);
 
   // Restart / New Game
   const resetGame = useCallback(() => {
+    clearPendingMove();
     soundManager.playClick();
-    const freshTiles = initializeBoard();
-    setGameState({
-      tiles: freshTiles,
+    setGameState((prev) => ({
+      gridSize: prev.gridSize,
+      tiles: initializeBoard(prev.gridSize),
       score: 0,
-      bestScore,
+      bestScore: prev.bestScore,
       moves: 0,
       timer: 0,
       isGameOver: false,
       hasWon: false,
       hasContinued: false,
       history: [],
-    });
+    }));
     setScorePopups([]);
-  }, [bestScore]);
+  }, [clearPendingMove]);
+
+  // Switch between 4x4 and 6x6
+  const changeGridSize = useCallback(
+    (newSize: GridSize) => {
+      if (newSize === gameState.gridSize) return;
+      clearPendingMove();
+      soundManager.playClick();
+      setGameState(loadGameState(newSize));
+      setScorePopups([]);
+    },
+    [gameState.gridSize, clearPendingMove]
+  );
 
   // Continue playing after reaching 2048
   const continuePlaying = useCallback(() => {
@@ -251,11 +302,13 @@ export function useGame(soundEnabled: boolean) {
 
   return {
     gameState,
-    bestScore,
+    gridSize: gameState.gridSize,
+    bestScore: gameState.bestScore,
     scorePopups,
     handleMove,
     undoLastMove,
     resetGame,
+    changeGridSize,
     continuePlaying,
     canUndo: gameState.history.length > 0,
   };

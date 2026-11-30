@@ -197,4 +197,59 @@ describe('2048 Game Logic Engine', () => {
     ];
     expect(canMakeAnyMove(tiles)).toBe(true);
   });
+
+  describe('6x6 Grid Mode', () => {
+    it('initializeBoard(6) creates 2 valid non-overlapping tiles within 0..5 bounds', () => {
+      const tiles = initializeBoard(6);
+      expect(tiles.length).toBe(2);
+      for (const tile of tiles) {
+        expect([2, 4]).toContain(tile.value);
+        expect(tile.row).toBeGreaterThanOrEqual(0);
+        expect(tile.row).toBeLessThan(6);
+        expect(tile.col).toBeGreaterThanOrEqual(0);
+        expect(tile.col).toBeLessThan(6);
+      }
+      expect(tiles[0].row === tiles[1].row && tiles[0].col === tiles[1].col).toBe(false);
+    });
+
+    it('shifts and merges across a full 6-tile row on RIGHT and LEFT moves', () => {
+      const tiles: Tile[] = [
+        { id: '1', value: 2, row: 0, col: 0 },
+        { id: '2', value: 2, row: 0, col: 1 },
+        { id: '3', value: 4, row: 0, col: 2 },
+        { id: '4', value: 4, row: 0, col: 3 },
+        { id: '5', value: 8, row: 0, col: 4 },
+        { id: '6', value: 8, row: 0, col: 5 },
+      ];
+
+      const rightResult = moveBoard(tiles, 'RIGHT', 6);
+      expect(rightResult.hasMoved).toBe(true);
+      expect(rightResult.scoreGained).toBe(4 + 8 + 16);
+      expect(rightResult.mergedCount).toBe(3);
+
+      const matrix = getBoardMatrix(rightResult.tiles, 6);
+      expect(matrix[0][0]).toBeNull();
+      expect(matrix[0][1]).toBeNull();
+      expect(matrix[0][2]).toBeNull();
+      expect(matrix[0][3]?.value).toBe(4);
+      expect(matrix[0][4]?.value).toBe(8);
+      expect(matrix[0][5]?.value).toBe(16);
+    });
+
+    it('detects game over and remaining empty cells on a 6x6 board', () => {
+      const fullGrid6: Tile[] = [];
+      let id = 0;
+      for (let r = 0; r < 6; r++) {
+        for (let c = 0; c < 6; c++) {
+          const val = (r + c) % 2 === 0 ? 2 : 4;
+          fullGrid6.push({ id: `t6-${id++}`, value: val, row: r, col: c });
+        }
+      }
+      expect(canMakeAnyMove(fullGrid6, 6)).toBe(false);
+
+      // Removing a tile from (5,5) allows a move
+      const withEmpty = fullGrid6.slice(0, -1);
+      expect(canMakeAnyMove(withEmpty, 6)).toBe(true);
+    });
+  });
 });

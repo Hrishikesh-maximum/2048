@@ -1,18 +1,22 @@
 import React from 'react';
-import type { Tile } from '../types/game';
+import type { GridSize, Tile } from '../types/game';
 import { getTileStyle } from '../utils/tileColors';
 
 interface TileViewProps {
   tile: Tile;
   isDark: boolean;
+  gridSize: GridSize;
 }
 
-export const TileView: React.FC<TileViewProps> = React.memo(({ tile, isDark }) => {
-  const styleInfo = getTileStyle(tile.value, isDark);
+export const TileView: React.FC<TileViewProps> = React.memo(({ tile, isDark, gridSize }) => {
+  const styleInfo = getTileStyle(tile.value, isDark, gridSize);
 
-  // Exact percentage positions matching 2.5% gap and 23.125% cell size
-  const leftPercent = tile.col * 25.625;
-  const topPercent = tile.row * 25.625;
+  const gapPercent = gridSize === 6 ? 2 : 2.5;
+  const cellPercent = (100 - (gridSize - 1) * gapPercent) / gridSize;
+  const stepPercent = cellPercent + gapPercent;
+
+  const leftPercent = tile.col * stepPercent;
+  const topPercent = tile.row * stepPercent;
 
   let animationClass = '';
   if (tile.isNew) {
@@ -22,15 +26,16 @@ export const TileView: React.FC<TileViewProps> = React.memo(({ tile, isDark }) =
   }
 
   const celebrationClass = styleInfo.isGoldenGlow ? 'animate-celebrate' : '';
+  const radiusClass = gridSize === 6 ? 'rounded-lg sm:rounded-xl' : 'rounded-xl';
 
   return (
     <div
-      className={`absolute flex items-center justify-center rounded-xl font-bold select-none transition-all duration-150 ease-out will-change-transform ${animationClass} ${celebrationClass}`}
+      className={`absolute flex items-center justify-center ${radiusClass} font-bold select-none transition-all duration-150 ease-out will-change-transform ${animationClass} ${celebrationClass}`}
       style={{
         left: `${leftPercent}%`,
         top: `${topPercent}%`,
-        width: '23.125%',
-        height: '23.125%',
+        width: `${cellPercent}%`,
+        height: `${cellPercent}%`,
         background: styleInfo.background,
         color: styleInfo.color,
         boxShadow: styleInfo.boxShadow,
