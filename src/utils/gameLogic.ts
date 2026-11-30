@@ -49,7 +49,56 @@ export function getEmptyPositions(
 }
 
 /**
- * Spawns a new tile (90% chance of 2, 10% chance of 4) in a random empty position.
+ * Returns the list of tile values that can spawn given the current board tiles.
+ * - Default (max tile < 128): [2, 4]
+ * - At max >= 128: adds 8
+ * - At max >= 256: adds 16
+ * - At max >= 512: adds 32, and continues scaling as maxTile / 16
+ */
+export function getAvailableSpawnValues(tiles: Tile[]): number[] {
+  const maxValue = tiles.reduce((max, t) => Math.max(max, t.value), 0);
+  if (maxValue < 128) {
+    return [2, 4];
+  }
+
+  const maxSpawn = Math.floor(maxValue / 16);
+  const values: number[] = [2, 4];
+  let current = 8;
+  while (current <= maxSpawn) {
+    values.push(current);
+    current *= 2;
+  }
+  return values;
+}
+
+/**
+ * Picks a random spawn value from the unlocked pool with smooth probability weighting.
+ * - Default (< 128): 90% chance of 2, 10% chance of 4.
+ * - Progressive (>= 128): weighted toward smaller tiles (1.5x per tier) so unlocked
+ *   higher tiles appear regularly while keeping lower tiles available to merge.
+ */
+export function pickSpawnValue(tiles: Tile[]): number {
+  const values = getAvailableSpawnValues(tiles);
+  if (values.length === 2) {
+    return Math.random() < 0.9 ? 2 : 4;
+  }
+
+  const maxIndex = values.length - 1;
+  const weights = values.map((_, idx) => Math.pow(1.5, maxIndex - idx));
+  const totalWeight = weights.reduce((sum, w) => sum + w, 0);
+
+  let roll = Math.random() * totalWeight;
+  for (let i = 0; i < values.length; i++) {
+    roll -= weights[i];
+    if (roll <= 0) {
+      return values[i];
+    }
+  }
+  return values[0];
+}
+
+/**
+ * Spawns a new tile in a random empty position using progressive tile values.
  */
 export function spawnRandomTile(tiles: Tile[], gridSize: GridSize = 4): Tile | null {
   const empty = getEmptyPositions(tiles, gridSize);
@@ -57,7 +106,7 @@ export function spawnRandomTile(tiles: Tile[], gridSize: GridSize = 4): Tile | n
 
   const randomIndex = Math.floor(Math.random() * empty.length);
   const position = empty[randomIndex];
-  const value = Math.random() < 0.9 ? 2 : 4;
+  const value = pickSpawnValue(tiles);
 
   return {
     id: generateTileId(),

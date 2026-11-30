@@ -1,7 +1,7 @@
 ## 🎮 Features
 
 ### 1. Game Mechanics
-- **4×4 Grid**: Classic 4×4 board with 2 initial randomly spawned tiles (2 or 4).
+- **4×4 & 6×6 Grid Modes**: Switch seamlessly between the classic **4×4** board and the extended **6×6** board. Each mode starts with 2 initial randomly spawned tiles (2 or 4) and saves its own progress and best score independently in `localStorage`.
 - **Smooth Controls**:
   - **Keyboard**: Arrow keys (`↑`, `↓`, `←`, `→`) or `WASD` keys.
   - **Mobile**: Touch swipe gestures with scroll-prevention on the board.
@@ -10,6 +10,9 @@
   - Tiles merge into their sum when colliding with matching values.
   - Strict 2048 rules: a tile can only merge once per turn.
   - Prevents invalid moves from spawning new tiles or incrementing moves.
+- **Progressive Block Spawning**:
+  - Starts by spawning `2` and `4` tiles.
+  - Gradually unlocks higher spawn blocks as you reach milestones (`128` unlocks `8`, `256` unlocks `16`, `512` unlocks `32`, `1024` unlocks `64`, and so on at `maxTile / 16`).
 - **Score & High Score**:
   - Displays current score and best score, persisted to `localStorage`.
   - Floating score indicators (`+4`, `+16`, etc.) on every successful merge.
@@ -87,7 +90,7 @@ Open `http://localhost:5173` in your browser.
 ```bash
 npm run test
 ```
-Runs the 16 automated unit tests covering game board matrix operations, line shifts, merge rules, edge cases, tile styling, and sound state.
+Runs the 22 automated unit tests covering 4×4 and 6×6 board matrix operations, progressive tile spawning, line shifts, merge rules, edge cases, tile styling, and sound state.
 
 ### 4. Build for Production
 ```bash
@@ -108,9 +111,9 @@ http://2048-game-soulbeast.vercel.app
 │   └── favicon.svg           # 2048 golden icon
 ├── src/
 │   ├── components/
-│   │   ├── Board.tsx         # 4x4 board with swipe gestures & responsive layout
+│   │   ├── Board.tsx         # 4x4 & 6x6 board with swipe gestures & responsive layout
 │   │   ├── Controls.tsx      # Action bar (New Game, Restart, Undo, Sound, Theme, Info)
-│   │   ├── Header.tsx        # Title, Score, Best Score, Moves, Timer, floating popups
+│   │   ├── Header.tsx        # Title, Score, Best Score, 4x4/6x6 switcher, Moves, Timer
 │   │   ├── Modals.tsx        # Restart confirmation, How to Play, Victory, Game Over
 │   │   └── TileView.tsx      # Animated tile component with dynamic styles & colors
 │   ├── hooks/
@@ -121,7 +124,7 @@ http://2048-game-soulbeast.vercel.app
 │   │   ├── audio.ts          # Web Audio API sound effect synthesizer
 │   │   ├── audio.test.ts     # Sound tests
 │   │   ├── gameLogic.ts      # Core 2048 sliding, merging, and move validation
-│   │   ├── gameLogic.test.ts # 11 comprehensive game rule unit tests
+│   │   ├── gameLogic.test.ts # 16 comprehensive 4x4, 6x6 & progressive spawn tests
 │   │   ├── tileColors.ts     # Tile color mappings, glows, and responsive typography
 │   │   └── tileColors.test.ts# Tile styling tests
 │   ├── App.tsx               # Main application layout and keyboard handlers

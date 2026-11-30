@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import {
   initializeBoard,
   spawnRandomTile,
+  getAvailableSpawnValues,
+  pickSpawnValue,
   moveBoard,
   canMakeAnyMove,
   hasWinningTile,
@@ -250,6 +252,38 @@ describe('2048 Game Logic Engine', () => {
       // Removing a tile from (5,5) allows a move
       const withEmpty = fullGrid6.slice(0, -1);
       expect(canMakeAnyMove(withEmpty, 6)).toBe(true);
+    });
+  });
+
+  describe('Progressive Tile Spawning', () => {
+    it('unlocks higher spawn blocks at 128, 256, 512, 1024, and 2048', () => {
+      expect(getAvailableSpawnValues([{ id: '1', value: 64, row: 0, col: 0 }])).toEqual([2, 4]);
+      expect(getAvailableSpawnValues([{ id: '1', value: 128, row: 0, col: 0 }])).toEqual([2, 4, 8]);
+      expect(getAvailableSpawnValues([{ id: '1', value: 256, row: 0, col: 0 }])).toEqual([2, 4, 8, 16]);
+      expect(getAvailableSpawnValues([{ id: '1', value: 512, row: 0, col: 0 }])).toEqual([2, 4, 8, 16, 32]);
+      expect(getAvailableSpawnValues([{ id: '1', value: 1024, row: 0, col: 0 }])).toEqual([2, 4, 8, 16, 32, 64]);
+      expect(getAvailableSpawnValues([{ id: '1', value: 2048, row: 0, col: 0 }])).toEqual([2, 4, 8, 16, 32, 64, 128]);
+    });
+
+    it('pickSpawnValue and spawnRandomTile produce unlocked blocks within expected pool', () => {
+      const tilesWith512: Tile[] = [{ id: '1', value: 512, row: 0, col: 0 }];
+      const allowed = new Set([2, 4, 8, 16, 32]);
+      const seen = new Set<number>();
+
+      for (let i = 0; i < 300; i++) {
+        const val = pickSpawnValue(tilesWith512);
+        expect(allowed.has(val)).toBe(true);
+        seen.add(val);
+      }
+
+      // With 300 samples and ~7.6% weight for 32, all unlocked tiers should appear
+      expect(seen.has(8)).toBe(true);
+      expect(seen.has(16)).toBe(true);
+      expect(seen.has(32)).toBe(true);
+
+      const spawned = spawnRandomTile(tilesWith512);
+      expect(spawned).not.toBeNull();
+      expect(allowed.has(spawned!.value)).toBe(true);
     });
   });
 });

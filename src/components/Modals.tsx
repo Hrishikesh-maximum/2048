@@ -124,7 +124,7 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ isOpen, onClose 
               </p>
               <p>
                 When two tiles with the same number collide, they merge into one with double the value!
-                (e.g. <span className="font-bold">2 + 2 = 4</span>, <span className="font-bold">4 + 4 = 8</span>, ..., <span className="font-bold">1024 + 1024 = 2048</span>).
+                As you reach higher milestones (<span className="font-semibold text-amber-500">128 → +8</span>, <span className="font-semibold text-amber-500">256 → +16</span>, <span className="font-semibold text-amber-500">512 → +32</span>, ...), higher blocks gradually start spawning!
               </p>
             </div>
           </div>

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useGame } from './hooks/useGame';
+import { getAvailableSpawnValues } from './utils/gameLogic';
 import type { Direction } from './types/game';
 import { Header } from './components/Header';
 import { Controls } from './components/Controls';
@@ -196,8 +197,23 @@ export const App: React.FC = () => {
           onMove={handleMove}
         />
 
-        {/* Helper instructions */}
-        <div className="w-full max-w-[480px] mt-4 text-center">
+        {/* Helper instructions & Progressive Spawn Indicator */}
+        <div className="w-full max-w-[480px] mt-4 flex flex-col items-center gap-2 text-center">
+          <div className="inline-flex flex-wrap items-center justify-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            <span>Spawning blocks:</span>
+            {getAvailableSpawnValues(gameState.tiles).map((val, idx, arr) => (
+              <span
+                key={val}
+                className={`px-1.5 py-0.5 rounded font-bold ${
+                  val >= 8 && idx === arr.length - 1
+                    ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30'
+                    : 'bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+                }`}
+              >
+                {val}
+              </span>
+            ))}
+          </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
             Swipe on screen or use <span className="font-semibold text-slate-700 dark:text-slate-300">Arrow Keys / WASD</span> to slide and merge tiles.
           </p>
