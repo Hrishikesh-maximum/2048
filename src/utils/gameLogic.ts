@@ -74,8 +74,9 @@ export function getAvailableSpawnValues(tiles: Tile[]): number[] {
 /**
  * Picks a random spawn value from the unlocked pool with smooth probability weighting.
  * - Default (< 128): 90% chance of 2, 10% chance of 4.
- * - Progressive (>= 128): weighted toward smaller tiles (1.5x per tier) so unlocked
- *   higher tiles appear regularly while keeping lower tiles available to merge.
+ * - 128 & 256: weighted toward smaller tiles (1.5x per tier).
+ * - >= 512: shifts the peak upward each tier (4 at 512, 8 at 1024, 16 at 2048...)
+ *   so `2` and lower tiles gradually become less common as you progress.
  */
 export function pickSpawnValue(tiles: Tile[]): number {
   const values = getAvailableSpawnValues(tiles);
@@ -83,8 +84,23 @@ export function pickSpawnValue(tiles: Tile[]): number {
     return Math.random() < 0.9 ? 2 : 4;
   }
 
+  const maxValue = tiles.reduce((max, t) => Math.max(max, t.value), 0);
   const maxIndex = values.length - 1;
-  const weights = values.map((_, idx) => Math.pow(1.5, maxIndex - idx));
+
+  // Before 512, peak is index 0 (tile 2). At 512 it shifts to index 1 (tile 4),
+  // at 1024 to index 2 (tile 8), at 2048 to index 3 (tile 16), etc.
+  const stepsAbove256 = maxValue >= 512 ? Math.floor(Math.log2(maxValue)) - 8 : 0;
+  const peakIndex = Math.min(stepsAbove256, maxIndex - 1);
+
+  const weights = values.map((_, idx) => {
+    if (idx < peakIndex) {
+      // Lower tiles below the peak decay faster (2.2x per tier below peak)
+      return 1 / Math.pow(2.2, peakIndex - idx);
+    }
+    // Higher tiles above the peak decay smoothly (1.5x per tier above peak)
+    return 1 / Math.pow(1.5, idx - peakIndex);
+  });
+
   const totalWeight = weights.reduce((sum, w) => sum + w, 0);
 
   let roll = Math.random() * totalWeight;
@@ -94,7 +110,7 @@ export function pickSpawnValue(tiles: Tile[]): number {
       return values[i];
     }
   }
-  return values[0];
+  return values[peakIndex];
 }
 
 /**
