@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { buildClearSessionCookie } from '../_lib/auth';
-import { methodNotAllowed, sendJson, verifySameOrigin } from '../_lib/http';
+import { buildClearSessionCookie } from '../_lib/auth.js';
+import { methodNotAllowed, sendJson, verifySameOrigin } from '../_lib/http.js';
 
 export default async function handler(
   req: IncomingMessage,

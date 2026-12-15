@@ -77,7 +77,9 @@ const globalForDb = globalThis as typeof globalThis & {
 };
 
 function getSslOption(config: DbConfig) {
-  return config.ssl ? { ssl: { rejectUnauthorized: config.sslRejectUnauthorized } } : {};
+  return config.ssl
+    ? { ssl: { minVersion: 'TLSv1.2' as const, rejectUnauthorized: config.sslRejectUnauthorized } }
+    : {};
 }
 
 async function createTables(conn: mysql.Connection): Promise<void> {

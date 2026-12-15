@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { DatabaseNotConfiguredError, getPool } from './_lib/db';
-import { methodNotAllowed, sendJson } from './_lib/http';
+import { DatabaseNotConfiguredError, getPool } from './_lib/db.js';
+import { methodNotAllowed, sendJson } from './_lib/http.js';
 
 export default async function handler(
   req: IncomingMessage,

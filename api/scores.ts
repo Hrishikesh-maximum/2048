@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
-import { getSessionFromRequest } from './_lib/auth';
-import { DatabaseNotConfiguredError, getPool } from './_lib/db';
+import { getSessionFromRequest } from './_lib/auth.js';
+import { DatabaseNotConfiguredError, getPool } from './_lib/db.js';
 import {
   getQueryParam,
   methodNotAllowed,
@@ -9,9 +9,9 @@ import {
   requireJsonContentType,
   sendJson,
   verifySameOrigin,
-} from './_lib/http';
-import { enforceRateLimit } from './_lib/rateLimit';
-import { fetchUserBestScores } from './_lib/scoresService';
+} from './_lib/http.js';
+import { enforceRateLimit } from './_lib/rateLimit.js';
+import { fetchUserBestScores } from './_lib/scoresService.js';
 
 interface LeaderboardRow extends RowDataPacket {
   user_id: number;

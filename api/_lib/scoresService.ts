@@ -1,5 +1,5 @@
 import type { RowDataPacket } from 'mysql2/promise';
-import { getPool } from './db';
+import { getPool } from './db.js';
 
 export interface UserBestScores {
   best4: number;

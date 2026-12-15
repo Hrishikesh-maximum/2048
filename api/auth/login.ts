@@ -4,17 +4,17 @@ import {
   buildSessionCookie,
   normalizeAndValidateGmail,
   sanitizeDisplayName,
-} from '../_lib/auth';
-import { DatabaseNotConfiguredError, getPool } from '../_lib/db';
+} from '../_lib/auth.js';
+import { DatabaseNotConfiguredError, getPool } from '../_lib/db.js';
 import {
   methodNotAllowed,
   readJsonBody,
   requireJsonContentType,
   sendJson,
   verifySameOrigin,
-} from '../_lib/http';
-import { enforceRateLimit } from '../_lib/rateLimit';
-import { fetchUserBestScores } from '../_lib/scoresService';
+} from '../_lib/http.js';
+import { enforceRateLimit } from '../_lib/rateLimit.js';
+import { fetchUserBestScores } from '../_lib/scoresService.js';
 
 interface UserRow extends RowDataPacket {
   id: number;

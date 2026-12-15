@@ -1,9 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { RowDataPacket } from 'mysql2/promise';
-import { buildClearSessionCookie, getSessionFromRequest } from '../_lib/auth';
-import { DatabaseNotConfiguredError, getPool } from '../_lib/db';
-import { methodNotAllowed, sendJson } from '../_lib/http';
-import { fetchUserBestScores } from '../_lib/scoresService';
+import { buildClearSessionCookie, getSessionFromRequest } from '../_lib/auth.js';
+import { DatabaseNotConfiguredError, getPool } from '../_lib/db.js';
+import { methodNotAllowed, sendJson } from '../_lib/http.js';
+import { fetchUserBestScores } from '../_lib/scoresService.js';
 
 interface UserRow extends RowDataPacket {
   id: number;
