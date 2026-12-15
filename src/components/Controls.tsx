@@ -8,6 +8,7 @@ import {
   Sun,
   Moon,
   RefreshCw,
+  Trophy,
 } from 'lucide-react';
 
 interface ControlsProps {
@@ -15,7 +16,9 @@ interface ControlsProps {
   onRestartClick: () => void;
   onUndo: () => void;
   canUndo: boolean;
+  undoCount: number;
   onOpenHowToPlay: () => void;
+  onOpenLeaderboard: () => void;
   soundEnabled: boolean;
   onToggleSound: () => void;
   theme: 'light' | 'dark';
@@ -27,19 +30,21 @@ export const Controls: React.FC<ControlsProps> = ({
   onRestartClick,
   onUndo,
   canUndo,
+  undoCount,
   onOpenHowToPlay,
+  onOpenLeaderboard,
   soundEnabled,
   onToggleSound,
   theme,
   onToggleTheme,
 }) => {
   return (
-    <div className="w-full max-w-[480px] mx-auto mb-4 flex flex-wrap items-center justify-between gap-2">
+    <div className="w-full mb-3.5 flex flex-wrap items-center justify-between gap-2">
       {/* Primary Action Buttons */}
       <div className="flex items-center gap-2">
         <button
           onClick={onNewGame}
-          className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 active:scale-95 text-white font-bold text-xs sm:text-sm shadow-md hover:shadow-lg transition-all duration-150 cursor-pointer"
+          className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 active:scale-95 text-white font-bold text-xs sm:text-sm shadow-md shadow-amber-500/20 hover:shadow-lg transition-all duration-150 cursor-pointer"
           title="Start a new game"
         >
           <Sparkles size={15} />
@@ -48,7 +53,7 @@ export const Controls: React.FC<ControlsProps> = ({
 
         <button
           onClick={onRestartClick}
-          className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 active:scale-95 text-slate-700 dark:text-slate-200 font-semibold text-xs sm:text-sm border border-slate-300/60 dark:border-slate-700/60 transition-all duration-150 cursor-pointer"
+          className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/85 hover:bg-stone-100 dark:bg-slate-800/90 dark:hover:bg-slate-700 active:scale-95 text-stone-700 dark:text-slate-200 font-semibold text-xs sm:text-sm border border-stone-200/90 dark:border-slate-700/70 shadow-xs transition-all duration-150 cursor-pointer"
           title="Restart with confirmation"
         >
           <RefreshCw size={14} />
@@ -60,13 +65,18 @@ export const Controls: React.FC<ControlsProps> = ({
           disabled={!canUndo}
           className={`flex items-center gap-1.5 px-3 py-2 rounded-xl font-semibold text-xs sm:text-sm border transition-all duration-150 ${
             canUndo
-              ? 'bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 active:scale-95 text-slate-700 dark:text-slate-200 border-slate-300/60 dark:border-slate-700/60 cursor-pointer'
-              : 'bg-slate-100 dark:bg-slate-800/40 text-slate-400 dark:text-slate-600 border-transparent cursor-not-allowed opacity-60'
+              ? 'bg-white/85 hover:bg-stone-100 dark:bg-slate-800/90 dark:hover:bg-slate-700 active:scale-95 text-stone-700 dark:text-slate-200 border-stone-200/90 dark:border-slate-700/70 shadow-xs cursor-pointer'
+              : 'bg-stone-200/50 dark:bg-slate-900/50 text-stone-400 dark:text-slate-600 border-transparent cursor-not-allowed opacity-60'
           }`}
-          title={canUndo ? 'Undo last move' : 'No moves to undo'}
+          title={canUndo ? `Undo last move (${undoCount} available • Ctrl+Z)` : 'No moves to undo'}
         >
           <RotateCcw size={14} />
           <span>Undo</span>
+          {canUndo && (
+            <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300">
+              {undoCount}
+            </span>
+          )}
         </button>
       </div>
 
@@ -75,7 +85,7 @@ export const Controls: React.FC<ControlsProps> = ({
         {/* Sound toggle */}
         <button
           onClick={onToggleSound}
-          className="p-2 rounded-xl bg-slate-200/80 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-300/50 dark:border-slate-700/50 active:scale-95 transition-all cursor-pointer"
+          className="p-2 rounded-xl bg-white/85 hover:bg-stone-100 dark:bg-slate-800/90 dark:hover:bg-slate-700 text-stone-700 dark:text-slate-200 border border-stone-200/90 dark:border-slate-700/70 shadow-xs active:scale-95 transition-all cursor-pointer"
           title={soundEnabled ? 'Mute sound' : 'Enable sound'}
           aria-label={soundEnabled ? 'Mute sound' : 'Enable sound'}
         >
@@ -85,21 +95,31 @@ export const Controls: React.FC<ControlsProps> = ({
         {/* Theme toggle */}
         <button
           onClick={onToggleTheme}
-          className="p-2 rounded-xl bg-slate-200/80 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-300/50 dark:border-slate-700/50 active:scale-95 transition-all cursor-pointer"
+          className="p-2 rounded-xl bg-white/85 hover:bg-stone-100 dark:bg-slate-800/90 dark:hover:bg-slate-700 text-stone-700 dark:text-slate-200 border border-stone-200/90 dark:border-slate-700/70 shadow-xs active:scale-95 transition-all cursor-pointer"
           title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
           aria-label="Toggle theme"
         >
           {theme === 'dark' ? (
             <Sun size={16} className="text-amber-400" />
           ) : (
-            <Moon size={16} className="text-slate-600" />
+            <Moon size={16} className="text-stone-600" />
           )}
+        </button>
+
+        {/* Leaderboard */}
+        <button
+          onClick={onOpenLeaderboard}
+          className="p-2 rounded-xl bg-white/85 hover:bg-stone-100 dark:bg-slate-800/90 dark:hover:bg-slate-700 text-amber-600 dark:text-amber-400 border border-stone-200/90 dark:border-slate-700/70 shadow-xs active:scale-95 transition-all cursor-pointer"
+          title="Global Highscores"
+          aria-label="Global Highscores"
+        >
+          <Trophy size={16} />
         </button>
 
         {/* How to Play */}
         <button
           onClick={onOpenHowToPlay}
-          className="p-2 rounded-xl bg-slate-200/80 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-300/50 dark:border-slate-700/50 active:scale-95 transition-all cursor-pointer"
+          className="p-2 rounded-xl bg-white/85 hover:bg-stone-100 dark:bg-slate-800/90 dark:hover:bg-slate-700 text-stone-700 dark:text-slate-200 border border-stone-200/90 dark:border-slate-700/70 shadow-xs active:scale-95 transition-all cursor-pointer"
           title="How to play"
           aria-label="How to play"
         >

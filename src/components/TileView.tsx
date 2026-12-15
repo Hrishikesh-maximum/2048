@@ -30,7 +30,7 @@ export const TileView: React.FC<TileViewProps> = React.memo(({ tile, isDark, gri
 
   return (
     <div
-      className={`absolute flex items-center justify-center ${radiusClass} font-bold select-none transition-all duration-150 ease-out will-change-transform ${animationClass} ${celebrationClass}`}
+      className={`absolute flex items-center justify-center ${radiusClass} font-bold select-none transition-[left,top] duration-150 ease-out will-change-[left,top,transform] ${animationClass} ${celebrationClass}`}
       style={{
         left: `${leftPercent}%`,
         top: `${topPercent}%`,

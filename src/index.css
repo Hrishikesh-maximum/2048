@@ -1,15 +1,17 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @layer base {
   :root {
     --bg-page: #faf8ef;
-    --text-primary: #776e65;
+    --text-primary: #332c26;
     --board-bg: #bbada0;
     --cell-bg: rgba(238, 228, 218, 0.35);
   }
 
   .dark {
-    --bg-page: #0f172a;
+    --bg-page: #090e1a;
     --text-primary: #e2e8f0;
     --board-bg: #1e293b;
     --cell-bg: rgba(51, 65, 85, 0.45);
@@ -34,7 +36,7 @@ body {
   transition: background-color 0.3s ease, color 0.3s ease;
 }
 
-/* Animations for tile pop, spawn, and score float */
+/* Animations for tile pop, spawn, score float, and modals */
 @keyframes tile-spawn {
   0% {
     opacity: 0;
@@ -42,7 +44,7 @@ body {
   }
   70% {
     opacity: 1;
-    transform: scale(1.1);
+    transform: scale(1.08);
   }
   100% {
     opacity: 1;
@@ -54,8 +56,8 @@ body {
   0% {
     transform: scale(1);
   }
-  50% {
-    transform: scale(1.22);
+  45% {
+    transform: scale(1.18);
   }
   100% {
     transform: scale(1);
@@ -69,27 +71,47 @@ body {
   }
   100% {
     opacity: 0;
-    transform: translateY(-36px) scale(1.15);
+    transform: translateY(-34px) scale(1.12);
   }
 }
 
 @keyframes celebrate-pulse {
   0%, 100% {
     transform: scale(1);
-    box-shadow: 0 0 25px rgba(237, 194, 46, 0.6);
+    box-shadow: 0 0 24px rgba(237, 194, 46, 0.6);
   }
   50% {
-    transform: scale(1.05);
-    box-shadow: 0 0 45px rgba(237, 194, 46, 0.9);
+    transform: scale(1.04);
+    box-shadow: 0 0 40px rgba(237, 194, 46, 0.9);
+  }
+}
+
+@keyframes modal-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modal-card-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
   }
 }
 
 .animate-tile-spawn {
-  animation: tile-spawn 200ms cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+  animation: tile-spawn 190ms cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
 }
 
 .animate-tile-merge {
-  animation: tile-merge 250ms ease-in-out forwards;
+  animation: tile-merge 230ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .animate-score-float {
@@ -98,4 +120,12 @@ body {
 
 .animate-celebrate {
   animation: celebrate-pulse 2s infinite ease-in-out;
+}
+
+.animate-modal-backdrop {
+  animation: modal-backdrop-in 180ms ease-out forwards;
+}
+
+.animate-modal-card {
+  animation: modal-card-in 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }

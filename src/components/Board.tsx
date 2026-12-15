@@ -70,10 +70,10 @@ export const Board: React.FC<BoardProps> = ({ tiles, isDark, gridSize, onMove })
   const cellRadiusClass = gridSize === 6 ? 'rounded-lg sm:rounded-xl' : 'rounded-xl';
 
   return (
-    <div className="w-full max-w-[480px] mx-auto select-none touch-none">
+    <div className="w-full select-none touch-none">
       <div
         ref={boardRef}
-        className="w-full aspect-square relative rounded-2xl p-[3%] bg-[#bbada0] dark:bg-[#1e293b] shadow-2xl border border-black/10 dark:border-slate-700/60 transition-colors duration-300"
+        className="w-full aspect-square relative rounded-2xl p-[3%] bg-[#bbada0] dark:bg-[#1e293b] shadow-xl ring-1 ring-black/10 dark:ring-white/10 transition-colors duration-300"
       >
         {/* Background Grid Cells (4x4 = 16 or 6x6 = 36 cells) */}
         <div
@@ -87,7 +87,7 @@ export const Board: React.FC<BoardProps> = ({ tiles, isDark, gridSize, onMove })
           {Array.from({ length: totalCells }).map((_, index) => (
             <div
               key={`bg-cell-${gridSize}-${index}`}
-              className={`w-full h-full ${cellRadiusClass} bg-[#cdc1b4]/60 dark:bg-slate-800/80 shadow-inner transition-colors duration-300`}
+              className={`w-full h-full ${cellRadiusClass} bg-[#cdc1b4]/65 dark:bg-slate-800/85 shadow-inner transition-colors duration-300`}
             />
           ))}
         </div>

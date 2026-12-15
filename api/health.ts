@@ -1,0 +1,25 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { DatabaseNotConfiguredError, getPool } from './_lib/db';
+import { methodNotAllowed, sendJson } from './_lib/http';
+
+export default async function handler(
+  req: IncomingMessage,
+  res: ServerResponse
+): Promise<void> {
+  if (req.method !== 'GET') {
+    methodNotAllowed(res, ['GET']);
+    return;
+  }
+
+  try {
+    const pool = await getPool();
+    await pool.query('SELECT 1');
+    sendJson(res, 200, { ok: true, database: 'connected' });
+  } catch (err) {
+    if (err instanceof DatabaseNotConfiguredError) {
+      sendJson(res, 503, { ok: false, database: 'not_configured' });
+      return;
+    }
+    sendJson(res, 503, { ok: false, database: 'unavailable' });
+  }
+}

@@ -1,0 +1,167 @@
+import crypto from 'node:crypto';
+import type { IncomingMessage } from 'node:http';
+
+const COOKIE_NAME = 'game2048_session';
+const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30; // 30 days
+
+export interface SessionPayload {
+  userId: number;
+  email: string;
+  exp: number;
+}
+
+const globalForSecret = globalThis as typeof globalThis & {
+  __game2048EphemeralSecret?: string;
+};
+
+function getSessionSecret(): string {
+  const configured = process.env.SESSION_SECRET?.trim();
+  if (configured) return configured;
+
+  if (!globalForSecret.__game2048EphemeralSecret) {
+    // Fallback ephemeral secret if env var is omitted (sessions reset on cold start)
+    globalForSecret.__game2048EphemeralSecret = crypto.randomBytes(32).toString('hex');
+  }
+  return globalForSecret.__game2048EphemeralSecret;
+}
+
+export function normalizeAndValidateGmail(rawEmail: unknown): string | null {
+  if (typeof rawEmail !== 'string') return null;
+  const email = rawEmail.trim().toLowerCase();
+  if (email.length === 0 || email.length > 254) return null;
+
+  const gmailRegex = /^[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?@gmail\.com$/;
+  if (!gmailRegex.test(email)) return null;
+  if (email.includes('..')) return null;
+
+  return email;
+}
+
+export function sanitizeDisplayName(rawName: unknown, fallbackEmail?: string): string | null {
+  const input = typeof rawName === 'string' ? rawName : '';
+  // Remove control characters and angle brackets
+  let candidate = Array.from(input)
+    .filter((ch) => {
+      const code = ch.charCodeAt(0);
+      return code >= 32 && code !== 127 && ch !== '<' && ch !== '>';
+    })
+    .join('')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!candidate && fallbackEmail) {
+    candidate = fallbackEmail.split('@')[0].slice(0, 32);
+  }
+
+  if (candidate.length < 2 || candidate.length > 40) {
+    return null;
+  }
+
+  return candidate;
+}
+
+export function maskEmail(email: string): string {
+  const [local, domain] = email.split('@');
+  if (!local || !domain) return '***@gmail.com';
+  if (local.length <= 2) {
+    return `${local[0]}***@${domain}`;
+  }
+  return `${local[0]}***${local[local.length - 1]}@${domain}`;
+}
+
+function signToken(payload: SessionPayload): string {
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const signature = crypto
+    .createHmac('sha256', getSessionSecret())
+    .update(encoded)
+    .digest('base64url');
+  return `${encoded}.${signature}`;
+}
+
+function verifyToken(token: string): SessionPayload | null {
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [encoded, signature] = parts;
+
+  const expectedSig = crypto
+    .createHmac('sha256', getSessionSecret())
+    .update(encoded)
+    .digest('base64url');
+
+  const sigBuf = Buffer.from(signature);
+  const expectedBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expectedBuf.length) return null;
+  if (!crypto.timingSafeEqual(sigBuf, expectedBuf)) return null;
+
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as SessionPayload;
+    if (
+      typeof parsed.userId !== 'number' ||
+      typeof parsed.email !== 'string' ||
+      typeof parsed.exp !== 'number'
+    ) {
+      return null;
+    }
+    if (Date.now() / 1000 > parsed.exp) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function isHttpsRequest(req: IncomingMessage): boolean {
+  const proto = req.headers['x-forwarded-proto'];
+  if (typeof proto === 'string') {
+    return proto.split(',')[0].trim() === 'https';
+  }
+  return process.env.NODE_ENV === 'production';
+}
+
+export function buildSessionCookie(req: IncomingMessage, userId: number, email: string): string {
+  const exp = Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS;
+  const token = signToken({ userId, email, exp });
+  const parts = [
+    `${COOKIE_NAME}=${token}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    `Max-Age=${SESSION_TTL_SECONDS}`,
+  ];
+  if (isHttpsRequest(req)) {
+    parts.push('Secure');
+  }
+  return parts.join('; ');
+}
+
+export function buildClearSessionCookie(req: IncomingMessage): string {
+  const parts = [
+    `${COOKIE_NAME}=`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    'Max-Age=0',
+  ];
+  if (isHttpsRequest(req)) {
+    parts.push('Secure');
+  }
+  return parts.join('; ');
+}
+
+export function getSessionFromRequest(req: IncomingMessage): SessionPayload | null {
+  const cookieHeader = req.headers.cookie;
+  if (!cookieHeader) return null;
+
+  const cookies = cookieHeader.split(';');
+  for (const cookie of cookies) {
+    const idx = cookie.indexOf('=');
+    if (idx === -1) continue;
+    const name = cookie.slice(0, idx).trim();
+    if (name === COOKIE_NAME) {
+      const value = cookie.slice(idx + 1).trim();
+      return verifyToken(value);
+    }
+  }
+  return null;
+}

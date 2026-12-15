@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import confetti from 'canvas-confetti';
-import type { Direction, GameState, GridSize, SavedGameState, ScorePopup } from '../types/game';
+import type { Direction, GameState, GridSize, SavedGameState, ScorePopup, Tile } from '../types/game';
 import {
   initializeBoard,
   moveBoard,
@@ -36,6 +36,25 @@ function loadBestScore(size: GridSize): number {
   return 0;
 }
 
+function isValidTile(tile: unknown, size: GridSize): tile is Tile {
+  if (!tile || typeof tile !== 'object') return false;
+  const candidate = tile as Record<string, unknown>;
+  return (
+    typeof candidate.id === 'string' &&
+    typeof candidate.value === 'number' &&
+    Number.isFinite(candidate.value) &&
+    candidate.value >= 2 &&
+    typeof candidate.row === 'number' &&
+    Number.isInteger(candidate.row) &&
+    candidate.row >= 0 &&
+    candidate.row < size &&
+    typeof candidate.col === 'number' &&
+    Number.isInteger(candidate.col) &&
+    candidate.col >= 0 &&
+    candidate.col < size
+  );
+}
+
 function loadGameState(size: GridSize): GameState {
   const best = loadBestScore(size);
   try {
@@ -46,19 +65,45 @@ function loadGameState(size: GridSize): GameState {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && Array.isArray(parsed.tiles) && parsed.tiles.length > 0) {
-        const loadedScore = parsed.score || 0;
-        return {
-          gridSize: size,
-          tiles: parsed.tiles,
-          score: loadedScore,
-          bestScore: Math.max(best, loadedScore),
-          moves: parsed.moves || 0,
-          timer: parsed.timer || 0,
-          isGameOver: parsed.isGameOver || false,
-          hasWon: parsed.hasWon || false,
-          hasContinued: parsed.hasContinued || false,
-          history: parsed.history || [],
-        };
+        const validTiles = parsed.tiles.filter((t: unknown) => isValidTile(t, size));
+        if (validTiles.length > 0) {
+          const loadedScore =
+            typeof parsed.score === 'number' && Number.isFinite(parsed.score) && parsed.score >= 0
+              ? parsed.score
+              : 0;
+          const loadedMoves =
+            typeof parsed.moves === 'number' && Number.isFinite(parsed.moves) && parsed.moves >= 0
+              ? parsed.moves
+              : 0;
+          const loadedTimer =
+            typeof parsed.timer === 'number' && Number.isFinite(parsed.timer) && parsed.timer >= 0
+              ? parsed.timer
+              : 0;
+          const validHistory = Array.isArray(parsed.history)
+            ? parsed.history.filter(
+                (entry: unknown): entry is SavedGameState =>
+                  Boolean(entry) &&
+                  typeof entry === 'object' &&
+                  Array.isArray((entry as SavedGameState).tiles) &&
+                  (entry as SavedGameState).tiles.every((t) => isValidTile(t, size)) &&
+                  typeof (entry as SavedGameState).score === 'number' &&
+                  typeof (entry as SavedGameState).moves === 'number'
+              )
+            : [];
+
+          return {
+            gridSize: size,
+            tiles: validTiles,
+            score: loadedScore,
+            bestScore: Math.max(best, loadedScore),
+            moves: loadedMoves,
+            timer: loadedTimer,
+            isGameOver: Boolean(parsed.isGameOver),
+            hasWon: Boolean(parsed.hasWon),
+            hasContinued: Boolean(parsed.hasContinued),
+            history: validHistory,
+          };
+        }
       }
     }
   } catch (e) {
@@ -300,6 +345,29 @@ export function useGame(soundEnabled: boolean) {
     }));
   }, []);
 
+  // Merge a remote best score (e.g. from MySQL) into local storage & active state
+  const mergeRemoteBestScores = useCallback((remoteBest4: number, remoteBest6: number) => {
+    try {
+      const local4 = loadBestScore(4);
+      const local6 = loadBestScore(6);
+      const merged4 = Math.max(local4, remoteBest4);
+      const merged6 = Math.max(local6, remoteBest6);
+      localStorage.setItem(getBestKey(4), merged4.toString());
+      localStorage.setItem(getBestKey(6), merged6.toString());
+
+      setGameState((prev) => {
+        const mergedActive = prev.gridSize === 4 ? merged4 : merged6;
+        if (mergedActive <= prev.bestScore) return prev;
+        return {
+          ...prev,
+          bestScore: mergedActive,
+        };
+      });
+    } catch (e) {
+      console.error('Failed to merge remote best scores', e);
+    }
+  }, []);
+
   return {
     gameState,
     gridSize: gameState.gridSize,
@@ -310,6 +378,8 @@ export function useGame(soundEnabled: boolean) {
     resetGame,
     changeGridSize,
     continuePlaying,
+    mergeRemoteBestScores,
     canUndo: gameState.history.length > 0,
+    undoCount: gameState.history.length,
   };
 }
