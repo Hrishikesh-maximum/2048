@@ -45,9 +45,10 @@ export function verifySameOrigin(req: IncomingMessage, res: ServerResponse): boo
   if (typeof origin === 'string' && origin.trim() !== '') {
     const forwardedHost = req.headers['x-forwarded-host'];
     const hostHeader =
-      typeof forwardedHost === 'string' && forwardedHost.trim()
+      req.headers.host ||
+      (typeof forwardedHost === 'string' && forwardedHost.trim()
         ? forwardedHost.split(',')[0].trim()
-        : req.headers.host;
+        : undefined);
 
     if (hostHeader) {
       try {
@@ -90,17 +91,26 @@ export async function readJsonBody<T = Record<string, unknown>>(
   req: IncomingMessage,
   maxBytes = 16 * 1024
 ): Promise<T> {
-  const preParsed = (req as IncomingMessage & { body?: unknown }).body;
+  let preParsed: unknown;
+  try {
+    preParsed = (req as IncomingMessage & { body?: unknown }).body;
+  } catch {
+    throw new Error('INVALID_JSON');
+  }
   if (preParsed !== undefined) {
     if (typeof preParsed === 'string') {
       if (Buffer.byteLength(preParsed, 'utf8') > maxBytes) {
         throw new Error('PAYLOAD_TOO_LARGE');
       }
-      const parsed = preParsed ? JSON.parse(preParsed) : {};
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      try {
+        const parsed = preParsed ? JSON.parse(preParsed) : {};
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          throw new Error('INVALID_JSON');
+        }
+        return stripDangerousKeys(parsed as Record<string, unknown>) as T;
+      } catch {
         throw new Error('INVALID_JSON');
       }
-      return stripDangerousKeys(parsed as Record<string, unknown>) as T;
     }
     if (
       preParsed &&

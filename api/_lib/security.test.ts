@@ -117,10 +117,11 @@ describe('Defensive Security Hardening', () => {
   });
 
   it('blocks cross-site Origin / Sec-Fetch-Site CSRF and non-JSON Content-Type', () => {
-    // Cross-origin header mismatch
+    // Cross-origin header mismatch (even if attacker spoofs x-forwarded-host)
     const crossOriginReq = {
       headers: {
         host: '2048-game-soulbeast.vercel.app',
+        'x-forwarded-host': 'evil-attacker.example',
         origin: 'https://evil-attacker.example',
       },
     } as unknown as IncomingMessage;
