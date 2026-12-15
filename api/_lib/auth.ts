@@ -97,8 +97,12 @@ function verifyToken(token: string): SessionPayload | null {
     const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as SessionPayload;
     if (
       typeof parsed.userId !== 'number' ||
+      !Number.isInteger(parsed.userId) ||
+      parsed.userId <= 0 ||
       typeof parsed.email !== 'string' ||
-      typeof parsed.exp !== 'number'
+      !normalizeAndValidateGmail(parsed.email) ||
+      typeof parsed.exp !== 'number' ||
+      !Number.isFinite(parsed.exp)
     ) {
       return null;
     }

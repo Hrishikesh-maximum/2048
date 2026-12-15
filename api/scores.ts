@@ -2,7 +2,15 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { getSessionFromRequest } from './_lib/auth';
 import { DatabaseNotConfiguredError, getPool } from './_lib/db';
-import { getQueryParam, methodNotAllowed, readJsonBody, sendJson } from './_lib/http';
+import {
+  getQueryParam,
+  methodNotAllowed,
+  readJsonBody,
+  requireJsonContentType,
+  sendJson,
+  verifySameOrigin,
+} from './_lib/http';
+import { enforceRateLimit } from './_lib/rateLimit';
 import { fetchUserBestScores } from './_lib/scoresService';
 
 interface LeaderboardRow extends RowDataPacket {
@@ -83,6 +91,10 @@ export default async function handler(
   }
 
   if (req.method === 'POST') {
+    if (!verifySameOrigin(req, res)) return;
+    if (!requireJsonContentType(req, res)) return;
+    if (!enforceRateLimit(req, res, 'scores-post', 60, 60_000)) return;
+
     const session = getSessionFromRequest(req);
     if (!session) {
       sendJson(res, 401, { ok: false, error: 'Sign in with Gmail to save highscores.' });
@@ -99,11 +111,11 @@ export default async function handler(
     try {
       body = await readJsonBody(req);
     } catch (err) {
-      const message =
-        err instanceof Error && err.message === 'PAYLOAD_TOO_LARGE'
-          ? 'Payload too large.'
-          : 'Invalid JSON body.';
-      sendJson(res, 400, { ok: false, error: message });
+      const isTooLarge = err instanceof Error && err.message === 'PAYLOAD_TOO_LARGE';
+      sendJson(res, isTooLarge ? 413 : 400, {
+        ok: false,
+        error: isTooLarge ? 'Payload too large.' : 'Invalid JSON body.',
+      });
       return;
     }
 

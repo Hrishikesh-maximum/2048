@@ -15,15 +15,42 @@ interface DbConfig {
   password: string;
   database: string;
   ssl: boolean;
+  sslRejectUnauthorized: boolean;
 }
 
 function getDbConfig(): DbConfig {
+  // Support single connection string (DATABASE_URL / MYSQL_URL) used by Railway, Aiven, TiDB, etc.
+  const connectionUrl = (process.env.DATABASE_URL || process.env.MYSQL_URL || '').trim();
+  if (connectionUrl) {
+    const parsed = new URL(connectionUrl);
+    const database = parsed.pathname.replace(/^\//, '').trim() || 'game2048';
+    if (!/^[a-zA-Z0-9_]+$/.test(database)) {
+      throw new Error('Invalid database name in connection URL.');
+    }
+    const sslParam = parsed.searchParams.get('ssl-mode') || parsed.searchParams.get('ssl');
+    const ssl =
+      process.env.DB_SSL === 'true' ||
+      (sslParam !== null && sslParam.toLowerCase() !== 'false' && sslParam !== '0');
+    const sslRejectUnauthorized = process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false';
+
+    return {
+      host: parsed.hostname,
+      port: parsed.port ? Number.parseInt(parsed.port, 10) : 3306,
+      user: decodeURIComponent(parsed.username),
+      password: decodeURIComponent(parsed.password),
+      database,
+      ssl,
+      sslRejectUnauthorized,
+    };
+  }
+
   const host = process.env.DB_HOST?.trim();
   const user = process.env.DB_USER?.trim();
   const password = process.env.DB_PASSWORD;
   const database = (process.env.DB_NAME || 'game2048').trim();
   const port = Number.parseInt(process.env.DB_PORT || '3306', 10);
   const ssl = process.env.DB_SSL === 'true';
+  const sslRejectUnauthorized = process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false';
 
   if (!host || !user || password === undefined) {
     throw new DatabaseNotConfiguredError();
@@ -40,6 +67,7 @@ function getDbConfig(): DbConfig {
     password,
     database,
     ssl,
+    sslRejectUnauthorized,
   };
 }
 
@@ -48,14 +76,70 @@ const globalForDb = globalThis as typeof globalThis & {
   __game2048SchemaReady?: Promise<void>;
 };
 
+function getSslOption(config: DbConfig) {
+  return config.ssl ? { ssl: { rejectUnauthorized: config.sslRejectUnauthorized } } : {};
+}
+
+async function createTables(conn: mysql.Connection): Promise<void> {
+  await conn.query(`
+    CREATE TABLE IF NOT EXISTS users (
+      id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      email VARCHAR(254) NOT NULL UNIQUE,
+      display_name VARCHAR(80) NOT NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      last_login_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await conn.query(`
+    CREATE TABLE IF NOT EXISTS highscores (
+      id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      user_id INT UNSIGNED NOT NULL,
+      grid_size TINYINT UNSIGNED NOT NULL,
+      best_score INT UNSIGNED NOT NULL DEFAULT 0,
+      biggest_tile INT UNSIGNED NOT NULL DEFAULT 2,
+      moves INT UNSIGNED NOT NULL DEFAULT 0,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_user_grid (user_id, grid_size),
+      INDEX idx_grid_score (grid_size, best_score DESC),
+      CONSTRAINT fk_highscores_user
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+}
+
 async function initializeDatabaseAndTables(config: DbConfig): Promise<void> {
-  // First connect without specifying database so we can create it if missing (local MySQL)
+  // First try connecting directly to the configured database (works on managed cloud MySQL where CREATE DATABASE may be restricted)
+  try {
+    const conn = await mysql.createConnection({
+      host: config.host,
+      port: config.port,
+      user: config.user,
+      password: config.password,
+      database: config.database,
+      ...getSslOption(config),
+      connectTimeout: 5000,
+    });
+    try {
+      await createTables(conn);
+      return;
+    } finally {
+      await conn.end();
+    }
+  } catch (err) {
+    const code = (err as { code?: string })?.code;
+    if (code !== 'ER_BAD_DB_ERROR') {
+      throw err;
+    }
+  }
+
+  // Database doesn't exist yet (typical on fresh local MySQL): create it, then create tables
   const bootstrapConn = await mysql.createConnection({
     host: config.host,
     port: config.port,
     user: config.user,
     password: config.password,
-    ...(config.ssl ? { ssl: { rejectUnauthorized: true } } : {}),
+    ...getSslOption(config),
     connectTimeout: 5000,
   });
 
@@ -64,32 +148,7 @@ async function initializeDatabaseAndTables(config: DbConfig): Promise<void> {
       `CREATE DATABASE IF NOT EXISTS \`${config.database}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`
     );
     await bootstrapConn.query(`USE \`${config.database}\``);
-
-    await bootstrapConn.query(`
-      CREATE TABLE IF NOT EXISTS users (
-        id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-        email VARCHAR(254) NOT NULL UNIQUE,
-        display_name VARCHAR(80) NOT NULL,
-        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        last_login_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-    `);
-
-    await bootstrapConn.query(`
-      CREATE TABLE IF NOT EXISTS highscores (
-        id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-        user_id INT UNSIGNED NOT NULL,
-        grid_size TINYINT UNSIGNED NOT NULL,
-        best_score INT UNSIGNED NOT NULL DEFAULT 0,
-        biggest_tile INT UNSIGNED NOT NULL DEFAULT 2,
-        moves INT UNSIGNED NOT NULL DEFAULT 0,
-        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-        UNIQUE KEY uq_user_grid (user_id, grid_size),
-        INDEX idx_grid_score (grid_size, best_score DESC),
-        CONSTRAINT fk_highscores_user
-          FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-    `);
+    await createTables(bootstrapConn);
   } finally {
     await bootstrapConn.end();
   }
@@ -117,7 +176,7 @@ export async function getPool(): Promise<Pool> {
       connectionLimit: 5,
       queueLimit: 0,
       connectTimeout: 5000,
-      ...(config.ssl ? { ssl: { rejectUnauthorized: true } } : {}),
+      ...getSslOption(config),
     };
     globalForDb.__game2048Pool = mysql.createPool(poolOptions);
   }

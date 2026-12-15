@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { buildClearSessionCookie } from '../_lib/auth';
-import { methodNotAllowed, sendJson } from '../_lib/http';
+import { methodNotAllowed, sendJson, verifySameOrigin } from '../_lib/http';
 
 export default async function handler(
   req: IncomingMessage,
@@ -10,6 +10,8 @@ export default async function handler(
     methodNotAllowed(res, ['POST']);
     return;
   }
+
+  if (!verifySameOrigin(req, res)) return;
 
   sendJson(
     res,

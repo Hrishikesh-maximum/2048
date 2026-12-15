@@ -34,37 +34,116 @@ export function getQueryParam(req: IncomingMessage, key: string): string | null 
   }
 }
 
+export function verifySameOrigin(req: IncomingMessage, res: ServerResponse): boolean {
+  const secFetchSite = req.headers['sec-fetch-site'];
+  if (typeof secFetchSite === 'string' && secFetchSite === 'cross-site') {
+    sendJson(res, 403, { ok: false, error: 'Cross-site requests are not allowed.' });
+    return false;
+  }
+
+  const origin = req.headers.origin;
+  if (typeof origin === 'string' && origin.trim() !== '') {
+    const forwardedHost = req.headers['x-forwarded-host'];
+    const hostHeader =
+      typeof forwardedHost === 'string' && forwardedHost.trim()
+        ? forwardedHost.split(',')[0].trim()
+        : req.headers.host;
+
+    if (hostHeader) {
+      try {
+        const originHost = new URL(origin).host;
+        if (originHost !== hostHeader) {
+          sendJson(res, 403, { ok: false, error: 'Origin mismatch.' });
+          return false;
+        }
+      } catch {
+        sendJson(res, 403, { ok: false, error: 'Invalid Origin header.' });
+        return false;
+      }
+    }
+  }
+
+  return true;
+}
+
+export function requireJsonContentType(req: IncomingMessage, res: ServerResponse): boolean {
+  const ct = req.headers['content-type'];
+  if (typeof ct !== 'string' || !ct.toLowerCase().includes('application/json')) {
+    sendJson(res, 415, { ok: false, error: 'Content-Type must be application/json.' });
+    return false;
+  }
+  return true;
+}
+
+function stripDangerousKeys(obj: Record<string, unknown>): Record<string, unknown> {
+  const clean: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(obj)) {
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+      continue;
+    }
+    clean[key] = value;
+  }
+  return clean;
+}
+
 export async function readJsonBody<T = Record<string, unknown>>(
   req: IncomingMessage,
   maxBytes = 16 * 1024
 ): Promise<T> {
-  // Support frameworks/adapters (like Vercel) that pre-parse req.body
   const preParsed = (req as IncomingMessage & { body?: unknown }).body;
-  if (preParsed && typeof preParsed === 'object' && !Buffer.isBuffer(preParsed)) {
-    return preParsed as T;
+  if (preParsed !== undefined) {
+    if (typeof preParsed === 'string') {
+      if (Buffer.byteLength(preParsed, 'utf8') > maxBytes) {
+        throw new Error('PAYLOAD_TOO_LARGE');
+      }
+      const parsed = preParsed ? JSON.parse(preParsed) : {};
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('INVALID_JSON');
+      }
+      return stripDangerousKeys(parsed as Record<string, unknown>) as T;
+    }
+    if (
+      preParsed &&
+      typeof preParsed === 'object' &&
+      !Array.isArray(preParsed) &&
+      !Buffer.isBuffer(preParsed)
+    ) {
+      return stripDangerousKeys(preParsed as Record<string, unknown>) as T;
+    }
+    if (!Buffer.isBuffer(preParsed)) {
+      throw new Error('INVALID_JSON');
+    }
   }
-  if (typeof preParsed === 'string') {
-    if (Buffer.byteLength(preParsed, 'utf8') > maxBytes) {
+
+  const contentLengthHeader = req.headers?.['content-length'];
+  if (typeof contentLengthHeader === 'string') {
+    const declaredLen = Number.parseInt(contentLengthHeader, 10);
+    if (Number.isFinite(declaredLen) && declaredLen > maxBytes) {
       throw new Error('PAYLOAD_TOO_LARGE');
     }
-    return (preParsed ? JSON.parse(preParsed) : {}) as T;
   }
 
   return new Promise<T>((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
+    let tooLarge = false;
 
     req.on('data', (chunk: Buffer) => {
+      if (tooLarge) return;
       size += chunk.length;
       if (size > maxBytes) {
-        req.destroy();
-        reject(new Error('PAYLOAD_TOO_LARGE'));
+        tooLarge = true;
+        chunks.length = 0;
         return;
       }
       chunks.push(chunk);
     });
 
     req.on('end', () => {
+      if (tooLarge) {
+        reject(new Error('PAYLOAD_TOO_LARGE'));
+        return;
+      }
       try {
         const raw = Buffer.concat(chunks).toString('utf8').trim();
         if (!raw) {
@@ -76,7 +155,7 @@ export async function readJsonBody<T = Record<string, unknown>>(
           reject(new Error('INVALID_JSON'));
           return;
         }
-        resolve(parsed as T);
+        resolve(stripDangerousKeys(parsed as Record<string, unknown>) as T);
       } catch {
         reject(new Error('INVALID_JSON'));
       }

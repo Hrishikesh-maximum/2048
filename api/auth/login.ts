@@ -6,7 +6,14 @@ import {
   sanitizeDisplayName,
 } from '../_lib/auth';
 import { DatabaseNotConfiguredError, getPool } from '../_lib/db';
-import { methodNotAllowed, readJsonBody, sendJson } from '../_lib/http';
+import {
+  methodNotAllowed,
+  readJsonBody,
+  requireJsonContentType,
+  sendJson,
+  verifySameOrigin,
+} from '../_lib/http';
+import { enforceRateLimit } from '../_lib/rateLimit';
 import { fetchUserBestScores } from '../_lib/scoresService';
 
 interface UserRow extends RowDataPacket {
@@ -24,15 +31,19 @@ export default async function handler(
     return;
   }
 
+  if (!verifySameOrigin(req, res)) return;
+  if (!requireJsonContentType(req, res)) return;
+  if (!enforceRateLimit(req, res, 'login', 20, 60_000)) return;
+
   let body: { email?: unknown; displayName?: unknown };
   try {
     body = await readJsonBody(req);
   } catch (err) {
-    const message =
-      err instanceof Error && err.message === 'PAYLOAD_TOO_LARGE'
-        ? 'Request payload too large.'
-        : 'Invalid JSON request body.';
-    sendJson(res, 400, { ok: false, error: message });
+    const isTooLarge = err instanceof Error && err.message === 'PAYLOAD_TOO_LARGE';
+    sendJson(res, isTooLarge ? 413 : 400, {
+      ok: false,
+      error: isTooLarge ? 'Request payload too large.' : 'Invalid JSON request body.',
+    });
     return;
   }
 

@@ -26,11 +26,11 @@ function localApiPlugin(): Plugin {
 
       server.middlewares.use(async (req, res, next) => {
         const pathname = (req.url || '').split('?')[0]
-        const target = API_ROUTE_MAP[pathname]
-        if (!target) {
+        if (!Object.hasOwn(API_ROUTE_MAP, pathname)) {
           next()
           return
         }
+        const target = API_ROUTE_MAP[pathname]
 
         try {
           const mod = await server.ssrLoadModule(path.posix.normalize(target))
