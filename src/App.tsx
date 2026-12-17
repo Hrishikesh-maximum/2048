@@ -539,11 +539,6 @@ export const App: React.FC = () => {
         </p>
       </main>
 
-      {/* Footer */}
-      <footer className="relative z-10 mt-6 mb-1 text-center text-xs text-stone-400 dark:text-slate-600">
-        <p>Classic 2048 Number Puzzle • Built with React, TypeScript & MySQL</p>
-      </footer>
-
       {/* Modals */}
       <ConfirmRestartModal
         isOpen={isConfirmRestartOpen}

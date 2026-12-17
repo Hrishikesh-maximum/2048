@@ -2,43 +2,35 @@
 
 ### 1. Game Mechanics
 - **4×4 & 6×6 Grid Modes**: Switch seamlessly between the classic **4×4** board and the extended **6×6** board. Each mode starts with 2 initial randomly spawned tiles (2 or 4) and saves its own progress and best score independently.
-- **Smooth Controls**:
-  - **Keyboard**: Arrow keys (`↑`, `↓`, `←`, `→`) or `WASD` keys.
-  - **Mobile**: Touch swipe gestures with scroll-prevention on the board.
-  - **Undo Shortcut**: `Ctrl+Z` / `Cmd+Z` (up to 5 moves, with remaining count badge).
-- **Accurate Merging**:
-  - Tiles merge into their sum when colliding with matching values.
-  - Strict 2048 rules: a tile can only merge once per turn.
-  - Prevents invalid moves from spawning new tiles or incrementing moves.
-- **Progressive Block Spawning**:
-  - Starts by spawning `2` and `4` tiles.
-  - Gradually unlocks higher spawn blocks at milestones (`128 → +8`, `256 → +16`, `512 → +32`, `1024 → +64`, continuing at `maxTile / 16`).
-  - From `512` onward, `2` and lower tiles gradually become less common as higher tiles take over.
+- **Progressive vs. Classic Modes**:
+  - **Progressive**: Starts by spawning `2` and `4`, then unlocks higher spawn blocks at milestones (`128 → +8`, `256 → +16`, `512 → +32`, `1024 → +64`, continuing at `maxTile / 16`), while gradually making `2` and lower tiles rarer from `512` onward.
+  - **Classic**: Traditional 2048 rules where only `2` and `4` tiles spawn, tracked on its own leaderboard (`classic_scores`).
+- **Daily Challenge**: Play today's deterministic seeded `4×4` board (`YYYY-MM-DD`) so every player faces the exact same tile sequence and competes on the **Daily Top 10** leaderboard (`daily_scores`).
+- **Smart Move Hint (`H`)**: Expectimax heuristic AI (`getBestMoveHint`) suggests the strongest next move with a clickable hint indicator above the board.
+- **Smooth Controls & Haptics**:
+  - **Keyboard**: Arrow keys (`↑`, `↓`, `←`, `→`), `WASD`, `H` (Hint), and `Ctrl+Z` / `Cmd+Z` (Undo up to 5 moves in standard modes).
+  - **Mobile**: Touch swipe gestures with scroll-prevention on the board and subtle haptic feedback (`navigator.vibrate`) on merges and milestones.
 - **Victory & Game Over Detection**:
-  - Reaching **2048** triggers a victory celebration with fanfare and confetti.
-  - Players can choose to **"Keep Playing"** for 4096, 8192, and beyond, or start a new game.
+  - Reaching **2048** triggers a victory celebration with fanfare and confetti, with **"Keep Playing"** for 4096, 8192, and beyond.
   - Detects game-over when the board is full and no adjacent tiles can merge.
 
-### 2. Gmail Login, MySQL Database & Global Highscores
-- **Gmail Sign-In Page**: Enter your `@gmail.com` address and player name to save and sync your highscores, or choose **Continue as Guest** for local-only play.
-- **MySQL Leaderboard (`game2048`)**:
-  - Persists per-player best scores, biggest block reached, and move counts separately for `4×4` and `6×6` boards in MySQL (`users` and `highscores` tables).
-  - Live top highscores preview on both the login page and the side panel, plus a full **Global Highscores** modal.
+### 2. Gmail Login, MySQL Database, Stats & Leaderboards
+- **Gmail Sign-In Page**: Enter your `@gmail.com` address and player name to save and sync your highscores and lifetime stats, or choose **Continue as Guest** for local-only play.
+- **MySQL Leaderboards & Stats (`game2048`)**:
+  - Persists per-player scores separately for **Progressive** (`highscores`), **Classic** (`classic_scores`), and **Daily Challenge** (`daily_scores`), plus lifetime **Player Statistics** (`player_stats`: games played, 2048 wins, win rate, fastest 2048 time, average score, and peak tile).
+  - Live top highscores preview on the login page and side panel, plus full **Global Highscores** and **Player Statistics** modals.
   - Graceful fallback to `localStorage` whenever the database is offline or unconfigured.
+- **Shareable Result Cards**: One-click **Share Score** / **Share My Stats** buttons on Victory, Game Over, and Statistics modals copy a formatted summary card to your clipboard.
 - **Security & Privacy**:
   - Parameterized SQL queries via `mysql2/promise` (SQL injection protection).
-  - Strict `@gmail.com` validation, display-name sanitization, and player emails are kept private on the server (never exposed on public leaderboards).
-  - HMAC-SHA256 signed `HttpOnly; SameSite=Lax` session cookies.
+  - Strict `@gmail.com` validation, display-name sanitization, and player emails kept private on the server (never exposed on public leaderboards).
+  - HMAC-SHA256 signed `HttpOnly; SameSite=Lax` session cookies, same-origin CSRF checks, `Content-Type` enforcement, per-IP rate limiting, prototype-pollution key stripping, and 16 KB JSON payload limits.
   - Hardened Vercel HTTP security headers (`Content-Security-Policy`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Strict-Transport-Security`).
 
-### 3. User Interface & Themes
+### 3. User Interface, Themes & PWA
 - **Biggest Block Side Sign**: Compact side card displaying the live color-matched highest tile, next merge target, Road to 2048 progress bar, and currently spawning blocks.
-- **Modern Minimalist Aesthetic**:
-  - Rounded corners, recessed board slots, subtle drop shadows, and soft ambient glow.
-  - Smooth tile transitions, merge/spawn animations, and backdrop-dismissible modals.
-  - Responsive layout adapting from mobile phones to tablets and desktop screens.
-- **Themes**:
-  - Instant Light & Dark mode toggle with persistent preference in `localStorage`.
+- **Installable PWA**: Includes `manifest.webmanifest` and an offline shell service worker (`sw.js`) so players can install 2048 to their home screen without caching `/api/*` requests.
+- **Modern Minimalist Aesthetic**: Rounded corners, recessed board slots, smooth tile transitions, merge/spawn animations, and Light & Dark themes persisted in `localStorage`.
 - **Exact Color Palette**:
   - `2`: Light cream | `4`: Soft beige | `8`: Light orange | `16`: Orange
   - `32`: Coral | `64`: Red-orange | `128`: Yellow | `256`: Golden yellow
@@ -46,17 +38,16 @@
   - `4096+`: Deep violet / amethyst, cyan, and neon hues with dynamic font scaling.
 
 ### 4. Controls & Audio
-- **New Game & Restart**: Confirmation modal before restarting an active game.
-- **Undo Last Move**, **How to Play**, **Global Highscores**, **Move Counter**, and **Game Timer (`MM:SS`)**.
+- **New Game & Restart** (with active-game confirmation modal), **Undo**, **Hint**, **Stats**, **Global Highscores**, **How to Play**, **Move Counter**, and **Game Timer (`MM:SS`)**.
 - **Sound Effects (Web Audio API)**: Synthesized move whoosh, value-scaled merge chimes, C-major victory arpeggio, and game-over chime with mute/unmute toggle.
 
 ---
 
 ## 🛠️ Tech Stack
 
-- **Frontend**: React 19 + TypeScript + Tailwind CSS v4 + Lucide React (`lucide-react`) + `canvas-confetti`
+- **Frontend**: React 19 + TypeScript + Tailwind CSS v4 + Lucide React (`lucide-react`) + `canvas-confetti` + PWA (`manifest.webmanifest` / `sw.js`)
 - **Backend / Serverless API**: Vercel Node Serverless Functions (`/api/*`) + Vite local API dev middleware
-- **Database**: MySQL (`mysql2/promise`)
+- **Database**: MySQL (`mysql2/promise` — local MySQL or TiDB Cloud Serverless)
 - **Audio & Storage**: Web Audio API + `localStorage`
 - **Testing & Linting**: Vitest (`vitest`) + `oxlint`
 
@@ -80,7 +71,7 @@ DB_NAME=game2048
 DB_SSL=false
 SESSION_SECRET=replace_with_a_long_random_secret_string
 ```
-The app automatically creates the `game2048` database and tables (`users`, `highscores`) on first API connection, or you can run [db/schema.sql](db/schema.sql) manually.
+The app automatically creates the `game2048` database and tables (`users`, `highscores`, `classic_scores`, `daily_scores`, `player_stats`) on first API connection, or you can run [db/schema.sql](db/schema.sql) manually.
 
 ### 3. Run Development Server
 ```bash
@@ -93,14 +84,14 @@ Open `http://localhost:5173` in your browser (serves both the React frontend and
 npm run test
 npm run lint
 ```
-Runs 26 automated unit tests covering 4×4 and 6×6 board mechanics, progressive tile spawning, tile styling, sound state, and Gmail auth/sanitization helpers.
+Runs 37 automated unit & security tests covering 4×4 and 6×6 board mechanics, Classic/Progressive spawning, Daily Challenge determinism, Hint AI, tile styling, sound state, Gmail validation, and API CSRF/rate-limit/SQLi hardening.
 
 ### 5. Build & Deploy on Vercel
 ```bash
 npm run build
 ```
 When deploying to Vercel:
-- Set `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_SSL=true`, and `SESSION_SECRET` in **Vercel Project Settings → Environment Variables** pointing to your cloud MySQL instance (e.g., Aiven, TiDB, or Railway).
+- Set `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_SSL=true`, and `SESSION_SECRET` (or `DATABASE_URL` + `SESSION_SECRET`) in **Vercel Project Settings → Environment Variables** pointing to your cloud MySQL instance (e.g., TiDB Cloud Serverless, Aiven, or Railway).
 - `vercel.json` configures Vite builds, `/api/*` serverless routing, asset caching, and security headers automatically.
 
 ---
@@ -114,53 +105,64 @@ http://2048-game-soulbeast.vercel.app
 2048/
 ├── api/
 │   ├── _lib/
-│   │   ├── auth.test.ts        # Gmail validation & masking tests
-│   │   ├── auth.ts             # Signed HttpOnly session cookies & sanitization
-│   │   ├── db.ts               # MySQL connection pool & auto-schema setup
-│   │   ├── http.ts             # Safe JSON body parser & response helpers
-│   │   └── scoresService.ts    # Shared user highscore query helper
+│   │   ├── auth.test.ts          # Gmail validation & masking tests
+│   │   ├── auth.ts               # Signed HttpOnly session cookies & sanitization
+│   │   ├── db.ts                 # MySQL/TiDB connection pool & auto-schema setup
+│   │   ├── http.ts               # Safe JSON parser, CSRF/Origin & Content-Type checks
+│   │   ├── rateLimit.ts          # Per-IP sliding-window rate limiter
+│   │   ├── scoresService.ts      # Shared user highscore query helper
+│   │   └── security.test.ts      # SQLi, XSS, CSRF, token & rate-limit security tests
 │   ├── auth/
-│   │   ├── login.ts            # POST /api/auth/login (Gmail sign-in)
-│   │   ├── logout.ts           # POST /api/auth/logout
-│   │   └── me.ts               # GET /api/auth/me (session check)
-│   ├── health.ts               # GET /api/health (MySQL connectivity check)
-│   └── scores.ts               # GET/POST /api/scores (leaderboard & sync)
+│   │   ├── login.ts              # POST /api/auth/login (Gmail sign-in)
+│   │   ├── logout.ts             # POST /api/auth/logout
+│   │   └── me.ts                 # GET /api/auth/me (session check)
+│   ├── health.ts                 # GET /api/health (MySQL connectivity check)
+│   ├── scores.ts                 # GET/POST /api/scores (Progressive, Classic & Daily)
+│   └── stats.ts                  # GET/POST /api/stats (Player lifetime statistics)
 ├── db/
-│   └── schema.sql              # MySQL database & table definitions
+│   └── schema.sql                # MySQL database & table definitions
 ├── public/
-│   └── favicon.svg             # 2048 golden icon
+│   ├── favicon.svg               # 2048 golden icon
+│   ├── manifest.webmanifest      # PWA install manifest
+│   └── sw.js                     # Offline shell service worker
 ├── src/
 │   ├── components/
-│   │   ├── BiggestBlockSign.tsx# Compact side sign showing peak block & spawns
-│   │   ├── Board.tsx           # 4x4 & 6x6 board with swipe gestures
-│   │   ├── Controls.tsx        # Action bar (New Game, Restart, Undo, Highscores, etc.)
-│   │   ├── GmailLoginPage.tsx  # Gmail sign-in page & live highscores preview
-│   │   ├── Header.tsx          # Title, Score, Best Score, 4x4/6x6 switcher, Moves, Timer
-│   │   ├── HighscoresSideCard.tsx # Compact top-3 leaderboard side card
-│   │   ├── LeaderboardModal.tsx# Full 4x4 & 6x6 global highscores modal
-│   │   ├── Modals.tsx          # Restart confirmation, How to Play, Victory, Game Over
-│   │   └── TileView.tsx        # Animated tile component with dynamic styles & colors
+│   │   ├── BiggestBlockSign.tsx  # Compact side sign showing peak block & spawns
+│   │   ├── Board.tsx             # 4x4 & 6x6 board with swipe gestures & hint pill
+│   │   ├── Controls.tsx          # Action bar (New, Restart, Undo, Hint, Stats, Trophy...)
+│   │   ├── GmailLoginPage.tsx    # Gmail sign-in page & live highscores preview
+│   │   ├── Header.tsx            # Score, Best, 4x4/6x6 & Progressive/Classic/Daily modes
+│   │   ├── HighscoresSideCard.tsx# Compact top-3 leaderboard side card
+│   │   ├── LeaderboardModal.tsx  # Full Progressive, Classic & Daily highscores modal
+│   │   ├── Modals.tsx            # Restart, How to Play, Victory & Game Over (+ Share)
+│   │   ├── StatsModal.tsx        # Player lifetime statistics modal (+ Share)
+│   │   └── TileView.tsx          # Animated tile component with dynamic styles & colors
 │   ├── hooks/
-│   │   └── useGame.ts          # Game state, timer, localStorage validation, undo history
+│   │   ├── useGame.ts            # Game state, Daily RNG, timer, hints, undo & storage
+│   │   └── useStats.ts           # Lifetime stats tracking & MySQL sync
 │   ├── types/
-│   │   ├── auth.ts             # Auth user & leaderboard TypeScript types
-│   │   └── game.ts             # Game board TypeScript types
+│   │   ├── auth.ts               # Auth user & leaderboard TypeScript types
+│   │   └── game.ts               # Game board & stats TypeScript types
 │   ├── utils/
-│   │   ├── api.ts              # Frontend API client for auth & highscores
-│   │   ├── audio.ts            # Web Audio API sound effect synthesizer
-│   │   ├── audio.test.ts       # Sound tests
-│   │   ├── gameLogic.ts        # Core 2048 sliding, merging, and progressive spawning
-│   │   ├── gameLogic.test.ts   # 16 comprehensive 4x4, 6x6 & progressive spawn tests
-│   │   ├── tileColors.ts       # Tile color mappings, glows, and responsive typography
-│   │   └── tileColors.test.ts  # Tile styling tests
-│   ├── App.tsx                 # Main layout, Gmail auth state & score sync
-│   ├── index.css               # Tailwind v4 styles & keyframe animations
-│   └── main.tsx                # React DOM entrypoint
-├── .env.example                # Safe environment variable template
+│   │   ├── api.ts                # Frontend API client for auth, scores & stats
+│   │   ├── audio.ts              # Web Audio API sound effect synthesizer
+│   │   ├── audio.test.ts         # Sound tests
+│   │   ├── gameLogic.ts          # Sliding, merging, Daily PRNG & progressive/classic spawns
+│   │   ├── gameLogic.test.ts     # 18 comprehensive 4x4, 6x6, Classic & Daily tests
+│   │   ├── haptics.ts            # Mobile vibration feedback helpers
+│   │   ├── hintAI.ts             # Expectimax heuristic move suggestion engine
+│   │   ├── hintAI.test.ts        # Smart hint AI tests
+│   │   ├── share.ts              # Clipboard summary builder & copy helper
+│   │   ├── tileColors.ts         # Tile color mappings, glows, and responsive typography
+│   │   └── tileColors.test.ts    # Tile styling tests
+│   ├── App.tsx                   # Main layout, Gmail auth state, stats & score sync
+│   ├── index.css                 # Tailwind v4 styles & keyframe animations
+│   └── main.tsx                  # React DOM entrypoint & PWA service worker registration
+├── .env.example                  # Safe environment variable template
 ├── index.html
 ├── package.json
 ├── tsconfig.json
-├── vercel.json                 # Vercel routing, caching & security headers
-├── vite.config.ts              # Vite config + local /api middleware
-└── vitest.config.ts            # Vitest configuration
+├── vercel.json                   # Vercel routing, caching & security headers
+├── vite.config.ts                # Vite config + local /api middleware
+└── vitest.config.ts              # Vitest configuration
 ```

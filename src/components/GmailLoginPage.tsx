@@ -323,9 +323,7 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
         </section>
       </main>
 
-      <footer className="relative z-10 text-center text-xs text-stone-400 dark:text-slate-600">
-        Classic 2048 Number Puzzle • Built with React, TypeScript & MySQL
-      </footer>
+      <div aria-hidden="true" />
     </div>
   );
 };
