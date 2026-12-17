@@ -1,6 +1,6 @@
 import React from 'react';
 import { Crown, ArrowUpRight } from 'lucide-react';
-import type { GridSize, Tile } from '../types/game';
+import type { GridSize, PlayMode, SpawnMode, Tile } from '../types/game';
 import { getTileStyle } from '../utils/tileColors';
 import { getAvailableSpawnValues } from '../utils/gameLogic';
 
@@ -8,16 +8,20 @@ interface BiggestBlockSignProps {
   tiles: Tile[];
   isDark: boolean;
   gridSize: GridSize;
+  spawnMode: SpawnMode;
+  playMode: PlayMode;
 }
 
 export const BiggestBlockSign: React.FC<BiggestBlockSignProps> = ({
   tiles,
   isDark,
   gridSize,
+  spawnMode,
+  playMode,
 }) => {
   const biggestValue = tiles.reduce((max, t) => Math.max(max, t.value), 2);
   const tileStyle = getTileStyle(biggestValue, isDark, 4);
-  const spawnValues = getAvailableSpawnValues(tiles);
+  const spawnValues = getAvailableSpawnValues(tiles, spawnMode);
 
   const isVictoryReached = biggestValue >= 2048;
   const nextTile = biggestValue * 2;
@@ -28,7 +32,6 @@ export const BiggestBlockSign: React.FC<BiggestBlockSignProps> = ({
   const nextUnlockTarget = biggestValue < 128 ? 128 : biggestValue * 2;
   const nextUnlockTile = nextUnlockTarget / 16;
 
-  // Compact font sizing for the smaller showcase tile
   let signFontSize = 'text-xl md:text-2xl font-black';
   if (biggestValue >= 100 && biggestValue < 1000) {
     signFontSize = 'text-lg md:text-xl font-black';
@@ -52,7 +55,7 @@ export const BiggestBlockSign: React.FC<BiggestBlockSignProps> = ({
           </span>
         </div>
         <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-stone-100 dark:bg-slate-800 text-stone-500 dark:text-slate-400 border border-stone-200/70 dark:border-slate-700/60">
-          {gridSize}×{gridSize}
+          {playMode === 'daily' ? 'Daily' : `${gridSize}×${gridSize}`}
         </span>
       </div>
 
@@ -105,8 +108,14 @@ export const BiggestBlockSign: React.FC<BiggestBlockSignProps> = ({
             Spawns
           </span>
           <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
-            <ArrowUpRight size={10} />
-            {nextUnlockTarget} → +{nextUnlockTile}
+            {spawnMode === 'classic' ? (
+              'Classic (2 & 4)'
+            ) : (
+              <>
+                <ArrowUpRight size={10} />
+                {nextUnlockTarget} → +{nextUnlockTile}
+              </>
+            )}
           </span>
         </div>
 

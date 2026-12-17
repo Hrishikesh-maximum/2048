@@ -1,5 +1,5 @@
-import type { GridSize } from '../types/game';
-import type { AuthUser, LeaderboardEntry, UserBestScores } from '../types/auth';
+import type { GridSize, ModeStats, PlayerStatsMap } from '../types/game';
+import type { AuthUser, LeaderboardEntry, LeaderboardMode, UserBestScores } from '../types/auth';
 
 export interface SessionResponse {
   ok: boolean;
@@ -12,6 +12,7 @@ export interface SessionResponse {
 export interface LeaderboardResponse {
   ok: boolean;
   gridSize?: GridSize;
+  mode?: LeaderboardMode;
   leaderboard: LeaderboardEntry[];
   personalBest?: UserBestScores | null;
   offline?: boolean;
@@ -63,9 +64,20 @@ export async function logoutSession(): Promise<void> {
   }
 }
 
-export async function fetchLeaderboard(gridSize: GridSize): Promise<LeaderboardResponse> {
+export async function fetchLeaderboard(
+  gridSize: GridSize,
+  mode: LeaderboardMode = 'progressive',
+  dailyDate?: string
+): Promise<LeaderboardResponse> {
   try {
-    const res = await fetch(`/api/scores?gridSize=${gridSize}`, {
+    const params = new URLSearchParams({
+      gridSize: String(gridSize),
+      mode,
+    });
+    if (mode === 'daily' && dailyDate) {
+      params.set('daily', dailyDate);
+    }
+    const res = await fetch(`/api/scores?${params.toString()}`, {
       method: 'GET',
       credentials: 'include',
     });
@@ -77,6 +89,8 @@ export async function fetchLeaderboard(gridSize: GridSize): Promise<LeaderboardR
 
 export async function submitHighscore(payload: {
   gridSize: GridSize;
+  mode: LeaderboardMode;
+  dailyDate?: string;
   score: number;
   biggestTile: number;
   moves: number;
@@ -93,6 +107,43 @@ export async function submitHighscore(payload: {
       personalBest?: UserBestScores;
       offline?: boolean;
     };
+  } catch {
+    return { ok: false, offline: true };
+  }
+}
+
+export async function fetchPlayerStats(): Promise<{
+  ok: boolean;
+  stats?: PlayerStatsMap;
+  offline?: boolean;
+}> {
+  try {
+    const res = await fetch('/api/stats', {
+      method: 'GET',
+      credentials: 'include',
+    });
+    return (await res.json()) as {
+      ok: boolean;
+      stats?: PlayerStatsMap;
+      offline?: boolean;
+    };
+  } catch {
+    return { ok: false, offline: true };
+  }
+}
+
+export async function syncPlayerStats(
+  gridSize: GridSize,
+  stats: ModeStats
+): Promise<{ ok: boolean; offline?: boolean }> {
+  try {
+    const res = await fetch('/api/stats', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ gridSize, ...stats }),
+    });
+    return (await res.json()) as { ok: boolean; offline?: boolean };
   } catch {
     return { ok: false, offline: true };
   }

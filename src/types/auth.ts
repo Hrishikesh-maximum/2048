@@ -1,3 +1,5 @@
+export type LeaderboardMode = 'progressive' | 'classic' | 'daily';
+
 export interface AuthUser {
   id: number;
   email: string;

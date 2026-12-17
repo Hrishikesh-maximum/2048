@@ -4,6 +4,8 @@ import {
   spawnRandomTile,
   getAvailableSpawnValues,
   pickSpawnValue,
+  hashStringToSeed,
+  nextSeededRandom,
   moveBoard,
   canMakeAnyMove,
   hasWinningTile,
@@ -284,6 +286,32 @@ describe('2048 Game Logic Engine', () => {
       const spawned = spawnRandomTile(tilesWith512);
       expect(spawned).not.toBeNull();
       expect(allowed.has(spawned!.value)).toBe(true);
+    });
+
+    it('keeps spawns restricted to [2, 4] in Classic mode regardless of max tile', () => {
+      const tilesWith1024: Tile[] = [{ id: '1', value: 1024, row: 0, col: 0 }];
+      expect(getAvailableSpawnValues(tilesWith1024, 'classic')).toEqual([2, 4]);
+      for (let i = 0; i < 50; i++) {
+        expect([2, 4]).toContain(pickSpawnValue(tilesWith1024, 'classic'));
+      }
+    });
+
+    it('produces identical deterministic boards for the same Daily Challenge date seed', () => {
+      const makeDailyBoard = (dateStr: string) => {
+        let seed = hashStringToSeed(`daily-${dateStr}`);
+        const rng = () => {
+          const [v, next] = nextSeededRandom(seed);
+          seed = next;
+          return v;
+        };
+        return initializeBoard(4, 'progressive', rng);
+      };
+
+      const runA = makeDailyBoard('2026-12-17');
+      const runB = makeDailyBoard('2026-12-17');
+      expect(runA.map((t) => ({ r: t.row, c: t.col, v: t.value }))).toEqual(
+        runB.map((t) => ({ r: t.row, c: t.col, v: t.value }))
+      );
     });
   });
 });

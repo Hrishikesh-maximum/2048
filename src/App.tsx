@@ -1,13 +1,16 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Mail, LogOut, UserCheck } from 'lucide-react';
 import { useGame } from './hooks/useGame';
+import { useStats } from './hooks/useStats';
 import type { Direction } from './types/game';
-import type { AuthUser, LeaderboardEntry, UserBestScores } from './types/auth';
+import type { AuthUser, LeaderboardEntry, LeaderboardMode, UserBestScores } from './types/auth';
 import {
   fetchLeaderboard,
+  fetchPlayerStats,
   fetchSession,
   logoutSession,
   submitHighscore,
+  syncPlayerStats,
 } from './utils/api';
 import { Header } from './components/Header';
 import { Controls } from './components/Controls';
@@ -16,6 +19,7 @@ import { BiggestBlockSign } from './components/BiggestBlockSign';
 import { HighscoresSideCard } from './components/HighscoresSideCard';
 import { GmailLoginPage } from './components/GmailLoginPage';
 import { LeaderboardModal } from './components/LeaderboardModal';
+import { StatsModal } from './components/StatsModal';
 import {
   ConfirmRestartModal,
   HowToPlayModal,
@@ -28,7 +32,6 @@ const STORAGE_KEY_SOUND = '2048_sound_enabled';
 const STORAGE_KEY_GUEST = '2048_guest_mode';
 
 export const App: React.FC = () => {
-  // Theme state (light / dark)
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY_THEME);
@@ -39,7 +42,6 @@ export const App: React.FC = () => {
     }
   });
 
-  // Sound toggle state
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY_SOUND);
@@ -49,7 +51,6 @@ export const App: React.FC = () => {
     }
   });
 
-  // Auth & Login Page state
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isGuest, setIsGuest] = useState<boolean>(() => {
     try {
@@ -60,16 +61,14 @@ export const App: React.FC = () => {
   });
   const [authChecked, setAuthChecked] = useState(false);
 
-  // Leaderboard state for side preview
   const [sideLeaderboard, setSideLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [dbOffline, setDbOffline] = useState(false);
 
-  // Modals state
   const [isConfirmRestartOpen, setIsConfirmRestartOpen] = useState(false);
   const [isHowToPlayOpen, setIsHowToPlayOpen] = useState(false);
   const [isLeaderboardOpen, setIsLeaderboardOpen] = useState(false);
+  const [isStatsOpen, setIsStatsOpen] = useState(false);
 
-  // Sync theme class to document element
   useEffect(() => {
     const root = document.documentElement;
     if (theme === 'dark') {
@@ -84,7 +83,6 @@ export const App: React.FC = () => {
     }
   }, [theme]);
 
-  // Sync sound toggle to storage
   const toggleSound = useCallback(() => {
     setSoundEnabled((prev) => {
       const next = !prev;
@@ -101,31 +99,57 @@ export const App: React.FC = () => {
     setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
   }, []);
 
-  // Main game hook
+  const {
+    stats,
+    recordWin2048,
+    recordGameCompleted,
+    updateLivePeaks,
+    mergeRemoteStats,
+  } = useStats();
+
   const {
     gameState,
     gridSize,
+    spawnMode,
+    playMode,
+    dailyDate,
     bestScore,
     scorePopups,
+    hintDirection,
     handleMove,
     undoLastMove,
     resetGame,
     changeGridSize,
+    changeSpawnMode,
+    toggleDailyChallenge,
+    requestHint,
     continuePlaying,
     mergeRemoteBestScores,
     canUndo,
     undoCount,
-  } = useGame(soundEnabled);
+  } = useGame({
+    soundEnabled,
+    onWin2048: recordWin2048,
+    onGameOverOrReset: recordGameCompleted,
+    onProgress: updateLivePeaks,
+  });
 
-  // Check existing Gmail session on initial load
+  const activeLeaderboardMode: LeaderboardMode =
+    playMode === 'daily' ? 'daily' : spawnMode;
+
+  // Check existing Gmail session & remote stats on initial load
   useEffect(() => {
     let cancelled = false;
-    fetchSession().then((res) => {
+    fetchSession().then(async (res) => {
       if (cancelled) return;
       if (res.user) {
         setUser(res.user);
         if (res.bestScores) {
           mergeRemoteBestScores(res.bestScores.best4, res.bestScores.best6);
+        }
+        const statsRes = await fetchPlayerStats();
+        if (!cancelled && statsRes.ok && statsRes.stats) {
+          mergeRemoteStats(statsRes.stats);
         }
       }
       setAuthChecked(true);
@@ -133,20 +157,19 @@ export const App: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [mergeRemoteBestScores]);
+  }, [mergeRemoteBestScores, mergeRemoteStats]);
 
-  // Refresh side leaderboard whenever gridSize, user, or authChecked changes
   const refreshLeaderboard = useCallback(async () => {
-    const res = await fetchLeaderboard(gridSize);
+    const res = await fetchLeaderboard(gridSize, activeLeaderboardMode, dailyDate);
     setSideLeaderboard(res.leaderboard || []);
     setDbOffline(Boolean(res.offline));
-  }, [gridSize]);
+  }, [gridSize, activeLeaderboardMode, dailyDate]);
 
   useEffect(() => {
     if (!authChecked) return;
     if (!user && !isGuest) return;
     let cancelled = false;
-    fetchLeaderboard(gridSize).then((res) => {
+    fetchLeaderboard(gridSize, activeLeaderboardMode, dailyDate).then((res) => {
       if (cancelled) return;
       setSideLeaderboard(res.leaderboard || []);
       setDbOffline(Boolean(res.offline));
@@ -154,25 +177,33 @@ export const App: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [authChecked, user, isGuest, gridSize]);
+  }, [authChecked, user, isGuest, gridSize, activeLeaderboardMode, dailyDate]);
 
   // Debounced sync of highscores to MySQL when signed in
-  const lastSyncedRef = useRef<{ score: number; biggestTile: number; gridSize: number }>({
+  const lastSyncedRef = useRef<{
+    score: number;
+    biggestTile: number;
+    gridSize: number;
+    mode: LeaderboardMode;
+  }>({
     score: 0,
     biggestTile: 2,
     gridSize: 4,
+    mode: 'progressive',
   });
 
   useEffect(() => {
     if (!user) return;
     const biggestTile = gameState.tiles.reduce((max, t) => Math.max(max, t.value), 2);
-    const currentScore = Math.max(gameState.score, bestScore);
+    const currentScore =
+      playMode === 'daily' ? gameState.score : Math.max(gameState.score, bestScore);
 
     if (currentScore <= 0) return;
 
     const prev = lastSyncedRef.current;
     if (
       prev.gridSize === gridSize &&
+      prev.mode === activeLeaderboardMode &&
       prev.score >= currentScore &&
       prev.biggestTile >= biggestTile
     ) {
@@ -184,9 +215,12 @@ export const App: React.FC = () => {
         score: currentScore,
         biggestTile,
         gridSize,
+        mode: activeLeaderboardMode,
       };
       submitHighscore({
         gridSize,
+        mode: activeLeaderboardMode,
+        dailyDate: playMode === 'daily' ? dailyDate : undefined,
         score: currentScore,
         biggestTile,
         moves: gameState.moves,
@@ -198,10 +232,34 @@ export const App: React.FC = () => {
     }, 600);
 
     return () => clearTimeout(timer);
-  }, [user, gameState.score, gameState.tiles, gameState.moves, bestScore, gridSize, refreshLeaderboard]);
+  }, [
+    user,
+    gameState.score,
+    gameState.tiles,
+    gameState.moves,
+    bestScore,
+    gridSize,
+    activeLeaderboardMode,
+    playMode,
+    dailyDate,
+    refreshLeaderboard,
+  ]);
+
+  // Debounced sync of personal stats to MySQL when signed in
+  useEffect(() => {
+    if (!user) return;
+    const currentStats = stats[gridSize];
+    if (currentStats.gamesPlayed === 0 && currentStats.bestScore === 0) return;
+
+    const timer = setTimeout(() => {
+      syncPlayerStats(gridSize, currentStats);
+    }, 1000);
+
+    return () => clearTimeout(timer);
+  }, [user, stats, gridSize]);
 
   const handleLoginSuccess = useCallback(
-    (loggedInUser: AuthUser, remoteBests: UserBestScores) => {
+    async (loggedInUser: AuthUser, remoteBests: UserBestScores) => {
       setUser(loggedInUser);
       setIsGuest(false);
       try {
@@ -210,9 +268,18 @@ export const App: React.FC = () => {
         // ignore
       }
       mergeRemoteBestScores(remoteBests.best4, remoteBests.best6);
-      lastSyncedRef.current = { score: 0, biggestTile: 2, gridSize };
+      lastSyncedRef.current = {
+        score: 0,
+        biggestTile: 2,
+        gridSize,
+        mode: activeLeaderboardMode,
+      };
+      const statsRes = await fetchPlayerStats();
+      if (statsRes.ok && statsRes.stats) {
+        mergeRemoteStats(statsRes.stats);
+      }
     },
-    [mergeRemoteBestScores, gridSize]
+    [mergeRemoteBestScores, mergeRemoteStats, gridSize, activeLeaderboardMode]
   );
 
   const handlePlayAsGuest = useCallback(() => {
@@ -237,18 +304,18 @@ export const App: React.FC = () => {
     }
   }, [user]);
 
-  // Keyboard navigation (active only while in the game view)
   const showLoginPage = authChecked && !user && !isGuest;
 
   useEffect(() => {
     if (showLoginPage) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (isConfirmRestartOpen || isHowToPlayOpen || isLeaderboardOpen) {
+      if (isConfirmRestartOpen || isHowToPlayOpen || isLeaderboardOpen || isStatsOpen) {
         if (e.key === 'Escape') {
           setIsConfirmRestartOpen(false);
           setIsHowToPlayOpen(false);
           setIsLeaderboardOpen(false);
+          setIsStatsOpen(false);
         }
         return;
       }
@@ -276,6 +343,11 @@ export const App: React.FC = () => {
         case 'D':
           direction = 'RIGHT';
           break;
+        case 'h':
+        case 'H':
+          e.preventDefault();
+          requestHint();
+          return;
         case 'z':
         case 'Z':
           if ((e.ctrlKey || e.metaKey) && canUndo) {
@@ -300,10 +372,12 @@ export const App: React.FC = () => {
     showLoginPage,
     handleMove,
     undoLastMove,
+    requestHint,
     canUndo,
     isConfirmRestartOpen,
     isHowToPlayOpen,
     isLeaderboardOpen,
+    isStatsOpen,
   ]);
 
   const handleRestartClick = useCallback(() => {
@@ -340,6 +414,8 @@ export const App: React.FC = () => {
       />
     );
   }
+
+  const biggestTile = gameState.tiles.reduce((max, t) => Math.max(max, t.value), 2);
 
   return (
     <div className="relative min-h-screen flex flex-col items-center justify-between p-3 sm:p-5 bg-[#faf8ef] dark:bg-[#090e1a] text-stone-800 dark:text-slate-100 transition-colors duration-300 overflow-x-hidden">
@@ -394,7 +470,12 @@ export const App: React.FC = () => {
             timer={gameState.timer}
             scorePopups={scorePopups}
             gridSize={gridSize}
+            spawnMode={spawnMode}
+            playMode={playMode}
+            dailyDate={dailyDate}
             onChangeGridSize={changeGridSize}
+            onChangeSpawnMode={changeSpawnMode}
+            onToggleDaily={toggleDailyChallenge}
           />
 
           <Controls
@@ -403,6 +484,9 @@ export const App: React.FC = () => {
             onUndo={undoLastMove}
             canUndo={canUndo}
             undoCount={undoCount}
+            isDaily={playMode === 'daily'}
+            onHint={requestHint}
+            onOpenStats={() => setIsStatsOpen(true)}
             onOpenHowToPlay={() => setIsHowToPlayOpen(true)}
             onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
             soundEnabled={soundEnabled}
@@ -421,6 +505,7 @@ export const App: React.FC = () => {
             tiles={gameState.tiles}
             isDark={theme === 'dark'}
             gridSize={gridSize}
+            hintDirection={hintDirection}
             onMove={handleMove}
           />
         </div>
@@ -431,11 +516,14 @@ export const App: React.FC = () => {
             tiles={gameState.tiles}
             isDark={theme === 'dark'}
             gridSize={gridSize}
+            spawnMode={spawnMode}
+            playMode={playMode}
           />
 
           <HighscoresSideCard
             entries={sideLeaderboard}
             gridSize={gridSize}
+            mode={activeLeaderboardMode}
             offline={dbOffline}
             onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
           />
@@ -443,11 +531,11 @@ export const App: React.FC = () => {
 
         {/* Row 3, Col 1: Subtle swipe/keyboard hint below board */}
         <p className="md:col-start-1 mt-2 text-center text-xs text-stone-500 dark:text-slate-400 font-medium">
-          Swipe on screen or use{' '}
+          Swipe or use{' '}
           <span className="font-semibold text-stone-700 dark:text-slate-300">
-            Arrow Keys / WASD
+            Arrows / WASD
           </span>{' '}
-          to slide and merge tiles.
+          • Press <span className="font-semibold text-stone-700 dark:text-slate-300">H</span> for Hint
         </p>
       </main>
 
@@ -468,11 +556,21 @@ export const App: React.FC = () => {
         onClose={() => setIsHowToPlayOpen(false)}
       />
 
+      {isStatsOpen && (
+        <StatsModal
+          isOpen={isStatsOpen}
+          onClose={() => setIsStatsOpen(false)}
+          stats={stats}
+          initialGridSize={gridSize}
+        />
+      )}
+
       {isLeaderboardOpen && (
         <LeaderboardModal
           isOpen={isLeaderboardOpen}
           onClose={() => setIsLeaderboardOpen(false)}
           initialGridSize={gridSize}
+          initialMode={activeLeaderboardMode}
           user={user}
           onOpenLogin={handleSwitchToLogin}
         />
@@ -481,8 +579,12 @@ export const App: React.FC = () => {
       <VictoryModal
         isOpen={gameState.hasWon && !gameState.hasContinued}
         score={gameState.score}
+        biggestTile={biggestTile}
         moves={gameState.moves}
         timer={gameState.timer}
+        gridSize={gridSize}
+        spawnMode={spawnMode}
+        playMode={playMode}
         onContinue={continuePlaying}
         onNewGame={resetGame}
       />
@@ -491,8 +593,12 @@ export const App: React.FC = () => {
         isOpen={gameState.isGameOver}
         score={gameState.score}
         bestScore={bestScore}
+        biggestTile={biggestTile}
         moves={gameState.moves}
         timer={gameState.timer}
+        gridSize={gridSize}
+        spawnMode={spawnMode}
+        playMode={playMode}
         canUndo={canUndo}
         onUndo={undoLastMove}
         onNewGame={resetGame}

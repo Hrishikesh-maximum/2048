@@ -1,10 +1,41 @@
-import type { Direction, GridSize, Tile } from '../types/game';
+import type { Direction, GridSize, SpawnMode, Tile } from '../types/game';
 
 let tileCounter = 0;
 
 export function generateTileId(): string {
   tileCounter += 1;
   return `tile-${tileCounter}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+/**
+ * Returns today's UTC date string (YYYY-MM-DD) for Daily Challenge seeding.
+ */
+export function getTodayDateKey(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+/**
+ * FNV-1a 32-bit hash to turn a date/mode string into an initial non-zero seed.
+ */
+export function hashStringToSeed(input: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return hash >>> 0 || 1;
+}
+
+/**
+ * Deterministic Mulberry32 step: returns [randomFloat01, nextSeedState].
+ */
+export function nextSeededRandom(state: number): [number, number] {
+  let t = (state + 0x6d2b79f5) | 0;
+  const nextState = t >>> 0;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  const value = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  return [value, nextState];
 }
 
 /**
@@ -49,13 +80,19 @@ export function getEmptyPositions(
 }
 
 /**
- * Returns the list of tile values that can spawn given the current board tiles.
- * - Default (max tile < 128): [2, 4]
- * - At max >= 128: adds 8
- * - At max >= 256: adds 16
- * - At max >= 512: adds 32, and continues scaling as maxTile / 16
+ * Returns the list of tile values that can spawn given the current board tiles & mode.
+ * - Classic mode: always [2, 4]
+ * - Progressive mode (< 128): [2, 4]
+ * - Progressive mode (>= 128): adds 8 at 128, 16 at 256, 32 at 512, scaling as maxTile / 16
  */
-export function getAvailableSpawnValues(tiles: Tile[]): number[] {
+export function getAvailableSpawnValues(
+  tiles: Tile[],
+  spawnMode: SpawnMode = 'progressive'
+): number[] {
+  if (spawnMode === 'classic') {
+    return [2, 4];
+  }
+
   const maxValue = tiles.reduce((max, t) => Math.max(max, t.value), 0);
   if (maxValue < 128) {
     return [2, 4];
@@ -73,15 +110,15 @@ export function getAvailableSpawnValues(tiles: Tile[]): number[] {
 
 /**
  * Picks a random spawn value from the unlocked pool with smooth probability weighting.
- * - Default (< 128): 90% chance of 2, 10% chance of 4.
- * - 128 & 256: weighted toward smaller tiles (1.5x per tier).
- * - >= 512: shifts the peak upward each tier (4 at 512, 8 at 1024, 16 at 2048...)
- *   so `2` and lower tiles gradually become less common as you progress.
  */
-export function pickSpawnValue(tiles: Tile[]): number {
-  const values = getAvailableSpawnValues(tiles);
+export function pickSpawnValue(
+  tiles: Tile[],
+  spawnMode: SpawnMode = 'progressive',
+  rng: () => number = Math.random
+): number {
+  const values = getAvailableSpawnValues(tiles, spawnMode);
   if (values.length === 2) {
-    return Math.random() < 0.9 ? 2 : 4;
+    return rng() < 0.9 ? 2 : 4;
   }
 
   const maxValue = tiles.reduce((max, t) => Math.max(max, t.value), 0);
@@ -94,16 +131,14 @@ export function pickSpawnValue(tiles: Tile[]): number {
 
   const weights = values.map((_, idx) => {
     if (idx < peakIndex) {
-      // Lower tiles below the peak decay faster (2.2x per tier below peak)
       return 1 / Math.pow(2.2, peakIndex - idx);
     }
-    // Higher tiles above the peak decay smoothly (1.5x per tier above peak)
     return 1 / Math.pow(1.5, idx - peakIndex);
   });
 
   const totalWeight = weights.reduce((sum, w) => sum + w, 0);
 
-  let roll = Math.random() * totalWeight;
+  let roll = rng() * totalWeight;
   for (let i = 0; i < values.length; i++) {
     roll -= weights[i];
     if (roll <= 0) {
@@ -114,15 +149,20 @@ export function pickSpawnValue(tiles: Tile[]): number {
 }
 
 /**
- * Spawns a new tile in a random empty position using progressive tile values.
+ * Spawns a new tile in a random empty position.
  */
-export function spawnRandomTile(tiles: Tile[], gridSize: GridSize = 4): Tile | null {
+export function spawnRandomTile(
+  tiles: Tile[],
+  gridSize: GridSize = 4,
+  spawnMode: SpawnMode = 'progressive',
+  rng: () => number = Math.random
+): Tile | null {
   const empty = getEmptyPositions(tiles, gridSize);
   if (empty.length === 0) return null;
 
-  const randomIndex = Math.floor(Math.random() * empty.length);
+  const randomIndex = Math.floor(rng() * empty.length);
   const position = empty[randomIndex];
-  const value = pickSpawnValue(tiles);
+  const value = pickSpawnValue(tiles, spawnMode, rng);
 
   return {
     id: generateTileId(),
@@ -137,10 +177,14 @@ export function spawnRandomTile(tiles: Tile[], gridSize: GridSize = 4): Tile | n
 /**
  * Initializes a new board with 2 random tiles.
  */
-export function initializeBoard(gridSize: GridSize = 4): Tile[] {
-  const tile1 = spawnRandomTile([], gridSize);
+export function initializeBoard(
+  gridSize: GridSize = 4,
+  spawnMode: SpawnMode = 'progressive',
+  rng: () => number = Math.random
+): Tile[] {
+  const tile1 = spawnRandomTile([], gridSize, spawnMode, rng);
   const initialTiles: Tile[] = tile1 ? [tile1] : [];
-  const tile2 = spawnRandomTile(initialTiles, gridSize);
+  const tile2 = spawnRandomTile(initialTiles, gridSize, spawnMode, rng);
   if (tile2) {
     initialTiles.push(tile2);
   }
@@ -176,19 +220,16 @@ export function moveBoard(
   let scoreGained = 0;
   let mergedCount = 0;
 
-  // Process gridSize lines (either rows or columns)
   const isHorizontal = direction === 'LEFT' || direction === 'RIGHT';
   const isForward = direction === 'RIGHT' || direction === 'DOWN';
 
   const newTiles: Tile[] = [];
 
   for (let lineIdx = 0; lineIdx < gridSize; lineIdx++) {
-    // Collect all tiles on this line
     const lineTiles = tiles.filter((t) =>
       isHorizontal ? t.row === lineIdx : t.col === lineIdx
     );
 
-    // Sort tiles along the line
     lineTiles.sort((a, b) => {
       const posA = isHorizontal ? a.col : a.row;
       const posB = isHorizontal ? b.col : b.row;
@@ -203,7 +244,6 @@ export function moveBoard(
       const current = lineTiles[i];
       const next = i + 1 < lineTiles.length ? lineTiles[i + 1] : null;
 
-      // Check if current tile can merge with next tile
       if (next && current.value === next.value) {
         const mergedValue = current.value * 2;
         scoreGained += mergedValue;
@@ -212,7 +252,6 @@ export function moveBoard(
         const destRow = isHorizontal ? lineIdx : targetIdx;
         const destCol = isHorizontal ? targetIdx : lineIdx;
 
-        // Check if either tile moved
         if (
           current.row !== destRow ||
           current.col !== destCol ||
@@ -233,7 +272,6 @@ export function moveBoard(
           isNew: false,
         });
 
-        // Both original tiles are consumed
         targetIdx += step;
         i += 2;
       } else {
@@ -272,7 +310,6 @@ export function moveBoard(
  * Checks if any valid move is possible on the current board.
  */
 export function canMakeAnyMove(tiles: Tile[], gridSize: GridSize = 4): boolean {
-  // If there are empty cells, moves are always possible
   if (tiles.length < gridSize * gridSize) {
     return true;
   }
@@ -287,15 +324,11 @@ export function canMakeAnyMove(tiles: Tile[], gridSize: GridSize = 4): boolean {
     }
   }
 
-  // Check adjacent cells horizontally and vertically
   for (let r = 0; r < gridSize; r++) {
     for (let c = 0; c < gridSize; c++) {
       const val = matrix[r][c];
       if (val === 0) return true;
-
-      // Check right neighbor
       if (c < gridSize - 1 && matrix[r][c + 1] === val) return true;
-      // Check bottom neighbor
       if (r < gridSize - 1 && matrix[r + 1][c] === val) return true;
     }
   }

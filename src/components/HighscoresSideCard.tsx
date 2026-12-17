@@ -1,11 +1,12 @@
 import React from 'react';
 import { Trophy, ChevronRight } from 'lucide-react';
 import type { GridSize } from '../types/game';
-import type { LeaderboardEntry } from '../types/auth';
+import type { LeaderboardEntry, LeaderboardMode } from '../types/auth';
 
 interface HighscoresSideCardProps {
   entries: LeaderboardEntry[];
   gridSize: GridSize;
+  mode: LeaderboardMode;
   offline: boolean;
   onOpenLeaderboard: () => void;
 }
@@ -13,9 +14,17 @@ interface HighscoresSideCardProps {
 export const HighscoresSideCard: React.FC<HighscoresSideCardProps> = ({
   entries,
   gridSize,
+  mode,
   offline,
   onOpenLeaderboard,
 }) => {
+  const title =
+    mode === 'daily'
+      ? 'Daily Top'
+      : mode === 'classic'
+      ? `Classic ${gridSize}×${gridSize}`
+      : `Top ${gridSize}×${gridSize}`;
+
   return (
     <section
       aria-label="Top highscores"
@@ -25,7 +34,7 @@ export const HighscoresSideCard: React.FC<HighscoresSideCardProps> = ({
         <div className="flex items-center gap-1.5">
           <Trophy size={13} className="text-amber-500 dark:text-amber-400" />
           <span className="text-[11px] font-extrabold uppercase tracking-wider text-stone-700 dark:text-slate-200">
-            Top {gridSize}×{gridSize}
+            {title}
           </span>
         </div>
 
@@ -45,7 +54,7 @@ export const HighscoresSideCard: React.FC<HighscoresSideCardProps> = ({
         </p>
       ) : entries.length === 0 ? (
         <p className="text-[11px] text-stone-400 dark:text-slate-500 py-1">
-          No cloud scores yet for {gridSize}×{gridSize}.
+          No cloud scores yet for this mode.
         </p>
       ) : (
         <div className="space-y-1.5">

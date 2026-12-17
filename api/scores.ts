@@ -28,6 +28,19 @@ function parseGridSize(raw: unknown): 4 | 6 | null {
   return null;
 }
 
+function parseMode(raw: unknown): 'progressive' | 'classic' | 'daily' | null {
+  if (raw === undefined || raw === null || raw === '' || raw === 'progressive') return 'progressive';
+  if (raw === 'classic') return 'classic';
+  if (raw === 'daily') return 'daily';
+  return null;
+}
+
+function parseDateKey(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed : null;
+}
+
 function isPowerOfTwo(n: number): boolean {
   return n >= 2 && (n & (n - 1)) === 0;
 }
@@ -38,8 +51,12 @@ export default async function handler(
 ): Promise<void> {
   if (req.method === 'GET') {
     const gridSize = parseGridSize(getQueryParam(req, 'gridSize') ?? '4');
-    if (!gridSize) {
-      sendJson(res, 400, { ok: false, error: 'gridSize must be 4 or 6.' });
+    const mode = parseMode(getQueryParam(req, 'mode'));
+    const dailyParam = getQueryParam(req, 'daily');
+    const dailyDate = dailyParam ? parseDateKey(dailyParam) : new Date().toISOString().slice(0, 10);
+
+    if (!gridSize || !mode || (mode === 'daily' && !dailyDate)) {
+      sendJson(res, 400, { ok: false, error: 'Invalid query parameters.' });
       return;
     }
 
@@ -47,15 +64,32 @@ export default async function handler(
       const pool = await getPool();
       const session = getSessionFromRequest(req);
 
-      const [rows] = await pool.execute<LeaderboardRow[]>(
-        `SELECT h.user_id, u.display_name, h.best_score, h.biggest_tile, h.moves, h.updated_at
-         FROM highscores h
-         INNER JOIN users u ON u.id = h.user_id
-         WHERE h.grid_size = ? AND h.best_score > 0
-         ORDER BY h.best_score DESC, h.biggest_tile DESC, h.updated_at ASC
-         LIMIT 10`,
-        [gridSize]
-      );
+      let rows: LeaderboardRow[] = [];
+
+      if (mode === 'daily') {
+        const [dailyRows] = await pool.execute<LeaderboardRow[]>(
+          `SELECT d.user_id, u.display_name, d.best_score, d.biggest_tile, d.moves, d.updated_at
+           FROM daily_scores d
+           INNER JOIN users u ON u.id = d.user_id
+           WHERE d.challenge_date = ? AND d.best_score > 0
+           ORDER BY d.best_score DESC, d.biggest_tile DESC, d.updated_at ASC
+           LIMIT 10`,
+          [dailyDate]
+        );
+        rows = dailyRows;
+      } else {
+        const table = mode === 'classic' ? 'classic_scores' : 'highscores';
+        const [modeRows] = await pool.execute<LeaderboardRow[]>(
+          `SELECT h.user_id, u.display_name, h.best_score, h.biggest_tile, h.moves, h.updated_at
+           FROM ${table} h
+           INNER JOIN users u ON u.id = h.user_id
+           WHERE h.grid_size = ? AND h.best_score > 0
+           ORDER BY h.best_score DESC, h.biggest_tile DESC, h.updated_at ASC
+           LIMIT 10`,
+          [gridSize]
+        );
+        rows = modeRows;
+      }
 
       const leaderboard = rows.map((row, idx) => ({
         rank: idx + 1,
@@ -71,6 +105,7 @@ export default async function handler(
       sendJson(res, 200, {
         ok: true,
         gridSize,
+        mode,
         leaderboard,
         personalBest,
       });
@@ -103,6 +138,8 @@ export default async function handler(
 
     let body: {
       gridSize?: unknown;
+      mode?: unknown;
+      dailyDate?: unknown;
       score?: unknown;
       biggestTile?: unknown;
       moves?: unknown;
@@ -120,12 +157,19 @@ export default async function handler(
     }
 
     const gridSize = parseGridSize(body.gridSize);
+    const mode = parseMode(body.mode);
+    const dailyDate =
+      mode === 'daily'
+        ? parseDateKey(body.dailyDate) ?? new Date().toISOString().slice(0, 10)
+        : null;
     const score = typeof body.score === 'number' ? Math.floor(body.score) : NaN;
     const biggestTile = typeof body.biggestTile === 'number' ? Math.floor(body.biggestTile) : NaN;
     const moves = typeof body.moves === 'number' ? Math.floor(body.moves) : 0;
 
     if (
       !gridSize ||
+      !mode ||
+      (mode === 'daily' && !dailyDate) ||
       !Number.isFinite(score) ||
       score < 0 ||
       score > 100_000_000 ||
@@ -143,15 +187,28 @@ export default async function handler(
     try {
       const pool = await getPool();
 
-      await pool.execute<ResultSetHeader>(
-        `INSERT INTO highscores (user_id, grid_size, best_score, biggest_tile, moves)
-         VALUES (?, ?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE
-           moves = IF(VALUES(best_score) > best_score, VALUES(moves), moves),
-           biggest_tile = GREATEST(biggest_tile, VALUES(biggest_tile)),
-           best_score = GREATEST(best_score, VALUES(best_score))`,
-        [session.userId, gridSize, score, biggestTile, moves]
-      );
+      if (mode === 'daily') {
+        await pool.execute<ResultSetHeader>(
+          `INSERT INTO daily_scores (user_id, challenge_date, best_score, biggest_tile, moves)
+           VALUES (?, ?, ?, ?, ?)
+           ON DUPLICATE KEY UPDATE
+             moves = IF(VALUES(best_score) > best_score, VALUES(moves), moves),
+             biggest_tile = GREATEST(biggest_tile, VALUES(biggest_tile)),
+             best_score = GREATEST(best_score, VALUES(best_score))`,
+          [session.userId, dailyDate, score, biggestTile, moves]
+        );
+      } else {
+        const table = mode === 'classic' ? 'classic_scores' : 'highscores';
+        await pool.execute<ResultSetHeader>(
+          `INSERT INTO ${table} (user_id, grid_size, best_score, biggest_tile, moves)
+           VALUES (?, ?, ?, ?, ?)
+           ON DUPLICATE KEY UPDATE
+             moves = IF(VALUES(best_score) > best_score, VALUES(moves), moves),
+             biggest_tile = GREATEST(biggest_tile, VALUES(biggest_tile)),
+             best_score = GREATEST(best_score, VALUES(best_score))`,
+          [session.userId, gridSize, score, biggestTile, moves]
+        );
+      }
 
       const personalBest = await fetchUserBestScores(session.userId);
       sendJson(res, 200, { ok: true, personalBest });

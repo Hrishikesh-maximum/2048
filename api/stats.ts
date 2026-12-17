@@ -1,0 +1,206 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
+import { getSessionFromRequest } from './_lib/auth.js';
+import { DatabaseNotConfiguredError, getPool } from './_lib/db.js';
+import {
+  methodNotAllowed,
+  readJsonBody,
+  requireJsonContentType,
+  sendJson,
+  verifySameOrigin,
+} from './_lib/http.js';
+import { enforceRateLimit } from './_lib/rateLimit.js';
+
+interface StatsRow extends RowDataPacket {
+  grid_size: number;
+  games_played: number;
+  wins_2048: number;
+  fastest_win_seconds: number | null;
+  total_score: number;
+  total_moves: number;
+  best_score: number;
+  biggest_tile: number;
+}
+
+function emptyModeStats() {
+  return {
+    gamesPlayed: 0,
+    wins2048: 0,
+    fastestWinSeconds: null as number | null,
+    totalScore: 0,
+    totalMoves: 0,
+    bestScore: 0,
+    biggestTile: 2,
+  };
+}
+
+function isPowerOfTwo(n: number): boolean {
+  return n >= 2 && (n & (n - 1)) === 0;
+}
+
+export default async function handler(
+  req: IncomingMessage,
+  res: ServerResponse
+): Promise<void> {
+  const session = getSessionFromRequest(req);
+  if (!session) {
+    sendJson(res, 401, { ok: false, error: 'Sign in with Gmail to access stats.' });
+    return;
+  }
+
+  if (req.method === 'GET') {
+    try {
+      const pool = await getPool();
+      const [rows] = await pool.execute<StatsRow[]>(
+        `SELECT grid_size, games_played, wins_2048, fastest_win_seconds,
+                total_score, total_moves, best_score, biggest_tile
+         FROM player_stats
+         WHERE user_id = ?`,
+        [session.userId]
+      );
+
+      const stats = {
+        4: emptyModeStats(),
+        6: emptyModeStats(),
+      };
+
+      for (const row of rows) {
+        if (row.grid_size === 4 || row.grid_size === 6) {
+          stats[row.grid_size] = {
+            gamesPlayed: Number(row.games_played) || 0,
+            wins2048: Number(row.wins_2048) || 0,
+            fastestWinSeconds:
+              row.fastest_win_seconds === null ? null : Number(row.fastest_win_seconds),
+            totalScore: Number(row.total_score) || 0,
+            totalMoves: Number(row.total_moves) || 0,
+            bestScore: Number(row.best_score) || 0,
+            biggestTile: Number(row.biggest_tile) || 2,
+          };
+        }
+      }
+
+      sendJson(res, 200, { ok: true, stats });
+    } catch (err) {
+      if (err instanceof DatabaseNotConfiguredError) {
+        sendJson(res, 503, { ok: false, offline: true });
+        return;
+      }
+      console.error('Stats GET error:', err);
+      sendJson(res, 500, { ok: false, error: 'Failed to load player stats.' });
+    }
+    return;
+  }
+
+  if (req.method === 'POST') {
+    if (!verifySameOrigin(req, res)) return;
+    if (!requireJsonContentType(req, res)) return;
+    if (!enforceRateLimit(req, res, 'stats-post', 40, 60_000)) return;
+
+    let body: {
+      gridSize?: unknown;
+      gamesPlayed?: unknown;
+      wins2048?: unknown;
+      fastestWinSeconds?: unknown;
+      totalScore?: unknown;
+      totalMoves?: unknown;
+      bestScore?: unknown;
+      biggestTile?: unknown;
+    };
+
+    try {
+      body = await readJsonBody(req);
+    } catch (err) {
+      const isTooLarge = err instanceof Error && err.message === 'PAYLOAD_TOO_LARGE';
+      sendJson(res, isTooLarge ? 413 : 400, {
+        ok: false,
+        error: isTooLarge ? 'Payload too large.' : 'Invalid JSON body.',
+      });
+      return;
+    }
+
+    const gridSize = body.gridSize === 4 ? 4 : body.gridSize === 6 ? 6 : null;
+    const gamesPlayed = typeof body.gamesPlayed === 'number' ? Math.floor(body.gamesPlayed) : NaN;
+    const wins2048 = typeof body.wins2048 === 'number' ? Math.floor(body.wins2048) : NaN;
+    const fastestWinSeconds =
+      body.fastestWinSeconds === null
+        ? null
+        : typeof body.fastestWinSeconds === 'number'
+        ? Math.floor(body.fastestWinSeconds)
+        : NaN;
+    const totalScore = typeof body.totalScore === 'number' ? Math.floor(body.totalScore) : NaN;
+    const totalMoves = typeof body.totalMoves === 'number' ? Math.floor(body.totalMoves) : NaN;
+    const bestScore = typeof body.bestScore === 'number' ? Math.floor(body.bestScore) : NaN;
+    const biggestTile = typeof body.biggestTile === 'number' ? Math.floor(body.biggestTile) : NaN;
+
+    if (
+      !gridSize ||
+      !Number.isFinite(gamesPlayed) ||
+      gamesPlayed < 0 ||
+      gamesPlayed > 1_000_000 ||
+      !Number.isFinite(wins2048) ||
+      wins2048 < 0 ||
+      wins2048 > 1_000_000 ||
+      (fastestWinSeconds !== null &&
+        (!Number.isFinite(fastestWinSeconds) ||
+          fastestWinSeconds < 0 ||
+          fastestWinSeconds > 1_000_000)) ||
+      !Number.isFinite(totalScore) ||
+      totalScore < 0 ||
+      !Number.isFinite(totalMoves) ||
+      totalMoves < 0 ||
+      !Number.isFinite(bestScore) ||
+      bestScore < 0 ||
+      bestScore > 100_000_000 ||
+      !Number.isFinite(biggestTile) ||
+      biggestTile > 1_048_576 ||
+      !isPowerOfTwo(biggestTile)
+    ) {
+      sendJson(res, 400, { ok: false, error: 'Invalid player stats payload.' });
+      return;
+    }
+
+    try {
+      const pool = await getPool();
+      await pool.execute<ResultSetHeader>(
+        `INSERT INTO player_stats
+           (user_id, grid_size, games_played, wins_2048, fastest_win_seconds, total_score, total_moves, best_score, biggest_tile)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           games_played = GREATEST(games_played, VALUES(games_played)),
+           wins_2048 = GREATEST(wins_2048, VALUES(wins_2048)),
+           fastest_win_seconds = CASE
+             WHEN fastest_win_seconds IS NULL THEN VALUES(fastest_win_seconds)
+             WHEN VALUES(fastest_win_seconds) IS NULL THEN fastest_win_seconds
+             ELSE LEAST(fastest_win_seconds, VALUES(fastest_win_seconds))
+           END,
+           total_score = GREATEST(total_score, VALUES(total_score)),
+           total_moves = GREATEST(total_moves, VALUES(total_moves)),
+           best_score = GREATEST(best_score, VALUES(best_score)),
+           biggest_tile = GREATEST(biggest_tile, VALUES(biggest_tile))`,
+        [
+          session.userId,
+          gridSize,
+          gamesPlayed,
+          wins2048,
+          fastestWinSeconds,
+          totalScore,
+          totalMoves,
+          bestScore,
+          biggestTile,
+        ]
+      );
+
+      sendJson(res, 200, { ok: true });
+    } catch (err) {
+      if (err instanceof DatabaseNotConfiguredError) {
+        sendJson(res, 503, { ok: false, offline: true });
+        return;
+      }
+      console.error('Stats POST error:', err);
+      sendJson(res, 500, { ok: false, error: 'Failed to save player stats.' });
+    }
+    return;
+  }
+
+  methodNotAllowed(res, ['GET', 'POST']);
+}

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Trophy,
   AlertTriangle,
@@ -7,7 +7,11 @@ import {
   HelpCircle,
   X,
   Play,
+  Share2,
+  Check,
 } from 'lucide-react';
+import type { GridSize, PlayMode, SpawnMode } from '../types/game';
+import { buildShareSummary, copyShareSummary } from '../utils/share';
 
 interface ModalWrapperProps {
   isOpen: boolean;
@@ -106,17 +110,17 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ isOpen, onClose 
           </button>
         </div>
 
-        <div className="space-y-3.5 text-xs sm:text-sm text-stone-600 dark:text-slate-300 leading-relaxed mb-6">
+        <div className="space-y-3 text-xs sm:text-sm text-stone-600 dark:text-slate-300 leading-relaxed mb-6">
           <div className="flex items-start gap-3 p-3 rounded-2xl bg-stone-50 dark:bg-slate-800/50 border border-stone-200/60 dark:border-slate-700/60">
             <div className="w-7 h-7 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 font-bold shrink-0 flex items-center justify-center">
               1
             </div>
             <div>
               <p className="font-semibold text-stone-800 dark:text-slate-100 mb-0.5">
-                Controls & Movement
+                Controls, Hint & Undo
               </p>
               <p>
-                Use <kbd className="px-1.5 py-0.5 rounded bg-stone-200 dark:bg-slate-700 font-mono text-xs">Arrow Keys</kbd> or <kbd className="px-1.5 py-0.5 rounded bg-stone-200 dark:bg-slate-700 font-mono text-xs">WASD</kbd> on desktop, or <span className="font-semibold text-amber-600 dark:text-amber-400">swipe</span> on touch devices. Press <kbd className="px-1.5 py-0.5 rounded bg-stone-200 dark:bg-slate-700 font-mono text-xs">Ctrl+Z</kbd> to undo.
+                Use <kbd className="px-1.5 py-0.5 rounded bg-stone-200 dark:bg-slate-700 font-mono text-xs">Arrow Keys</kbd> / <kbd className="px-1.5 py-0.5 rounded bg-stone-200 dark:bg-slate-700 font-mono text-xs">WASD</kbd> or <span className="font-semibold text-amber-600 dark:text-amber-400">swipe</span> on touch devices. Press <kbd className="px-1.5 py-0.5 rounded bg-stone-200 dark:bg-slate-700 font-mono text-xs">H</kbd> for a smart move hint or <kbd className="px-1.5 py-0.5 rounded bg-stone-200 dark:bg-slate-700 font-mono text-xs">Ctrl+Z</kbd> to undo.
               </p>
             </div>
           </div>
@@ -127,11 +131,10 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ isOpen, onClose 
             </div>
             <div>
               <p className="font-semibold text-stone-800 dark:text-slate-100 mb-0.5">
-                Merging & Progressive Spawns
+                Progressive vs. Classic Modes
               </p>
               <p>
-                Matching tiles collide and merge into double their value!
-                As you reach milestones (<span className="font-semibold text-amber-600 dark:text-amber-400">128 → +8</span>, <span className="font-semibold text-amber-600 dark:text-amber-400">256 → +16</span>, <span className="font-semibold text-amber-600 dark:text-amber-400">512 → +32</span>, ...), higher blocks begin spawning while <span className="font-semibold">2</span>s become rarer.
+                In <span className="font-semibold text-amber-600 dark:text-amber-400">Progressive</span> mode, milestones (<span className="font-semibold">128→+8</span>, <span className="font-semibold">256→+16</span>, <span className="font-semibold">512→+32</span>) unlock higher spawns while <span className="font-semibold">2</span>s grow rarer. <span className="font-semibold">Classic</span> keeps traditional <span className="font-semibold">2 &amp; 4</span> spawns only.
               </p>
             </div>
           </div>
@@ -142,10 +145,10 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ isOpen, onClose 
             </div>
             <div>
               <p className="font-semibold text-stone-800 dark:text-slate-100 mb-0.5">
-                4×4, 6×6 & Biggest Block Sign
+                4×4, 6×6 &amp; Daily Challenge
               </p>
               <p>
-                Track your peak tile on the <span className="font-semibold">Biggest Block</span> side sign and switch anytime between <span className="font-semibold">4×4</span> and <span className="font-semibold">6×6</span> grids—each saves its own board and best score.
+                Switch between <span className="font-semibold">4×4</span> and <span className="font-semibold">6×6</span> boards or try today&apos;s seeded <span className="font-semibold">Daily Challenge</span> where everyone plays the exact same tile sequence!
               </p>
             </div>
           </div>
@@ -155,7 +158,7 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ isOpen, onClose 
           onClick={onClose}
           className="w-full py-2.5 rounded-xl font-bold text-white bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 shadow-md transition cursor-pointer"
         >
-          Got It, Let's Play!
+          Got It, Let&apos;s Play!
         </button>
       </div>
     </ModalWrapper>
@@ -166,8 +169,12 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ isOpen, onClose 
 interface VictoryModalProps {
   isOpen: boolean;
   score: number;
+  biggestTile: number;
   moves: number;
   timer: number;
+  gridSize: GridSize;
+  spawnMode: SpawnMode;
+  playMode: PlayMode;
   onContinue: () => void;
   onNewGame: () => void;
 }
@@ -175,21 +182,43 @@ interface VictoryModalProps {
 export const VictoryModal: React.FC<VictoryModalProps> = ({
   isOpen,
   score,
+  biggestTile,
   moves,
   timer,
+  gridSize,
+  spawnMode,
+  playMode,
   onContinue,
   onNewGame,
 }) => {
+  const [copied, setCopied] = useState(false);
+
   const formatTime = (seconds: number): string => {
     const mins = Math.floor(seconds / 60);
     const secs = seconds % 60;
     return `${mins}m ${secs}s`;
   };
 
+  const handleShare = async () => {
+    const summary = buildShareSummary({
+      score,
+      biggestTile,
+      moves,
+      timerSeconds: timer,
+      gridSize,
+      spawnMode,
+      playMode,
+    });
+    const ok = await copyShareSummary(summary);
+    if (ok) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
+  };
+
   return (
     <ModalWrapper isOpen={isOpen}>
       <div className="text-center">
-        {/* Glow Trophy Icon */}
         <div className="w-16 h-16 mx-auto mb-3 rounded-full bg-gradient-to-tr from-amber-500 to-yellow-300 flex items-center justify-center text-white shadow-lg shadow-amber-500/40 animate-bounce">
           <Trophy size={32} />
         </div>
@@ -201,8 +230,7 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
           Brilliant job! You mastered the board and unlocked the legendary 2048 tile!
         </p>
 
-        {/* Stats Summary */}
-        <div className="grid grid-cols-3 gap-2 mb-6">
+        <div className="grid grid-cols-3 gap-2 mb-5">
           <div className="p-3 rounded-2xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200/60 dark:border-slate-700/60">
             <span className="block text-[10px] font-bold text-stone-400 uppercase">Score</span>
             <span className="text-lg font-black text-amber-500">{score.toLocaleString()}</span>
@@ -219,21 +247,31 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
           </div>
         </div>
 
-        {/* Action Buttons */}
-        <div className="flex flex-col sm:flex-row items-center gap-3">
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-col sm:flex-row items-center gap-2.5">
+            <button
+              onClick={onContinue}
+              className="w-full sm:flex-1 py-3 px-4 rounded-xl font-bold text-white bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-600 hover:to-yellow-600 shadow-md active:scale-95 transition cursor-pointer flex items-center justify-center gap-2"
+            >
+              <Play size={16} />
+              <span>Keep Playing</span>
+            </button>
+            <button
+              onClick={onNewGame}
+              className="w-full sm:flex-1 py-3 px-4 rounded-xl font-semibold text-stone-700 dark:text-slate-300 bg-stone-100 hover:bg-stone-200 dark:bg-slate-800 dark:hover:bg-slate-700 active:scale-95 transition cursor-pointer flex items-center justify-center gap-2"
+            >
+              <Sparkles size={16} />
+              <span>New Game</span>
+            </button>
+          </div>
+
           <button
-            onClick={onContinue}
-            className="w-full sm:flex-1 py-3 px-4 rounded-xl font-bold text-white bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-600 hover:to-yellow-600 shadow-md active:scale-95 transition cursor-pointer flex items-center justify-center gap-2"
+            type="button"
+            onClick={handleShare}
+            className="w-full py-2.5 px-4 rounded-xl font-semibold text-amber-700 dark:text-amber-300 bg-amber-500/12 hover:bg-amber-500/20 active:scale-95 transition cursor-pointer flex items-center justify-center gap-2 text-sm"
           >
-            <Play size={16} />
-            <span>Keep Playing</span>
-          </button>
-          <button
-            onClick={onNewGame}
-            className="w-full sm:flex-1 py-3 px-4 rounded-xl font-semibold text-stone-700 dark:text-slate-300 bg-stone-100 hover:bg-stone-200 dark:bg-slate-800 dark:hover:bg-slate-700 active:scale-95 transition cursor-pointer flex items-center justify-center gap-2"
-          >
-            <Sparkles size={16} />
-            <span>New Game</span>
+            {copied ? <Check size={15} /> : <Share2 size={15} />}
+            <span>{copied ? 'Result Copied!' : 'Share Score'}</span>
           </button>
         </div>
       </div>
@@ -246,8 +284,12 @@ interface GameOverModalProps {
   isOpen: boolean;
   score: number;
   bestScore: number;
+  biggestTile: number;
   moves: number;
   timer: number;
+  gridSize: GridSize;
+  spawnMode: SpawnMode;
+  playMode: PlayMode;
   canUndo: boolean;
   onUndo: () => void;
   onNewGame: () => void;
@@ -257,16 +299,39 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   isOpen,
   score,
   bestScore,
+  biggestTile,
   moves,
   timer,
+  gridSize,
+  spawnMode,
+  playMode,
   canUndo,
   onUndo,
   onNewGame,
 }) => {
+  const [copied, setCopied] = useState(false);
+
   const formatTime = (seconds: number): string => {
     const mins = Math.floor(seconds / 60);
     const secs = seconds % 60;
     return `${mins}m ${secs}s`;
+  };
+
+  const handleShare = async () => {
+    const summary = buildShareSummary({
+      score,
+      biggestTile,
+      moves,
+      timerSeconds: timer,
+      gridSize,
+      spawnMode,
+      playMode,
+    });
+    const ok = await copyShareSummary(summary);
+    if (ok) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
   };
 
   return (
@@ -283,7 +348,6 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
           No valid moves left on the board.
         </p>
 
-        {/* Stats Grid */}
         <div className="grid grid-cols-2 gap-2 mb-6">
           <div className="p-3 rounded-2xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200/60 dark:border-slate-700/60 text-left">
             <span className="text-[10px] font-bold text-stone-400 uppercase">Final Score</span>
@@ -300,8 +364,8 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
           </div>
 
           <div className="p-3 rounded-2xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200/60 dark:border-slate-700/60 text-left flex items-center justify-between">
-            <span className="text-xs text-stone-500 dark:text-slate-400">Total Moves</span>
-            <span className="font-bold text-stone-800 dark:text-slate-200">{moves}</span>
+            <span className="text-xs text-stone-500 dark:text-slate-400">Peak Tile</span>
+            <span className="font-bold text-stone-800 dark:text-slate-200">{biggestTile}</span>
           </div>
 
           <div className="p-3 rounded-2xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200/60 dark:border-slate-700/60 text-left flex items-center justify-between">
@@ -312,7 +376,6 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
           </div>
         </div>
 
-        {/* Action Buttons */}
         <div className="flex flex-col gap-2">
           <button
             onClick={onNewGame}
@@ -322,13 +385,22 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
             <span>Try Again</span>
           </button>
 
+          <button
+            type="button"
+            onClick={handleShare}
+            className="w-full py-2.5 px-4 rounded-xl font-semibold text-amber-700 dark:text-amber-300 bg-amber-500/12 hover:bg-amber-500/20 active:scale-95 transition cursor-pointer flex items-center justify-center gap-2 text-sm"
+          >
+            {copied ? <Check size={15} /> : <Share2 size={15} />}
+            <span>{copied ? 'Result Copied!' : 'Share Score'}</span>
+          </button>
+
           {canUndo && (
             <button
               onClick={onUndo}
               className="w-full py-2.5 px-4 rounded-xl font-semibold text-stone-700 dark:text-slate-300 bg-stone-100 hover:bg-stone-200 dark:bg-slate-800 dark:hover:bg-slate-700 active:scale-95 transition cursor-pointer flex items-center justify-center gap-2"
             >
               <RotateCcw size={15} />
-              <span>Undo Last Move & Continue</span>
+              <span>Undo Last Move &amp; Continue</span>
             </button>
           )}
         </div>

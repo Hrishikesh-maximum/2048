@@ -71,15 +71,21 @@ function getDbConfig(): DbConfig {
   };
 }
 
+const SCHEMA_VERSION = 2;
+
 const globalForDb = globalThis as typeof globalThis & {
   __game2048Pool?: Pool;
   __game2048SchemaReady?: Promise<void>;
+  __game2048SchemaVersion?: number;
 };
 
-function getSslOption(config: DbConfig) {
-  return config.ssl
-    ? { ssl: { minVersion: 'TLSv1.2' as const, rejectUnauthorized: config.sslRejectUnauthorized } }
-    : {};
+function getConnectionSecurityOptions(config: DbConfig) {
+  if (config.ssl) {
+    return { ssl: { minVersion: 'TLSv1.2' as const, rejectUnauthorized: config.sslRejectUnauthorized } };
+  }
+  const isLoopback =
+    config.host === 'localhost' || config.host === '127.0.0.1' || config.host === '::1';
+  return isLoopback ? { allowPublicKeyRetrieval: true } : {};
 }
 
 async function createTables(conn: mysql.Connection): Promise<void> {
@@ -108,6 +114,57 @@ async function createTables(conn: mysql.Connection): Promise<void> {
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
+
+  await conn.query(`
+    CREATE TABLE IF NOT EXISTS classic_scores (
+      id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      user_id INT UNSIGNED NOT NULL,
+      grid_size TINYINT UNSIGNED NOT NULL,
+      best_score INT UNSIGNED NOT NULL DEFAULT 0,
+      biggest_tile INT UNSIGNED NOT NULL DEFAULT 2,
+      moves INT UNSIGNED NOT NULL DEFAULT 0,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_classic_user_grid (user_id, grid_size),
+      INDEX idx_classic_grid_score (grid_size, best_score DESC),
+      CONSTRAINT fk_classic_user
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await conn.query(`
+    CREATE TABLE IF NOT EXISTS daily_scores (
+      id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      user_id INT UNSIGNED NOT NULL,
+      challenge_date VARCHAR(10) NOT NULL,
+      best_score INT UNSIGNED NOT NULL DEFAULT 0,
+      biggest_tile INT UNSIGNED NOT NULL DEFAULT 2,
+      moves INT UNSIGNED NOT NULL DEFAULT 0,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_daily_user_date (user_id, challenge_date),
+      INDEX idx_daily_date_score (challenge_date, best_score DESC),
+      CONSTRAINT fk_daily_user
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await conn.query(`
+    CREATE TABLE IF NOT EXISTS player_stats (
+      id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      user_id INT UNSIGNED NOT NULL,
+      grid_size TINYINT UNSIGNED NOT NULL,
+      games_played INT UNSIGNED NOT NULL DEFAULT 0,
+      wins_2048 INT UNSIGNED NOT NULL DEFAULT 0,
+      fastest_win_seconds INT UNSIGNED NULL,
+      total_score BIGINT UNSIGNED NOT NULL DEFAULT 0,
+      total_moves BIGINT UNSIGNED NOT NULL DEFAULT 0,
+      best_score INT UNSIGNED NOT NULL DEFAULT 0,
+      biggest_tile INT UNSIGNED NOT NULL DEFAULT 2,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_stats_user_grid (user_id, grid_size),
+      CONSTRAINT fk_stats_user
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
 }
 
 async function initializeDatabaseAndTables(config: DbConfig): Promise<void> {
@@ -119,7 +176,7 @@ async function initializeDatabaseAndTables(config: DbConfig): Promise<void> {
       user: config.user,
       password: config.password,
       database: config.database,
-      ...getSslOption(config),
+      ...getConnectionSecurityOptions(config),
       connectTimeout: 5000,
     });
     try {
@@ -141,7 +198,7 @@ async function initializeDatabaseAndTables(config: DbConfig): Promise<void> {
     port: config.port,
     user: config.user,
     password: config.password,
-    ...getSslOption(config),
+    ...getConnectionSecurityOptions(config),
     connectTimeout: 5000,
   });
 
@@ -159,9 +216,11 @@ async function initializeDatabaseAndTables(config: DbConfig): Promise<void> {
 export async function getPool(): Promise<Pool> {
   const config = getDbConfig();
 
-  if (!globalForDb.__game2048SchemaReady) {
+  if (!globalForDb.__game2048SchemaReady || globalForDb.__game2048SchemaVersion !== SCHEMA_VERSION) {
+    globalForDb.__game2048SchemaVersion = SCHEMA_VERSION;
     globalForDb.__game2048SchemaReady = initializeDatabaseAndTables(config).catch((err) => {
       globalForDb.__game2048SchemaReady = undefined;
+      globalForDb.__game2048SchemaVersion = undefined;
       throw err;
     });
   }
@@ -178,7 +237,7 @@ export async function getPool(): Promise<Pool> {
       connectionLimit: 5,
       queueLimit: 0,
       connectTimeout: 5000,
-      ...getSslOption(config),
+      ...getConnectionSecurityOptions(config),
     };
     globalForDb.__game2048Pool = mysql.createPool(poolOptions);
   }

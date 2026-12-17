@@ -1,13 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { Trophy, X, Crown, Mail } from 'lucide-react';
 import type { GridSize } from '../types/game';
-import type { AuthUser, LeaderboardEntry } from '../types/auth';
+import type { AuthUser, LeaderboardEntry, LeaderboardMode } from '../types/auth';
 import { fetchLeaderboard } from '../utils/api';
+import { getTodayDateKey } from '../utils/gameLogic';
 
 interface LeaderboardModalProps {
   isOpen: boolean;
   onClose: () => void;
   initialGridSize: GridSize;
+  initialMode: LeaderboardMode;
   user: AuthUser | null;
   onOpenLogin: () => void;
 }
@@ -16,27 +18,33 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   isOpen,
   onClose,
   initialGridSize,
+  initialMode,
   user,
   onOpenLogin,
 }) => {
   const [selectedGrid, setSelectedGrid] = useState<GridSize>(initialGridSize);
+  const [selectedMode, setSelectedMode] = useState<LeaderboardMode>(initialMode);
   const [boardState, setBoardState] = useState<{
-    loadedGrid: GridSize | null;
+    loadedKey: string | null;
     entries: LeaderboardEntry[];
     offline: boolean;
   }>({
-    loadedGrid: null,
+    loadedKey: null,
     entries: [],
     offline: false,
   });
 
+  const dailyDate = getTodayDateKey();
+  const effectiveGrid: GridSize = selectedMode === 'daily' ? 4 : selectedGrid;
+  const currentKey = `${effectiveGrid}:${selectedMode}:${selectedMode === 'daily' ? dailyDate : ''}`;
+
   useEffect(() => {
     if (!isOpen) return;
     let cancelled = false;
-    fetchLeaderboard(selectedGrid).then((res) => {
+    fetchLeaderboard(effectiveGrid, selectedMode, dailyDate).then((res) => {
       if (cancelled) return;
       setBoardState({
-        loadedGrid: selectedGrid,
+        loadedKey: currentKey,
         entries: res.leaderboard || [],
         offline: Boolean(res.offline),
       });
@@ -44,11 +52,11 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, selectedGrid]);
+  }, [isOpen, effectiveGrid, selectedMode, dailyDate, currentKey]);
 
   if (!isOpen) return null;
 
-  const loading = boardState.loadedGrid !== selectedGrid;
+  const loading = boardState.loadedKey !== currentKey;
   const entries = boardState.entries;
   const offline = boardState.offline;
 
@@ -61,7 +69,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl p-6 shadow-2xl border border-stone-200 dark:border-slate-800 animate-modal-card max-h-[85vh] flex flex-col"
       >
-        <div className="flex items-center justify-between pb-3 mb-4 border-b border-stone-100 dark:border-slate-800">
+        <div className="flex items-center justify-between pb-3 mb-3 border-b border-stone-100 dark:border-slate-800">
           <div className="flex items-center gap-2">
             <div className="p-2 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
               <Trophy size={18} />
@@ -71,7 +79,9 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                 Global Highscores
               </h3>
               <p className="text-[11px] text-stone-400 dark:text-slate-500">
-                Synced with MySQL Leaderboard
+                {selectedMode === 'daily'
+                  ? `Daily Challenge • ${dailyDate}`
+                  : `${selectedMode === 'classic' ? 'Classic' : 'Progressive'} • ${effectiveGrid}×${effectiveGrid}`}
               </p>
             </div>
           </div>
@@ -85,24 +95,48 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
           </button>
         </div>
 
-        {/* Grid Tabs */}
+        {/* Mode Tabs */}
+        <div className="grid grid-cols-3 gap-1 p-0.5 rounded-xl bg-stone-200/75 dark:bg-slate-800 border border-stone-300/60 dark:border-slate-700 mb-2.5">
+          {(['progressive', 'classic', 'daily'] as LeaderboardMode[]).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              onClick={() => setSelectedMode(mode)}
+              className={`py-1 rounded-lg text-xs font-bold capitalize transition cursor-pointer ${
+                selectedMode === mode
+                  ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-xs'
+                  : 'text-stone-600 dark:text-slate-400 hover:text-stone-900 dark:hover:text-slate-200'
+              }`}
+            >
+              {mode}
+            </button>
+          ))}
+        </div>
+
+        {/* Grid Tabs (hidden in Daily mode since Daily is 4x4) */}
         <div className="flex items-center justify-between gap-2 mb-3">
-          <div className="inline-flex p-0.5 rounded-lg bg-stone-200/75 dark:bg-slate-800 border border-stone-300/60 dark:border-slate-700">
-            {([4, 6] as GridSize[]).map((size) => (
-              <button
-                key={size}
-                type="button"
-                onClick={() => setSelectedGrid(size)}
-                className={`px-3 py-1 rounded-md text-xs font-bold transition cursor-pointer ${
-                  selectedGrid === size
-                    ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-xs'
-                    : 'text-stone-600 dark:text-slate-400 hover:text-stone-900 dark:hover:text-slate-200'
-                }`}
-              >
-                {size}×{size} Board
-              </button>
-            ))}
-          </div>
+          {selectedMode !== 'daily' ? (
+            <div className="inline-flex p-0.5 rounded-lg bg-stone-200/75 dark:bg-slate-800 border border-stone-300/60 dark:border-slate-700">
+              {([4, 6] as GridSize[]).map((size) => (
+                <button
+                  key={size}
+                  type="button"
+                  onClick={() => setSelectedGrid(size)}
+                  className={`px-3 py-1 rounded-md text-xs font-bold transition cursor-pointer ${
+                    selectedGrid === size
+                      ? 'bg-white dark:bg-slate-700 text-amber-600 dark:text-amber-300 shadow-xs'
+                      : 'text-stone-600 dark:text-slate-400 hover:text-stone-900 dark:hover:text-slate-200'
+                  }`}
+                >
+                  {size}×{size} Board
+                </button>
+              ))}
+            </div>
+          ) : (
+            <span className="text-[11px] font-semibold text-stone-500 dark:text-slate-400">
+              Today&apos;s Seeded 4×4 Board
+            </span>
+          )}
 
           {!user && (
             <button
@@ -136,7 +170,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
             </div>
           ) : entries.length === 0 ? (
             <div className="py-10 text-center text-xs text-stone-400 dark:text-slate-500">
-              No scores recorded for {selectedGrid}×{selectedGrid} yet. Be the first!
+              No scores recorded for this mode yet. Be the first!
             </div>
           ) : (
             entries.map((entry) => (
