@@ -12,7 +12,7 @@ import {
   requireJsonContentType,
   verifySameOrigin,
 } from './http';
-import { enforceRateLimit } from './rateLimit';
+import { enforceRateLimit, getClientIp } from './rateLimit';
 
 function createMockResponse() {
   const headers: Record<string, string | string[]> = {};
@@ -95,14 +95,32 @@ describe('Defensive Security Hardening', () => {
     expect(ctrl).toBe('AlexPlayer');
   });
 
-  it('strips __proto__/constructor/prototype and rejects oversized or array JSON bodies', async () => {
-    // Prototype pollution attempt via pre-parsed body
-    const protoPayload = JSON.parse('{"email":"a@gmail.com","__proto__":{"isAdmin":true},"constructor":{"x":1}}');
+  it('strips nested __proto__/constructor/prototype and rejects deeply nested JSON', async () => {
+    const protoPayload = JSON.parse(
+      '{"email":"a@gmail.com","nested":{"__proto__":{"isAdmin":true},"ok":1},"constructor":{"x":1}}'
+    );
     const protoReq = { body: protoPayload } as unknown as IncomingMessage;
-    const cleaned = await readJsonBody<Record<string, unknown>>(protoReq);
-    expect(Object.hasOwn(cleaned, '__proto__')).toBe(false);
+    const cleaned = await readJsonBody<{ email: string; nested: Record<string, unknown> }>(protoReq);
     expect(Object.hasOwn(cleaned, 'constructor')).toBe(false);
-    expect(cleaned.email).toBe('a@gmail.com');
+    expect(Object.hasOwn(cleaned.nested, '__proto__')).toBe(false);
+    expect(cleaned.nested.ok).toBe(1);
+
+    // Nested array objects must also have __proto__/constructor stripped
+    const nestedArrPayload = JSON.parse(
+      '{"items":[[{"__proto__":{"isAdmin":true},"val":42}]]}'
+    );
+    const cleanedArr = await readJsonBody<{ items: Array<Array<Record<string, unknown>>> }>(
+      { body: nestedArrPayload } as unknown as IncomingMessage
+    );
+    expect(Object.hasOwn(cleanedArr.items[0][0], '__proto__')).toBe(false);
+    expect(cleanedArr.items[0][0].val).toBe(42);
+
+    // Reject overly deep JSON nesting (>6 levels) including nested arrays
+    const deep = { a: { b: { c: { d: { e: { f: { g: { h: 1 } } } } } } } };
+    await expect(readJsonBody({ body: deep } as unknown as IncomingMessage)).rejects.toThrow('INVALID_JSON');
+
+    const deepArrays = { a: [[[[[[[{ ok: 1 }]]]]]]] };
+    await expect(readJsonBody({ body: deepArrays } as unknown as IncomingMessage)).rejects.toThrow('INVALID_JSON');
 
     // Array body rejection
     const arrayReq = { body: ['bad'] } as unknown as IncomingMessage;
@@ -114,6 +132,105 @@ describe('Defensive Security Hardening', () => {
     stream.emit('data', Buffer.alloc(2048, 'a'));
     stream.emit('end');
     await expect(readPromise).rejects.toThrow('PAYLOAD_TOO_LARGE');
+  });
+
+  it('ignores forwarding headers on direct access and respects trusted proxy/Vercel headers', () => {
+    const prevVercel = process.env.VERCEL;
+    const prevTrustProxy = process.env.TRUST_PROXY;
+    const prevTrustProxyHops = process.env.TRUST_PROXY_HOPS;
+    const prevTrustProxyHeader = process.env.TRUST_PROXY_HEADER;
+
+    try {
+      // 1. Direct backend access (neither VERCEL nor TRUST_PROXY): ignore spoofed headers
+      delete process.env.VERCEL;
+      delete process.env.TRUST_PROXY;
+      delete process.env.TRUST_PROXY_HOPS;
+      delete process.env.TRUST_PROXY_HEADER;
+      const directReq = {
+        headers: {
+          'x-vercel-forwarded-for': '1.2.3.4',
+          'x-real-ip': '5.6.7.8',
+          'x-forwarded-for': '9.9.9.9',
+        },
+        socket: { remoteAddress: '198.51.100.42' },
+      } as unknown as IncomingMessage;
+      expect(getClientIp(directReq)).toBe('198.51.100.42');
+
+      // 2. Behind trusted reverse proxy (TRUST_PROXY=true, loopback peer):
+      // verified X-Forwarded-For takes precedence over unsanitized client-supplied X-Real-IP
+      process.env.TRUST_PROXY = 'true';
+      const proxiedClientA = {
+        headers: {
+          'x-real-ip': '9.9.9.9',
+          'x-forwarded-for': '1.1.1.1, 203.0.113.10',
+        },
+        socket: { remoteAddress: '127.0.0.1' },
+      } as unknown as IncomingMessage;
+      const proxiedClientB = {
+        headers: { 'x-forwarded-for': '203.0.113.11' },
+        socket: { remoteAddress: '127.0.0.1' },
+      } as unknown as IncomingMessage;
+      expect(getClientIp(proxiedClientA)).toBe('203.0.113.10');
+      expect(getClientIp(proxiedClientB)).toBe('203.0.113.11');
+
+      // Multi-hop proxy topology (TRUST_PROXY_HOPS=2 skips trailing shared intermediary)
+      process.env.TRUST_PROXY_HOPS = '2';
+      const multiHopReq = {
+        headers: {
+          'x-forwarded-for': '1.1.1.1, 203.0.113.25, 198.51.100.250',
+        },
+        socket: { remoteAddress: '127.0.0.1' },
+      } as unknown as IncomingMessage;
+      expect(getClientIp(multiHopReq)).toBe('203.0.113.25');
+
+      // Explicit TRUST_PROXY_HEADER=x-real-ip honors verified X-Real-IP when configured
+      process.env.TRUST_PROXY_HEADER = 'x-real-ip';
+      const verifiedRealIpReq = {
+        headers: {
+          'x-real-ip': '203.0.113.77',
+          'x-forwarded-for': '1.1.1.1, 198.51.100.250',
+        },
+        socket: { remoteAddress: '127.0.0.1' },
+      } as unknown as IncomingMessage;
+      expect(getClientIp(verifiedRealIpReq)).toBe('203.0.113.77');
+
+      // Without TRUST_PROXY_HEADER=x-real-ip, X-Real-IP alone is not trusted when X-Forwarded-For is absent
+      delete process.env.TRUST_PROXY_HOPS;
+      delete process.env.TRUST_PROXY_HEADER;
+      const realIpOnlyProxiedReq = {
+        headers: { 'x-real-ip': '9.9.9.9' },
+        socket: { remoteAddress: '127.0.0.1' },
+      } as unknown as IncomingMessage;
+      expect(getClientIp(realIpOnlyProxiedReq)).toBe('127.0.0.1');
+
+      // Direct public peer even when TRUST_PROXY=true cannot spoof forwarding headers
+      const directPublicReq = {
+        headers: { 'x-forwarded-for': '1.2.3.4', 'x-real-ip': '5.6.7.8' },
+        socket: { remoteAddress: '198.51.100.99' },
+      } as unknown as IncomingMessage;
+      expect(getClientIp(directPublicReq)).toBe('198.51.100.99');
+
+      // 3. On Vercel edge (VERCEL=1): prefers x-vercel-forwarded-for
+      delete process.env.TRUST_PROXY;
+      process.env.VERCEL = '1';
+      const vercelReq = {
+        headers: {
+          'x-vercel-forwarded-for': '198.51.100.7',
+          'x-forwarded-for': '1.2.3.4',
+        },
+        socket: { remoteAddress: '127.0.0.1' },
+      } as unknown as IncomingMessage;
+      expect(getClientIp(vercelReq)).toBe('198.51.100.7');
+    } finally {
+      if (prevVercel === undefined) delete process.env.VERCEL;
+      else process.env.VERCEL = prevVercel;
+      if (prevTrustProxy === undefined) delete process.env.TRUST_PROXY;
+      else process.env.TRUST_PROXY = prevTrustProxy;
+      if (prevTrustProxyHops === undefined) delete process.env.TRUST_PROXY_HOPS;
+      else process.env.TRUST_PROXY_HOPS = prevTrustProxyHops;
+      if (prevTrustProxyHeader === undefined) delete process.env.TRUST_PROXY_HEADER;
+      else process.env.TRUST_PROXY_HEADER = prevTrustProxyHeader;
+    }
   });
 
   it('blocks cross-site Origin / Sec-Fetch-Site CSRF and non-JSON Content-Type', () => {

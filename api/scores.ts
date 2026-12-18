@@ -41,6 +41,15 @@ function parseDateKey(raw: unknown): string | null {
   return /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed : null;
 }
 
+function isWithinAllowedDailyWindow(dateKey: string): boolean {
+  const nowUtc = new Date();
+  const targetMs = Date.parse(`${dateKey}T00:00:00Z`);
+  if (!Number.isFinite(targetMs)) return false;
+  const todayMs = Date.UTC(nowUtc.getUTCFullYear(), nowUtc.getUTCMonth(), nowUtc.getUTCDate());
+  const diffDays = Math.abs(targetMs - todayMs) / 86_400_000;
+  return diffDays <= 1;
+}
+
 function isPowerOfTwo(n: number): boolean {
   return n >= 2 && (n & (n - 1)) === 0;
 }
@@ -50,6 +59,8 @@ export default async function handler(
   res: ServerResponse
 ): Promise<void> {
   if (req.method === 'GET') {
+    if (!enforceRateLimit(req, res, 'scores-get', 120, 60_000)) return;
+
     const gridSize = parseGridSize(getQueryParam(req, 'gridSize') ?? '4');
     const mode = parseMode(getQueryParam(req, 'mode'));
     const dailyParam = getQueryParam(req, 'daily');
@@ -169,10 +180,11 @@ export default async function handler(
     if (
       !gridSize ||
       !mode ||
-      (mode === 'daily' && !dailyDate) ||
+      (mode === 'daily' && (!dailyDate || !isWithinAllowedDailyWindow(dailyDate))) ||
       !Number.isFinite(score) ||
       score < 0 ||
       score > 100_000_000 ||
+      (score > 0 && moves <= 0) ||
       !Number.isFinite(biggestTile) ||
       biggestTile > 1_048_576 ||
       !isPowerOfTwo(biggestTile) ||

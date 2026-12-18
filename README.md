@@ -24,7 +24,9 @@
 - **Security & Privacy**:
   - Parameterized SQL queries via `mysql2/promise` (SQL injection protection).
   - Strict `@gmail.com` validation, display-name sanitization, and player emails kept private on the server (never exposed on public leaderboards).
-  - HMAC-SHA256 signed `HttpOnly; SameSite=Lax` session cookies, same-origin CSRF checks, `Content-Type` enforcement, per-IP rate limiting, prototype-pollution key stripping, and 16 KB JSON payload limits.
+  - HMAC-SHA256 signed `HttpOnly; SameSite=Lax` session cookies, same-origin CSRF checks, `Content-Type` enforcement, 16 KB JSON payload limits, and recursive depth-limited (`≤ 6`) prototype-pollution key stripping across nested objects and arrays.
+  - Per-IP sliding-window rate limiting across auth, leaderboard, and stats endpoints (`GET` & `POST`), with spoof-resistant client IP resolution (`VERCEL=1` edge headers, or self-hosted `TRUST_PROXY=true` with private/loopback peer verification, `TRUST_PROXY_HOPS`, and explicit `TRUST_PROXY_HEADER=x-real-ip` opt-in).
+  - Strict server-side score & stat bounds validation (including ±1 UTC day window and `moves > 0` check for scored runs).
   - Hardened Vercel HTTP security headers (`Content-Security-Policy`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Strict-Transport-Security`).
 
 ### 3. User Interface, Themes & PWA
@@ -84,7 +86,7 @@ Open `http://localhost:5173` in your browser (serves both the React frontend and
 npm run test
 npm run lint
 ```
-Runs 37 automated unit & security tests covering 4×4 and 6×6 board mechanics, Classic/Progressive spawning, Daily Challenge determinism, Hint AI, tile styling, sound state, Gmail validation, and API CSRF/rate-limit/SQLi hardening.
+Runs 38 automated unit & security tests covering 4×4 and 6×6 board mechanics, Classic/Progressive spawning, Daily Challenge determinism, Hint AI, tile styling, sound state, Gmail validation, and API CSRF/rate-limit/proxy-spoofing/SQLi hardening.
 
 ### 5. Build & Deploy on Vercel
 ```bash
@@ -93,6 +95,7 @@ npm run build
 When deploying to Vercel:
 - Set `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_SSL=true`, and `SESSION_SECRET` (or `DATABASE_URL` + `SESSION_SECRET`) in **Vercel Project Settings → Environment Variables** pointing to your cloud MySQL instance (e.g., TiDB Cloud Serverless, Aiven, or Railway).
 - `vercel.json` configures Vite builds, `/api/*` serverless routing, asset caching, and security headers automatically.
+- If self-hosting behind another reverse proxy instead of Vercel, set `TRUST_PROXY=true` (and optionally `TRUST_PROXY_HOPS` or `TRUST_PROXY_HEADER=x-real-ip` only if your proxy guarantees overwriting `X-Real-IP`).
 
 ---
 ### WEBSITE

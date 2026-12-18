@@ -49,6 +49,7 @@ export default async function handler(
   }
 
   if (req.method === 'GET') {
+    if (!enforceRateLimit(req, res, 'stats-get', 60, 60_000)) return;
     try {
       const pool = await getPool();
       const [rows] = await pool.execute<StatsRow[]>(
@@ -146,8 +147,10 @@ export default async function handler(
           fastestWinSeconds > 1_000_000)) ||
       !Number.isFinite(totalScore) ||
       totalScore < 0 ||
+      totalScore > 10_000_000_000 ||
       !Number.isFinite(totalMoves) ||
       totalMoves < 0 ||
+      totalMoves > 100_000_000 ||
       !Number.isFinite(bestScore) ||
       bestScore < 0 ||
       bestScore > 100_000_000 ||

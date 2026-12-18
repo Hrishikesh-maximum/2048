@@ -76,15 +76,33 @@ export function requireJsonContentType(req: IncomingMessage, res: ServerResponse
   return true;
 }
 
-function stripDangerousKeys(obj: Record<string, unknown>): Record<string, unknown> {
-  const clean: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(obj)) {
-    if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
-      continue;
+function sanitizeJsonValue(value: unknown, depth: number): unknown {
+  if (Array.isArray(value)) {
+    if (depth > 6) {
+      throw new Error('INVALID_JSON');
     }
-    clean[key] = value;
+    return value.map((item) => sanitizeJsonValue(item, depth + 1));
   }
-  return clean;
+
+  if (value && typeof value === 'object') {
+    if (depth > 6) {
+      throw new Error('INVALID_JSON');
+    }
+    const clean: Record<string, unknown> = {};
+    for (const [key, entryValue] of Object.entries(value as Record<string, unknown>)) {
+      if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+        continue;
+      }
+      clean[key] = sanitizeJsonValue(entryValue, depth + 1);
+    }
+    return clean;
+  }
+
+  return value;
+}
+
+function stripDangerousKeys(obj: Record<string, unknown>): Record<string, unknown> {
+  return sanitizeJsonValue(obj, 0) as Record<string, unknown>;
 }
 
 export async function readJsonBody<T = Record<string, unknown>>(

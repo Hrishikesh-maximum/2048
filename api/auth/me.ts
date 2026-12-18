@@ -3,6 +3,7 @@ import type { RowDataPacket } from 'mysql2/promise';
 import { buildClearSessionCookie, getSessionFromRequest } from '../_lib/auth.js';
 import { DatabaseNotConfiguredError, getPool } from '../_lib/db.js';
 import { methodNotAllowed, sendJson } from '../_lib/http.js';
+import { enforceRateLimit } from '../_lib/rateLimit.js';
 import { fetchUserBestScores } from '../_lib/scoresService.js';
 
 interface UserRow extends RowDataPacket {
@@ -19,6 +20,8 @@ export default async function handler(
     methodNotAllowed(res, ['GET']);
     return;
   }
+
+  if (!enforceRateLimit(req, res, 'auth-me', 60, 60_000)) return;
 
   const session = getSessionFromRequest(req);
   if (!session) {

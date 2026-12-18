@@ -17,16 +17,73 @@ function getBuckets(): Map<string, Bucket> {
   return globalForRateLimit.__game2048RateBuckets;
 }
 
+function isLoopbackOrPrivateIp(ip: string): boolean {
+  const normalized = ip.replace(/^::ffff:/i, '').trim();
+  if (normalized === '127.0.0.1' || normalized === '::1') return true;
+  if (normalized.startsWith('10.') || normalized.startsWith('192.168.')) return true;
+  if (/^172\.(1[6-9]|2\d|3[0-1])\./.test(normalized)) return true;
+  if (/^f[cd][0-9a-f]{2}:/i.test(normalized)) return true;
+  return false;
+}
+
+function getTrustedProxyHops(): number {
+  const parsed = Number.parseInt(process.env.TRUST_PROXY_HOPS || '1', 10);
+  return Number.isFinite(parsed) && parsed >= 1 ? parsed : 1;
+}
+
+function selectForwardedClientIp(forwardedHeader: string, hops: number): string | null {
+  const parts = forwardedHeader
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  if (parts.length === 0) return null;
+  const idx = Math.max(0, parts.length - hops);
+  return parts[idx];
+}
+
 export function getClientIp(req: IncomingMessage): string {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.trim()) {
-    return forwarded.split(',')[0].trim();
+  const remote = req.socket?.remoteAddress?.trim();
+
+  // Only trust Vercel edge headers when actually running inside the Vercel runtime
+  if (process.env.VERCEL === '1') {
+    const vercelIp = req.headers['x-vercel-forwarded-for'];
+    if (typeof vercelIp === 'string' && vercelIp.trim()) {
+      const first = vercelIp.split(',')[0].trim();
+      if (first) return first;
+    }
+    const forwarded = req.headers['x-forwarded-for'];
+    if (typeof forwarded === 'string' && forwarded.trim()) {
+      const first = forwarded.split(',')[0].trim();
+      if (first) return first;
+    }
+    const realIp = req.headers['x-real-ip'];
+    if (typeof realIp === 'string' && realIp.trim()) {
+      return realIp.trim();
+    }
+    return remote || 'unknown';
   }
-  const realIp = req.headers['x-real-ip'];
-  if (typeof realIp === 'string' && realIp.trim()) {
-    return realIp.trim();
+
+  // Behind an explicit reverse proxy (TRUST_PROXY=true) whose socket peer is loopback/private
+  if (process.env.TRUST_PROXY === 'true' && remote && isLoopbackOrPrivateIp(remote)) {
+    // Allow explicit opt-in when deployment specifically guarantees a proxy-overwritten X-Real-IP
+    if (process.env.TRUST_PROXY_HEADER === 'x-real-ip') {
+      const realIp = req.headers['x-real-ip'];
+      if (typeof realIp === 'string' && realIp.trim()) {
+        return realIp.trim();
+      }
+    }
+
+    // Prefer X-Forwarded-For selected by trusted proxy hop count so unsanitized client X-Real-IP
+    // cannot override verified X-Forwarded-For and trailing shared intermediaries are skipped
+    const forwarded = req.headers['x-forwarded-for'];
+    if (typeof forwarded === 'string' && forwarded.trim()) {
+      const selected = selectForwardedClientIp(forwarded, getTrustedProxyHops());
+      if (selected) return selected;
+    }
   }
-  return req.socket?.remoteAddress || 'unknown';
+
+  // Direct backend connection: never accept client-controlled forwarding headers
+  return remote || 'unknown';
 }
 
 export function enforceRateLimit(
@@ -39,7 +96,6 @@ export function enforceRateLimit(
   const now = Date.now();
   const buckets = getBuckets();
 
-  // Opportunistic cleanup so map never grows unboundedly
   if (buckets.size > 1000) {
     for (const [k, b] of buckets.entries()) {
       if (b.resetAt <= now) {
