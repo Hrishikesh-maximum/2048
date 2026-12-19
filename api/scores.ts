@@ -38,7 +38,12 @@ function parseMode(raw: unknown): 'progressive' | 'classic' | 'daily' | null {
 function parseDateKey(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
   const trimmed = raw.trim();
-  return /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed : null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return null;
+  const parsed = new Date(`${trimmed}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== trimmed) {
+    return null;
+  }
+  return trimmed;
 }
 
 function isWithinAllowedDailyWindow(dateKey: string): boolean {
@@ -51,7 +56,7 @@ function isWithinAllowedDailyWindow(dateKey: string): boolean {
 }
 
 function isPowerOfTwo(n: number): boolean {
-  return n >= 2 && (n & (n - 1)) === 0;
+  return Number.isSafeInteger(n) && n >= 2 && Number.isInteger(Math.log2(n));
 }
 
 export default async function handler(
@@ -186,7 +191,7 @@ export default async function handler(
       score > 100_000_000 ||
       (score > 0 && moves <= 0) ||
       !Number.isFinite(biggestTile) ||
-      biggestTile > 1_048_576 ||
+      biggestTile > 134_217_728 ||
       !isPowerOfTwo(biggestTile) ||
       !Number.isFinite(moves) ||
       moves < 0 ||

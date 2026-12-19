@@ -1,19 +1,23 @@
 import React, { useState, useEffect } from 'react';
-import { Mail, User, Trophy, ArrowRight, Sun, Moon, Sparkles, ShieldCheck } from 'lucide-react';
+import { Mail, User, Trophy, ArrowRight, Sun, Moon, Sparkles, ShieldCheck, Settings } from 'lucide-react';
 import type { GridSize } from '../types/game';
 import type { AuthUser, LeaderboardEntry, UserBestScores } from '../types/auth';
 import { fetchLeaderboard, loginWithGmail } from '../utils/api';
 
 interface GmailLoginPageProps {
-  theme: 'light' | 'dark';
+  isDarkTheme: boolean;
+  ambientGlowEnabled?: boolean;
   onToggleTheme: () => void;
+  onOpenSettings: () => void;
   onLoginSuccess: (user: AuthUser, bestScores: UserBestScores) => void;
   onPlayAsGuest: () => void;
 }
 
 export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
-  theme,
+  isDarkTheme,
+  ambientGlowEnabled = true,
   onToggleTheme,
+  onOpenSettings,
   onLoginSuccess,
   onPlayAsGuest,
 }) => {
@@ -85,11 +89,19 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
   };
 
   return (
-    <div className="relative min-h-screen flex flex-col items-center justify-between p-4 sm:p-6 bg-[#faf8ef] dark:bg-[#090e1a] text-stone-800 dark:text-slate-100 transition-colors duration-300">
+    <div
+      className="relative min-h-screen flex flex-col items-center justify-between p-4 sm:p-6 transition-colors duration-300"
+      style={{ background: 'var(--bg-page)', color: 'var(--text-primary)' }}
+    >
       {/* Ambient Glow */}
-      <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
-        <div className="absolute -top-32 left-1/2 -translate-x-1/2 w-[640px] h-[320px] rounded-full bg-amber-400/14 dark:bg-amber-500/10 blur-3xl" />
-      </div>
+      {ambientGlowEnabled && (
+        <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
+          <div
+            className="absolute -top-32 left-1/2 -translate-x-1/2 w-[640px] h-[320px] rounded-full blur-3xl transition-colors duration-300"
+            style={{ background: 'var(--ambient-glow)' }}
+          />
+        </div>
+      )}
 
       {/* Top Bar */}
       <div className="relative z-10 w-full max-w-[780px] flex items-center justify-between">
@@ -102,19 +114,32 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={onToggleTheme}
-          className="p-2 rounded-xl bg-white/85 hover:bg-stone-100 dark:bg-slate-800/90 dark:hover:bg-slate-700 text-stone-700 dark:text-slate-200 border border-stone-200/90 dark:border-slate-700/70 shadow-xs transition cursor-pointer"
-          aria-label="Toggle theme"
-          title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-        >
-          {theme === 'dark' ? (
-            <Sun size={16} className="text-amber-400" />
-          ) : (
-            <Moon size={16} className="text-stone-600" />
-          )}
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            className="p-2 rounded-xl bg-white/85 hover:bg-stone-100 dark:bg-slate-800/90 dark:hover:bg-slate-700 text-stone-700 dark:text-slate-200 border border-stone-200/90 dark:border-slate-700/70 shadow-xs transition cursor-pointer"
+            aria-label="Toggle theme"
+            title={isDarkTheme ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+          >
+            {isDarkTheme ? (
+              <Sun size={16} className="text-amber-400" />
+            ) : (
+              <Moon size={16} className="text-stone-600" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-white/85 hover:bg-stone-100 dark:bg-slate-800/90 dark:hover:bg-slate-700 text-stone-700 dark:text-slate-200 border border-stone-200/90 dark:border-slate-700/70 shadow-xs text-xs font-bold transition cursor-pointer"
+            aria-label="Open Settings & Themes"
+            title="Settings & 18 Themes"
+          >
+            <Settings size={15} />
+            <span className="hidden sm:inline">Themes &amp; Settings</span>
+          </button>
+        </div>
       </div>
 
       {/* Main Content: Login Form + Live Highscores */}

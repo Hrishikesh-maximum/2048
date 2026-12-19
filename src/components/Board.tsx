@@ -1,6 +1,8 @@
 import React, { useRef, useEffect } from 'react';
 import { ArrowUp, ArrowDown, ArrowLeft, ArrowRight } from 'lucide-react';
 import type { Tile, Direction, GridSize } from '../types/game';
+import type { SwipeSensitivity, ThemeId, TileFont, TileShape } from '../types/settings';
+import { getBoardShapeClass, getTileShapeClass } from '../utils/tileColors';
 import { TileView } from './TileView';
 
 interface BoardProps {
@@ -9,6 +11,12 @@ interface BoardProps {
   gridSize: GridSize;
   hintDirection: Direction | null;
   onMove: (direction: Direction) => void;
+  themeId?: ThemeId;
+  highContrast?: boolean;
+  tileShape?: TileShape;
+  tileFont?: TileFont;
+  animationsEnabled?: boolean;
+  swipeSensitivity?: SwipeSensitivity;
 }
 
 const HINT_META: Record<Direction, { label: string; Icon: React.FC<{ size?: number }> }> = {
@@ -18,15 +26,28 @@ const HINT_META: Record<Direction, { label: string; Icon: React.FC<{ size?: numb
   RIGHT: { label: 'Move Right', Icon: ArrowRight },
 };
 
+const SWIPE_THRESHOLD_PX: Record<SwipeSensitivity, number> = {
+  low: 55,
+  medium: 35,
+  high: 18,
+};
+
 export const Board: React.FC<BoardProps> = ({
   tiles,
   isDark,
   gridSize,
   hintDirection,
   onMove,
+  themeId,
+  highContrast = false,
+  tileShape = 'rounded',
+  tileFont = 'sans',
+  animationsEnabled = true,
+  swipeSensitivity = 'medium',
 }) => {
   const boardRef = useRef<HTMLDivElement>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const minSwipeDistance = SWIPE_THRESHOLD_PX[swipeSensitivity];
 
   useEffect(() => {
     const boardEl = boardRef.current;
@@ -53,8 +74,6 @@ export const Board: React.FC<BoardProps> = ({
       const deltaY = touchEnd.clientY - touchStartRef.current.y;
       touchStartRef.current = null;
 
-      const minSwipeDistance = 35;
-
       if (Math.abs(deltaX) > Math.abs(deltaY)) {
         if (Math.abs(deltaX) > minSwipeDistance) {
           onMove(deltaX > 0 ? 'RIGHT' : 'LEFT');
@@ -75,11 +94,12 @@ export const Board: React.FC<BoardProps> = ({
       boardEl.removeEventListener('touchmove', handleTouchMove);
       boardEl.removeEventListener('touchend', handleTouchEnd);
     };
-  }, [onMove]);
+  }, [onMove, minSwipeDistance]);
 
   const gapPercent = gridSize === 6 ? 2 : 2.5;
   const totalCells = gridSize * gridSize;
-  const cellRadiusClass = gridSize === 6 ? 'rounded-lg sm:rounded-xl' : 'rounded-xl';
+  const boardRadiusClass = getBoardShapeClass(tileShape);
+  const cellRadiusClass = getTileShapeClass(tileShape, gridSize);
 
   const hintMeta = hintDirection ? HINT_META[hintDirection] : null;
 
@@ -90,7 +110,10 @@ export const Board: React.FC<BoardProps> = ({
         <button
           type="button"
           onClick={() => onMove(hintDirection)}
-          className="absolute -top-3 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-xs font-extrabold shadow-lg shadow-amber-500/30 animate-bounce cursor-pointer"
+          className="absolute -top-3 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-white text-xs font-extrabold shadow-lg animate-bounce cursor-pointer"
+          style={{
+            backgroundImage: 'linear-gradient(to right, var(--accent-from), var(--accent-to))',
+          }}
           title="Click to make suggested move"
         >
           <hintMeta.Icon size={14} />
@@ -100,7 +123,8 @@ export const Board: React.FC<BoardProps> = ({
 
       <div
         ref={boardRef}
-        className="w-full aspect-square relative rounded-2xl p-[3%] bg-[#bbada0] dark:bg-[#1e293b] shadow-xl ring-1 ring-black/10 dark:ring-white/10 transition-colors duration-300"
+        className={`w-full aspect-square relative ${boardRadiusClass} p-[3%] shadow-xl ring-1 ring-black/10 dark:ring-white/10 transition-all duration-300`}
+        style={{ backgroundColor: 'var(--board-bg)' }}
       >
         {/* Background Grid Cells */}
         <div
@@ -114,7 +138,8 @@ export const Board: React.FC<BoardProps> = ({
           {Array.from({ length: totalCells }).map((_, index) => (
             <div
               key={`bg-cell-${gridSize}-${index}`}
-              className={`w-full h-full ${cellRadiusClass} bg-[#cdc1b4]/65 dark:bg-slate-800/85 shadow-inner transition-colors duration-300`}
+              className={`w-full h-full ${cellRadiusClass} shadow-inner transition-all duration-300`}
+              style={{ backgroundColor: 'var(--cell-bg)' }}
             />
           ))}
         </div>
@@ -122,7 +147,17 @@ export const Board: React.FC<BoardProps> = ({
         {/* Dynamic Interactive Tiles Layer */}
         <div className="absolute inset-[3%] pointer-events-none">
           {tiles.map((tile) => (
-            <TileView key={tile.id} tile={tile} isDark={isDark} gridSize={gridSize} />
+            <TileView
+              key={tile.id}
+              tile={tile}
+              isDark={isDark}
+              gridSize={gridSize}
+              themeId={themeId}
+              highContrast={highContrast}
+              tileShape={tileShape}
+              tileFont={tileFont}
+              animationsEnabled={animationsEnabled}
+            />
           ))}
         </div>
       </div>

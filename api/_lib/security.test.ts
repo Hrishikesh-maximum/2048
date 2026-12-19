@@ -132,6 +132,12 @@ describe('Defensive Security Hardening', () => {
     stream.emit('data', Buffer.alloc(2048, 'a'));
     stream.emit('end');
     await expect(readPromise).rejects.toThrow('PAYLOAD_TOO_LARGE');
+
+    // Oversized pre-parsed body rejection (> 1KB)
+    const oversizedPreParsed = { big: 'x'.repeat(2048) };
+    await expect(
+      readJsonBody({ body: oversizedPreParsed } as unknown as IncomingMessage, 1024)
+    ).rejects.toThrow('PAYLOAD_TOO_LARGE');
   });
 
   it('ignores forwarding headers on direct access and respects trusted proxy/Vercel headers', () => {
@@ -206,7 +212,7 @@ describe('Defensive Security Hardening', () => {
       // Direct public peer even when TRUST_PROXY=true cannot spoof forwarding headers
       const directPublicReq = {
         headers: { 'x-forwarded-for': '1.2.3.4', 'x-real-ip': '5.6.7.8' },
-        socket: { remoteAddress: '198.51.100.99' },
+        socket: { remoteAddress: '::ffff:198.51.100.99' },
       } as unknown as IncomingMessage;
       expect(getClientIp(directPublicReq)).toBe('198.51.100.99');
 
@@ -268,13 +274,32 @@ describe('Defensive Security Hardening', () => {
     const mock3 = createMockResponse();
     expect(verifySameOrigin(sameOriginReq, mock3.res)).toBe(true);
 
-    // Non-JSON content-type blocked with 415
+    // Origin scheme mismatch (http against HTTPS proxy) blocked with 403
+    const schemeMismatchReq = {
+      headers: {
+        host: '2048-game-soulbeast.vercel.app',
+        'x-forwarded-proto': 'https',
+        origin: 'http://2048-game-soulbeast.vercel.app',
+      },
+    } as unknown as IncomingMessage;
+    const mockScheme = createMockResponse();
+    expect(verifySameOrigin(schemeMismatchReq, mockScheme.res)).toBe(false);
+    expect(mockScheme.getStatus()).toBe(403);
+
+    // Non-JSON content-type & CORS-safelisted text/plain bypass blocked with 415
     const formReq = {
       headers: { 'content-type': 'text/plain' },
     } as unknown as IncomingMessage;
     const mock4 = createMockResponse();
     expect(requireJsonContentType(formReq, mock4.res)).toBe(false);
     expect(mock4.getStatus()).toBe(415);
+
+    const bypassReq = {
+      headers: { 'content-type': 'text/plain; boundary=application/json' },
+    } as unknown as IncomingMessage;
+    const mock5 = createMockResponse();
+    expect(requireJsonContentType(bypassReq, mock5.res)).toBe(false);
+    expect(mock5.getStatus()).toBe(415);
   });
 
   it('enforces per-IP rate limiting with 429 and Retry-After', () => {

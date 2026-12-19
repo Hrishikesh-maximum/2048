@@ -1,7 +1,12 @@
 import React from 'react';
 import { Crown, ArrowUpRight } from 'lucide-react';
 import type { GridSize, PlayMode, SpawnMode, Tile } from '../types/game';
-import { getTileStyle } from '../utils/tileColors';
+import type { ThemeId, TileFont, TileShape } from '../types/settings';
+import {
+  getTileFontClass,
+  getTileShapeClass,
+  getTileStyle,
+} from '../utils/tileColors';
 import { getAvailableSpawnValues } from '../utils/gameLogic';
 
 interface BiggestBlockSignProps {
@@ -10,6 +15,11 @@ interface BiggestBlockSignProps {
   gridSize: GridSize;
   spawnMode: SpawnMode;
   playMode: PlayMode;
+  themeId?: ThemeId;
+  highContrast?: boolean;
+  tileShape?: TileShape;
+  tileFont?: TileFont;
+  animationsEnabled?: boolean;
 }
 
 export const BiggestBlockSign: React.FC<BiggestBlockSignProps> = ({
@@ -18,9 +28,16 @@ export const BiggestBlockSign: React.FC<BiggestBlockSignProps> = ({
   gridSize,
   spawnMode,
   playMode,
+  themeId,
+  highContrast = false,
+  tileShape = 'rounded',
+  tileFont = 'sans',
+  animationsEnabled = true,
 }) => {
   const biggestValue = tiles.reduce((max, t) => Math.max(max, t.value), 2);
-  const tileStyle = getTileStyle(biggestValue, isDark, 4);
+  const tileStyle = getTileStyle(biggestValue, isDark, 4, themeId, highContrast);
+  const tileRadius = getTileShapeClass(tileShape, 4);
+  const fontClass = getTileFontClass(tileFont);
   const spawnValues = getAvailableSpawnValues(tiles, spawnMode);
 
   const isVictoryReached = biggestValue >= 2048;
@@ -37,8 +54,12 @@ export const BiggestBlockSign: React.FC<BiggestBlockSignProps> = ({
     signFontSize = 'text-lg md:text-xl font-black';
   } else if (biggestValue >= 1000 && biggestValue < 10000) {
     signFontSize = 'text-sm md:text-base font-extrabold tracking-tight';
-  } else if (biggestValue >= 10000) {
+  } else if (biggestValue >= 10000 && biggestValue < 100000) {
     signFontSize = 'text-xs md:text-sm font-extrabold tracking-tighter';
+  } else if (biggestValue >= 100000 && biggestValue < 1000000) {
+    signFontSize = 'text-[10px] md:text-xs font-extrabold tracking-tighter';
+  } else if (biggestValue >= 1000000) {
+    signFontSize = 'text-[9px] md:text-[10px] font-extrabold tracking-tighter';
   }
 
   return (
@@ -61,16 +82,20 @@ export const BiggestBlockSign: React.FC<BiggestBlockSignProps> = ({
 
       {/* Compact Tile Showcase + Goal Bar */}
       <div className="flex items-center gap-3 mb-2.5">
-        <div className="shrink-0 p-1.5 rounded-xl bg-[#bbada0]/50 dark:bg-slate-800/90 shadow-inner">
+        <div
+          className="shrink-0 p-1.5 rounded-xl shadow-inner"
+          style={{ backgroundColor: 'var(--board-bg)' }}
+        >
           <div
             key={biggestValue}
-            className={`w-14 h-14 md:w-16 md:h-16 rounded-lg flex items-center justify-center select-none ring-1 ring-white/25 animate-tile-merge ${
-              tileStyle.isGoldenGlow ? 'animate-celebrate' : ''
-            }`}
+            className={`w-14 h-14 md:w-16 md:h-16 ${tileRadius} ${fontClass} flex items-center justify-center select-none ring-1 ring-white/25 ${
+              animationsEnabled ? 'animate-tile-merge' : ''
+            } ${animationsEnabled && tileStyle.isGoldenGlow ? 'animate-celebrate' : ''}`}
             style={{
               background: tileStyle.background,
               color: tileStyle.color,
               boxShadow: tileStyle.boxShadow,
+              border: tileStyle.border,
             }}
           >
             <span className={`${signFontSize} leading-none drop-shadow-sm`}>
@@ -89,8 +114,11 @@ export const BiggestBlockSign: React.FC<BiggestBlockSignProps> = ({
 
           <div className="w-full h-1.5 rounded-full bg-stone-200/90 dark:bg-slate-800 overflow-hidden">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-amber-500 to-yellow-400 transition-all duration-300 ease-out"
-              style={{ width: `${progressPercent}%` }}
+              className="h-full rounded-full transition-all duration-300 ease-out"
+              style={{
+                width: `${progressPercent}%`,
+                backgroundImage: 'linear-gradient(to right, var(--accent-from), var(--accent-to))',
+              }}
             />
           </div>
 
@@ -121,17 +149,18 @@ export const BiggestBlockSign: React.FC<BiggestBlockSignProps> = ({
 
         <div className="flex flex-wrap items-center gap-1">
           {spawnValues.map((val, idx, arr) => {
-            const chipStyle = getTileStyle(val, isDark, 4);
+            const chipStyle = getTileStyle(val, isDark, 4, themeId, highContrast);
             const isLatest = val >= 8 && idx === arr.length - 1;
             return (
               <span
                 key={val}
-                className={`min-w-[24px] h-5 px-1 rounded text-[10px] font-extrabold inline-flex items-center justify-center ${
+                className={`min-w-[24px] h-5 px-1 rounded text-[10px] ${fontClass} font-extrabold inline-flex items-center justify-center ${
                   isLatest ? 'ring-1 ring-amber-400' : ''
                 }`}
                 style={{
                   background: chipStyle.background,
                   color: chipStyle.color,
+                  border: chipStyle.border,
                 }}
                 title={isLatest ? `Latest unlocked spawn (${val})` : `Spawns ${val}`}
               >

@@ -11,6 +11,7 @@ import {
   Trophy,
   Lightbulb,
   BarChart3,
+  Settings,
 } from 'lucide-react';
 
 interface ControlsProps {
@@ -20,13 +21,16 @@ interface ControlsProps {
   canUndo: boolean;
   undoCount: number;
   isDaily: boolean;
+  hintsEnabled: boolean;
   onHint: () => void;
   onOpenStats: () => void;
   onOpenHowToPlay: () => void;
   onOpenLeaderboard: () => void;
+  onOpenSettings: () => void;
   soundEnabled: boolean;
   onToggleSound: () => void;
-  theme: 'light' | 'dark';
+  isDarkTheme: boolean;
+  themeName: string;
   onToggleTheme: () => void;
 }
 
@@ -37,13 +41,16 @@ export const Controls: React.FC<ControlsProps> = ({
   canUndo,
   undoCount,
   isDaily,
+  hintsEnabled,
   onHint,
   onOpenStats,
   onOpenHowToPlay,
   onOpenLeaderboard,
+  onOpenSettings,
   soundEnabled,
   onToggleSound,
-  theme,
+  isDarkTheme,
+  themeName,
   onToggleTheme,
 }) => {
   return (
@@ -52,7 +59,10 @@ export const Controls: React.FC<ControlsProps> = ({
       <div className="flex items-center gap-1.5">
         <button
           onClick={onNewGame}
-          className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 active:scale-95 text-white font-bold text-xs sm:text-sm shadow-md shadow-amber-500/20 hover:shadow-lg transition-all duration-150 cursor-pointer"
+          className="flex items-center gap-1.5 px-3 py-2 rounded-xl hover:opacity-95 active:scale-95 text-white font-bold text-xs sm:text-sm shadow-md hover:shadow-lg transition-all duration-150 cursor-pointer"
+          style={{
+            backgroundImage: 'linear-gradient(to right, var(--accent-from), var(--accent-to))',
+          }}
           title="Start a new game"
         >
           <Sparkles size={14} />
@@ -93,14 +103,16 @@ export const Controls: React.FC<ControlsProps> = ({
           )}
         </button>
 
-        <button
-          onClick={onHint}
-          className="flex items-center gap-1 px-2.5 py-2 rounded-xl bg-white/85 hover:bg-amber-50 dark:bg-slate-800/90 dark:hover:bg-slate-700 active:scale-95 text-amber-600 dark:text-amber-400 font-semibold text-xs sm:text-sm border border-stone-200/90 dark:border-slate-700/70 shadow-xs transition-all duration-150 cursor-pointer"
-          title="Suggest best move (H)"
-        >
-          <Lightbulb size={14} />
-          <span className="hidden sm:inline">Hint</span>
-        </button>
+        {hintsEnabled && (
+          <button
+            onClick={onHint}
+            className="flex items-center gap-1 px-2.5 py-2 rounded-xl bg-white/85 hover:bg-amber-50 dark:bg-slate-800/90 dark:hover:bg-slate-700 active:scale-95 text-amber-600 dark:text-amber-400 font-semibold text-xs sm:text-sm border border-stone-200/90 dark:border-slate-700/70 shadow-xs transition-all duration-150 cursor-pointer"
+            title="Suggest best move (H)"
+          >
+            <Lightbulb size={14} />
+            <span className="hidden sm:inline">Hint</span>
+          </button>
+        )}
       </div>
 
       {/* Auxiliary Icon Buttons */}
@@ -135,14 +147,23 @@ export const Controls: React.FC<ControlsProps> = ({
         <button
           onClick={onToggleTheme}
           className="p-2 rounded-xl bg-white/85 hover:bg-stone-100 dark:bg-slate-800/90 dark:hover:bg-slate-700 text-stone-700 dark:text-slate-200 border border-stone-200/90 dark:border-slate-700/70 shadow-xs active:scale-95 transition-all cursor-pointer"
-          title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+          title={`${themeName} — Switch to ${isDarkTheme ? 'Light' : 'Dark'} Mode`}
           aria-label="Toggle theme"
         >
-          {theme === 'dark' ? (
+          {isDarkTheme ? (
             <Sun size={16} className="text-amber-400" />
           ) : (
             <Moon size={16} className="text-stone-600" />
           )}
+        </button>
+
+        <button
+          onClick={onOpenSettings}
+          className="p-2 rounded-xl bg-white/85 hover:bg-stone-100 dark:bg-slate-800/90 dark:hover:bg-slate-700 text-stone-700 dark:text-slate-200 border border-stone-200/90 dark:border-slate-700/70 shadow-xs active:scale-95 transition-all cursor-pointer"
+          title="Settings & 18 Themes"
+          aria-label="Open Settings"
+        >
+          <Settings size={16} />
         </button>
 
         <button

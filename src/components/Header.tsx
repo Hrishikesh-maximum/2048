@@ -12,6 +12,8 @@ interface HeaderProps {
   spawnMode: SpawnMode;
   playMode: PlayMode;
   dailyDate: string;
+  showTimer?: boolean;
+  showScorePopups?: boolean;
   onChangeGridSize: (size: GridSize) => void;
   onChangeSpawnMode: (mode: SpawnMode) => void;
   onToggleDaily: () => void;
@@ -27,6 +29,8 @@ export const Header: React.FC<HeaderProps> = ({
   spawnMode,
   playMode,
   dailyDate,
+  showTimer = true,
+  showScorePopups = true,
   onChangeGridSize,
   onChangeSpawnMode,
   onToggleDaily,
@@ -78,14 +82,15 @@ export const Header: React.FC<HeaderProps> = ({
               {score.toLocaleString()}
             </span>
 
-            {scorePopups.map((popup) => (
-              <span
-                key={popup.id}
-                className="absolute -top-3 right-2 text-sm sm:text-base font-extrabold text-amber-600 dark:text-amber-400 pointer-events-none animate-score-float"
-              >
-                +{popup.value}
-              </span>
-            ))}
+            {showScorePopups &&
+              scorePopups.map((popup) => (
+                <span
+                  key={popup.id}
+                  className="absolute -top-3 right-2 text-sm sm:text-base font-extrabold text-amber-600 dark:text-amber-400 pointer-events-none animate-score-float"
+                >
+                  +{popup.value}
+                </span>
+              ))}
           </div>
 
           {/* Best Score */}
@@ -146,13 +151,19 @@ export const Header: React.FC<HeaderProps> = ({
           })}
         </div>
 
-        <div className="flex items-center gap-1.5">
-          <Clock size={15} className="text-stone-400 dark:text-slate-500" />
-          <span className="hidden sm:inline text-stone-500 dark:text-slate-400">Time:</span>
-          <span className="font-mono font-bold tabular-nums text-stone-800 dark:text-slate-100">
-            {formatTime(timer)}
+        {showTimer ? (
+          <div className="flex items-center gap-1.5">
+            <Clock size={15} className="text-stone-400 dark:text-slate-500" />
+            <span className="hidden sm:inline text-stone-500 dark:text-slate-400">Time:</span>
+            <span className="font-mono font-bold tabular-nums text-stone-800 dark:text-slate-100">
+              {formatTime(timer)}
+            </span>
+          </div>
+        ) : (
+          <span className="text-[11px] font-semibold text-stone-400 dark:text-slate-500">
+            Zen Mode
           </span>
-        </div>
+        )}
       </div>
 
       {/* Mode Selector Strip (Progressive / Classic / Daily Challenge) */}

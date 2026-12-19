@@ -17,8 +17,15 @@ function getBuckets(): Map<string, Bucket> {
   return globalForRateLimit.__game2048RateBuckets;
 }
 
+function normalizeIpCandidate(raw: string): string | null {
+  const cleaned = raw.replace(/^::ffff:/i, '').trim().toLowerCase();
+  if (!cleaned || cleaned.length > 64) return null;
+  if (/[^a-f0-9.:%_/-]/i.test(cleaned)) return null;
+  return cleaned;
+}
+
 function isLoopbackOrPrivateIp(ip: string): boolean {
-  const normalized = ip.replace(/^::ffff:/i, '').trim();
+  const normalized = normalizeIpCandidate(ip) ?? '';
   if (normalized === '127.0.0.1' || normalized === '::1') return true;
   if (normalized.startsWith('10.') || normalized.startsWith('192.168.')) return true;
   if (/^172\.(1[6-9]|2\d|3[0-1])\./.test(normalized)) return true;
@@ -34,31 +41,33 @@ function getTrustedProxyHops(): number {
 function selectForwardedClientIp(forwardedHeader: string, hops: number): string | null {
   const parts = forwardedHeader
     .split(',')
-    .map((entry) => entry.trim())
-    .filter(Boolean);
+    .map((entry) => normalizeIpCandidate(entry))
+    .filter((entry): entry is string => Boolean(entry));
   if (parts.length === 0) return null;
   const idx = Math.max(0, parts.length - hops);
   return parts[idx];
 }
 
 export function getClientIp(req: IncomingMessage): string {
-  const remote = req.socket?.remoteAddress?.trim();
+  const rawRemote = req.socket?.remoteAddress;
+  const remote = typeof rawRemote === 'string' ? normalizeIpCandidate(rawRemote) : null;
 
   // Only trust Vercel edge headers when actually running inside the Vercel runtime
   if (process.env.VERCEL === '1') {
     const vercelIp = req.headers['x-vercel-forwarded-for'];
     if (typeof vercelIp === 'string' && vercelIp.trim()) {
-      const first = vercelIp.split(',')[0].trim();
+      const first = normalizeIpCandidate(vercelIp.split(',')[0]);
       if (first) return first;
     }
     const forwarded = req.headers['x-forwarded-for'];
     if (typeof forwarded === 'string' && forwarded.trim()) {
-      const first = forwarded.split(',')[0].trim();
+      const first = normalizeIpCandidate(forwarded.split(',')[0]);
       if (first) return first;
     }
     const realIp = req.headers['x-real-ip'];
     if (typeof realIp === 'string' && realIp.trim()) {
-      return realIp.trim();
+      const normalized = normalizeIpCandidate(realIp);
+      if (normalized) return normalized;
     }
     return remote || 'unknown';
   }
@@ -69,7 +78,8 @@ export function getClientIp(req: IncomingMessage): string {
     if (process.env.TRUST_PROXY_HEADER === 'x-real-ip') {
       const realIp = req.headers['x-real-ip'];
       if (typeof realIp === 'string' && realIp.trim()) {
-        return realIp.trim();
+        const normalized = normalizeIpCandidate(realIp);
+        if (normalized) return normalized;
       }
     }
 
@@ -100,6 +110,15 @@ export function enforceRateLimit(
     for (const [k, b] of buckets.entries()) {
       if (b.resetAt <= now) {
         buckets.delete(k);
+      }
+    }
+    if (buckets.size > 5000) {
+      const toEvict = buckets.size - 4000;
+      let removed = 0;
+      for (const k of buckets.keys()) {
+        buckets.delete(k);
+        removed += 1;
+        if (removed >= toEvict) break;
       }
     }
   }

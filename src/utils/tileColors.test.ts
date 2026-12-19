@@ -81,5 +81,27 @@ describe('Tile Colors & Styling', () => {
 
     const sixFiveDigit = getTileStyle(16384, false, 6);
     expect(sixFiveDigit.fontSize).toContain('text-[11px]');
+
+    const sixSixDigit = getTileStyle(131072, false, 6);
+    expect(sixSixDigit.fontSize).toContain('text-[10px]');
+
+    const sixSevenDigit = getTileStyle(1048576, false, 6);
+    expect(sixSevenDigit.fontSize).toContain('text-[8px]');
+  });
+
+  it('assigns distinct colors for every block after 8192', () => {
+    const highBlocks = [
+      4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576, 2097152, 4194304,
+      8388608, 16777216, 33554432, 67108864, 134217728,
+    ];
+
+    const backgrounds = highBlocks.map((val) => getTileStyle(val, false).background);
+    expect(new Set(backgrounds).size).toBe(highBlocks.length);
+
+    const fourSixDigit = getTileStyle(131072, false, 4);
+    expect(fourSixDigit.fontSize).toContain('text-lg');
+
+    const fourSevenDigit = getTileStyle(1048576, false, 4);
+    expect(fourSevenDigit.fontSize).toContain('text-sm');
   });
 });

@@ -150,11 +150,21 @@ export function useStats() {
     });
   }, []);
 
+  const resetLocalStats = useCallback(() => {
+    try {
+      localStorage.removeItem(STORAGE_KEY_STATS);
+    } catch {
+      // ignore
+    }
+    setStats(createInitialStats());
+  }, []);
+
   return {
     stats,
     recordWin2048,
     recordGameCompleted,
     updateLivePeaks,
     mergeRemoteStats,
+    resetLocalStats,
   };
 }

@@ -10,6 +10,7 @@ import type {
   SpawnMode,
   Tile,
 } from '../types/game';
+import type { AnimationSpeed } from '../types/settings';
 import {
   canMakeAnyMove,
   getTodayDateKey,
@@ -23,6 +24,25 @@ import {
 import { getBestMoveHint } from '../utils/hintAI';
 import { soundManager } from '../utils/audio';
 import { triggerHaptic } from '../utils/haptics';
+
+let workerFreeConfetti: ReturnType<typeof confetti.create> | null = null;
+function launchVictoryConfetti() {
+  try {
+    if (!workerFreeConfetti && typeof confetti.create === 'function') {
+      // Avoid blob: workers so strict CSP (worker-src 'self') never blocks celebration confetti
+      workerFreeConfetti = confetti.create(undefined, { resize: true, useWorker: false });
+    }
+    const runner = workerFreeConfetti || confetti;
+    runner({
+      particleCount: 120,
+      spread: 80,
+      origin: { y: 0.5 },
+      colors: ['#f59e0b', '#fbbf24', '#fcd34d', '#ea580c', '#38bdf8'],
+    });
+  } catch {
+    // Ignore unsupported canvas errors in headless environments
+  }
+}
 
 const STORAGE_KEY_GRID_SIZE = '2048_grid_size';
 const STORAGE_KEY_SPAWN_MODE = '2048_spawn_mode';
@@ -222,6 +242,13 @@ function loadInitialPlayMode(): PlayMode {
 
 interface UseGameOptions {
   soundEnabled: boolean;
+  soundVolume?: number;
+  hapticsEnabled?: boolean;
+  animationsEnabled?: boolean;
+  animationSpeed?: AnimationSpeed;
+  confettiEnabled?: boolean;
+  autoContinue2048?: boolean;
+  isPaused?: boolean;
   onWin2048?: (gridSize: GridSize, timer: number, score: number, biggestTile: number) => void;
   onGameOverOrReset?: (gridSize: GridSize, score: number, biggestTile: number, moves: number) => void;
   onProgress?: (gridSize: GridSize, score: number, biggestTile: number) => void;
@@ -229,6 +256,13 @@ interface UseGameOptions {
 
 export function useGame({
   soundEnabled,
+  soundVolume = 80,
+  hapticsEnabled = true,
+  animationsEnabled = true,
+  animationSpeed = 'normal',
+  confettiEnabled = true,
+  autoContinue2048 = false,
+  isPaused = false,
   onWin2048,
   onGameOverOrReset,
   onProgress,
@@ -236,6 +270,10 @@ export function useGame({
   useEffect(() => {
     soundManager.setMuted(!soundEnabled);
   }, [soundEnabled]);
+
+  useEffect(() => {
+    soundManager.setVolume(soundVolume);
+  }, [soundVolume]);
 
   const [gameState, setGameState] = useState<GameState>(() =>
     loadGameState(loadInitialGridSize(), loadInitialSpawnMode(), loadInitialPlayMode())
@@ -262,9 +300,11 @@ export function useGame({
     };
   }, []);
 
-  // Timer interval
+  const effectiveHasContinued = gameState.hasContinued || autoContinue2048;
+
+  // Timer interval (pauses when game ends or Settings/modals are open)
   useEffect(() => {
-    if (gameState.isGameOver || (gameState.hasWon && !gameState.hasContinued)) {
+    if (isPaused || gameState.isGameOver || (gameState.hasWon && !effectiveHasContinued)) {
       return;
     }
 
@@ -279,7 +319,7 @@ export function useGame({
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [gameState.isGameOver, gameState.hasWon, gameState.hasContinued]);
+  }, [isPaused, gameState.isGameOver, gameState.hasWon, effectiveHasContinued]);
 
   // Persist game state to localStorage
   useEffect(() => {
@@ -318,7 +358,7 @@ export function useGame({
     (direction: Direction) => {
       if (isMovingRef.current) return;
       if (gameState.isGameOver) return;
-      if (gameState.hasWon && !gameState.hasContinued) return;
+      if (gameState.hasWon && !effectiveHasContinued) return;
 
       const size = gameState.gridSize;
       const result = moveBoard(gameState.tiles, direction, size);
@@ -336,7 +376,9 @@ export function useGame({
           0
         );
         soundManager.playMerge(highestVal || 4);
-        triggerHaptic('merge');
+        if (hapticsEnabled) {
+          triggerHaptic('merge');
+        }
       } else {
         soundManager.playMove();
       }
@@ -357,6 +399,13 @@ export function useGame({
 
       const newScore = gameState.score + result.scoreGained;
       const newMoves = gameState.moves + 1;
+      const moveDelayMs = !animationsEnabled
+        ? 0
+        : animationSpeed === 'fast'
+        ? 65
+        : animationSpeed === 'smooth'
+        ? 165
+        : 110;
 
       moveTimeoutRef.current = setTimeout(() => {
         moveTimeoutRef.current = null;
@@ -380,19 +429,20 @@ export function useGame({
 
         if (won) {
           soundManager.playWin();
-          triggerHaptic('win');
-          confetti({
-            particleCount: 120,
-            spread: 80,
-            origin: { y: 0.5 },
-            colors: ['#f59e0b', '#fbbf24', '#fcd34d', '#ea580c', '#38bdf8'],
-          });
+          if (hapticsEnabled) {
+            triggerHaptic('win');
+          }
+          if (confettiEnabled && animationsEnabled) {
+            launchVictoryConfetti();
+          }
           if (!gameState.winRecorded) {
             onWin2048?.(size, gameState.timer, newScore, biggestTile);
           }
         } else if (gameOver) {
           soundManager.playGameOver();
-          triggerHaptic('gameover');
+          if (hapticsEnabled) {
+            triggerHaptic('gameover');
+          }
           onGameOverOrReset?.(size, newScore, biggestTile, newMoves);
         }
 
@@ -407,6 +457,7 @@ export function useGame({
           moves: newMoves,
           isGameOver: gameOver,
           hasWon: won ? true : prev.hasWon,
+          hasContinued: won && autoContinue2048 ? true : prev.hasContinued,
           winRecorded: won ? true : prev.winRecorded,
           history:
             prev.playMode === 'daily'
@@ -415,9 +466,20 @@ export function useGame({
         }));
 
         isMovingRef.current = false;
-      }, 110);
+      }, moveDelayMs);
     },
-    [gameState, onWin2048, onGameOverOrReset, onProgress]
+    [
+      gameState,
+      effectiveHasContinued,
+      hapticsEnabled,
+      animationsEnabled,
+      animationSpeed,
+      confettiEnabled,
+      autoContinue2048,
+      onWin2048,
+      onGameOverOrReset,
+      onProgress,
+    ]
   );
 
   // Undo Last Move (disabled in Daily Challenge for fairness)
@@ -513,11 +575,11 @@ export function useGame({
   }, [gameState.playMode, clearPendingMove]);
 
   const requestHint = useCallback(() => {
-    if (gameState.isGameOver || (gameState.hasWon && !gameState.hasContinued)) return;
+    if (gameState.isGameOver || (gameState.hasWon && !effectiveHasContinued)) return;
     soundManager.playClick();
     const dir = getBestMoveHint(gameState.tiles, gameState.gridSize);
     setHintDirection(dir);
-  }, [gameState.tiles, gameState.gridSize, gameState.isGameOver, gameState.hasWon, gameState.hasContinued]);
+  }, [gameState.tiles, gameState.gridSize, gameState.isGameOver, gameState.hasWon, effectiveHasContinued]);
 
   const continuePlaying = useCallback(() => {
     soundManager.playClick();
@@ -550,6 +612,49 @@ export function useGame({
     }
   }, []);
 
+  const clearLocalSavedData = useCallback(() => {
+    clearPendingMove();
+    setHintDirection(null);
+    try {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (
+          key &&
+          (key.startsWith('2048_best_score') ||
+            key.startsWith('2048_game_state') ||
+            key.startsWith('2048_daily_'))
+        ) {
+          keysToRemove.push(key);
+        }
+      }
+      keysToRemove.forEach((key) => localStorage.removeItem(key));
+    } catch {
+      // ignore
+    }
+
+    setGameState((prev) => {
+      const dailyDate = getTodayDateKey();
+      const fresh = createFreshBoard(prev.gridSize, prev.spawnMode, prev.playMode, dailyDate);
+      return {
+        ...prev,
+        dailyDate,
+        rngState: fresh.rngState,
+        tiles: fresh.tiles,
+        score: 0,
+        bestScore: 0,
+        moves: 0,
+        timer: 0,
+        isGameOver: false,
+        hasWon: false,
+        hasContinued: false,
+        winRecorded: false,
+        history: [],
+      };
+    });
+    setScorePopups([]);
+  }, [clearPendingMove]);
+
   return {
     gameState,
     gridSize: gameState.gridSize,
@@ -562,6 +667,7 @@ export function useGame({
     handleMove,
     undoLastMove,
     resetGame,
+    clearLocalSavedData,
     changeGridSize,
     changeSpawnMode,
     toggleDailyChallenge,

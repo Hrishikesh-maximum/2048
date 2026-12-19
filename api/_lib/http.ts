@@ -10,6 +10,7 @@ export function sendJson(
   res.statusCode = statusCode;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
   for (const [key, value] of Object.entries(extraHeaders)) {
     res.setHeader(key, value);
   }
@@ -43,24 +44,40 @@ export function verifySameOrigin(req: IncomingMessage, res: ServerResponse): boo
 
   const origin = req.headers.origin;
   if (typeof origin === 'string' && origin.trim() !== '') {
-    const forwardedHost = req.headers['x-forwarded-host'];
+    const trustedProxy = process.env.VERCEL === '1' || process.env.TRUST_PROXY === 'true';
+    const forwardedHost = trustedProxy ? req.headers['x-forwarded-host'] : undefined;
     const hostHeader =
       req.headers.host ||
       (typeof forwardedHost === 'string' && forwardedHost.trim()
         ? forwardedHost.split(',')[0].trim()
         : undefined);
 
-    if (hostHeader) {
-      try {
-        const originHost = new URL(origin).host;
-        if (originHost !== hostHeader) {
-          sendJson(res, 403, { ok: false, error: 'Origin mismatch.' });
-          return false;
-        }
-      } catch {
-        sendJson(res, 403, { ok: false, error: 'Invalid Origin header.' });
+    try {
+      const parsedOrigin = new URL(origin);
+      if (parsedOrigin.protocol !== 'https:' && parsedOrigin.protocol !== 'http:') {
+        sendJson(res, 403, { ok: false, error: 'Unsupported Origin scheme.' });
         return false;
       }
+
+      const forwardedProto = req.headers['x-forwarded-proto'];
+      if (typeof forwardedProto === 'string') {
+        const expectedProto = forwardedProto.split(',')[0].trim().toLowerCase();
+        if (
+          (expectedProto === 'https' && parsedOrigin.protocol !== 'https:') ||
+          (expectedProto === 'http' && parsedOrigin.protocol !== 'http:')
+        ) {
+          sendJson(res, 403, { ok: false, error: 'Origin protocol mismatch.' });
+          return false;
+        }
+      }
+
+      if (hostHeader && parsedOrigin.host !== hostHeader) {
+        sendJson(res, 403, { ok: false, error: 'Origin mismatch.' });
+        return false;
+      }
+    } catch {
+      sendJson(res, 403, { ok: false, error: 'Invalid Origin header.' });
+      return false;
     }
   }
 
@@ -69,10 +86,17 @@ export function verifySameOrigin(req: IncomingMessage, res: ServerResponse): boo
 
 export function requireJsonContentType(req: IncomingMessage, res: ServerResponse): boolean {
   const ct = req.headers['content-type'];
-  if (typeof ct !== 'string' || !ct.toLowerCase().includes('application/json')) {
+  if (typeof ct !== 'string') {
     sendJson(res, 415, { ok: false, error: 'Content-Type must be application/json.' });
     return false;
   }
+
+  const mimeEssence = ct.split(';')[0].trim().toLowerCase();
+  if (mimeEssence !== 'application/json' && mimeEssence !== 'application/problem+json') {
+    sendJson(res, 415, { ok: false, error: 'Content-Type must be application/json.' });
+    return false;
+  }
+
   return true;
 }
 
@@ -105,6 +129,22 @@ function stripDangerousKeys(obj: Record<string, unknown>): Record<string, unknow
   return sanitizeJsonValue(obj, 0) as Record<string, unknown>;
 }
 
+function parseJsonString<T>(rawText: string, maxBytes: number): T {
+  if (Buffer.byteLength(rawText, 'utf8') > maxBytes) {
+    throw new Error('PAYLOAD_TOO_LARGE');
+  }
+  try {
+    const parsed = rawText.trim() ? JSON.parse(rawText) : {};
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('INVALID_JSON');
+    }
+    return stripDangerousKeys(parsed as Record<string, unknown>) as T;
+  } catch (err) {
+    if (err instanceof Error && err.message === 'INVALID_JSON') throw err;
+    throw new Error('INVALID_JSON');
+  }
+}
+
 export async function readJsonBody<T = Record<string, unknown>>(
   req: IncomingMessage,
   maxBytes = 16 * 1024
@@ -115,32 +155,30 @@ export async function readJsonBody<T = Record<string, unknown>>(
   } catch {
     throw new Error('INVALID_JSON');
   }
+
   if (preParsed !== undefined) {
     if (typeof preParsed === 'string') {
-      if (Buffer.byteLength(preParsed, 'utf8') > maxBytes) {
+      return parseJsonString<T>(preParsed, maxBytes);
+    }
+    if (Buffer.isBuffer(preParsed)) {
+      if (preParsed.length > maxBytes) {
         throw new Error('PAYLOAD_TOO_LARGE');
       }
+      return parseJsonString<T>(preParsed.toString('utf8'), maxBytes);
+    }
+    if (preParsed && typeof preParsed === 'object' && !Array.isArray(preParsed)) {
+      let serializedLength = 0;
       try {
-        const parsed = preParsed ? JSON.parse(preParsed) : {};
-        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-          throw new Error('INVALID_JSON');
-        }
-        return stripDangerousKeys(parsed as Record<string, unknown>) as T;
+        serializedLength = Buffer.byteLength(JSON.stringify(preParsed), 'utf8');
       } catch {
         throw new Error('INVALID_JSON');
       }
-    }
-    if (
-      preParsed &&
-      typeof preParsed === 'object' &&
-      !Array.isArray(preParsed) &&
-      !Buffer.isBuffer(preParsed)
-    ) {
+      if (serializedLength > maxBytes) {
+        throw new Error('PAYLOAD_TOO_LARGE');
+      }
       return stripDangerousKeys(preParsed as Record<string, unknown>) as T;
     }
-    if (!Buffer.isBuffer(preParsed)) {
-      throw new Error('INVALID_JSON');
-    }
+    throw new Error('INVALID_JSON');
   }
 
   const contentLengthHeader = req.headers?.['content-length'];
@@ -155,9 +193,21 @@ export async function readJsonBody<T = Record<string, unknown>>(
     const chunks: Buffer[] = [];
     let size = 0;
     let tooLarge = false;
+    let settled = false;
+
+    const finish = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeoutId);
+      fn();
+    };
+
+    const timeoutId = setTimeout(() => {
+      finish(() => reject(new Error('INVALID_JSON')));
+    }, 10_000);
 
     req.on('data', (chunk: Buffer) => {
-      if (tooLarge) return;
+      if (tooLarge || settled) return;
       size += chunk.length;
       if (size > maxBytes) {
         tooLarge = true;
@@ -169,26 +219,26 @@ export async function readJsonBody<T = Record<string, unknown>>(
 
     req.on('end', () => {
       if (tooLarge) {
-        reject(new Error('PAYLOAD_TOO_LARGE'));
+        finish(() => reject(new Error('PAYLOAD_TOO_LARGE')));
         return;
       }
       try {
         const raw = Buffer.concat(chunks).toString('utf8').trim();
         if (!raw) {
-          resolve({} as T);
+          finish(() => resolve({} as T));
           return;
         }
         const parsed = JSON.parse(raw);
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-          reject(new Error('INVALID_JSON'));
+          finish(() => reject(new Error('INVALID_JSON')));
           return;
         }
-        resolve(stripDangerousKeys(parsed as Record<string, unknown>) as T);
+        finish(() => resolve(stripDangerousKeys(parsed as Record<string, unknown>) as T));
       } catch {
-        reject(new Error('INVALID_JSON'));
+        finish(() => reject(new Error('INVALID_JSON')));
       }
     });
 
-    req.on('error', (err) => reject(err));
+    req.on('error', (err) => finish(() => reject(err)));
   });
 }

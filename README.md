@@ -29,15 +29,21 @@
   - Strict server-side score & stat bounds validation (including ±1 UTC day window and `moves > 0` check for scored runs).
   - Hardened Vercel HTTP security headers (`Content-Security-Policy`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Strict-Transport-Security`).
 
-### 3. User Interface, Themes & PWA
+### 3. User Interface, 18 Themes, Settings Page & PWA
+- **18 Curated Themes (8 Light + 10 Dark)**:
+  - **Light Themes**: Classic Warm, Sakura Blossom, Ocean Breeze, Matcha Zen, Lavender Dream, Nordic Frost, Peach Sorbet, and Desert Sand.
+  - **Dark Themes**: Midnight Slate, Cyberpunk Neon, Emerald Forest, Synthwave 84, Volcanic Ember, Dracula Velvet, Royal Amethyst, Espresso Roast, Arctic Aurora, and Retro Terminal.
+- **Full Settings Page (`SettingsPage`)**: Dedicated 4-tab customization experience (**Themes**, **Gameplay**, **Visuals & Audio**, **Data & Shortcuts**) with live mini-board theme preview, theme search & **"Surprise Me"** randomizer, plus working toggles persisted in `localStorage`:
+  - **Gameplay**: Auto-Continue Past 2048, Confirm Before Restart, Smart AI Hints (`H`), WASD controls toggle, Tile Animations toggle, Celebration Confetti toggle, Animation Speed (`Snappy / Normal / Smooth`), and Touch Swipe Sensitivity (`Low / Medium / High`).
+  - **Visuals & Audio**: Sound Effects, Master Sound Volume slider (`10%–100%`) with Test Chime, Haptic Vibration, Tile Corner Shape (`Sharp / Rounded / Pill`), Tile Typography (`Sans / Mono / Serif`), High-Contrast Tile Borders, Ambient Glow Aura, Game Timer (`MM:SS`) visibility, Score Popups, Biggest Block & Top Highscores side card toggles, and Footer Controls tip.
+  - **Data & Shortcuts**: Keyboard shortcut cheat sheet, JSON save backup export, safe local score/board clear, and one-click Reset to Defaults.
 - **Biggest Block Side Sign**: Compact side card displaying the live color-matched highest tile, next merge target, Road to 2048 progress bar, and currently spawning blocks.
 - **Installable PWA**: Includes `manifest.webmanifest` and an offline shell service worker (`sw.js`) so players can install 2048 to their home screen without caching `/api/*` requests.
-- **Modern Minimalist Aesthetic**: Rounded corners, recessed board slots, smooth tile transitions, merge/spawn animations, and Light & Dark themes persisted in `localStorage`.
-- **Exact Color Palette**:
+- **Exact Classic Color Palette** *(default light/dark presets)*:
   - `2`: Light cream | `4`: Soft beige | `8`: Light orange | `16`: Orange
   - `32`: Coral | `64`: Red-orange | `128`: Yellow | `256`: Golden yellow
   - `512`: Gold | `1024`: Deep orange | `2048`: Bright golden gradient with glow effect
-  - `4096+`: Deep violet / amethyst, cyan, and neon hues with dynamic font scaling.
+  - `4096` / `8192`: Deep violet/amethyst & cyan gradients; **every block after `8192`** (`16384` ruby, `32768` emerald, `65536` cobalt, `131072` magenta, `262144` inferno orange, `524288` teal, `1048576` indigo, and golden-angle gradients beyond) gets its own unique gradient & multi-digit typography scaling.
 
 ### 4. Controls & Audio
 - **New Game & Restart** (with active-game confirmation modal), **Undo**, **Hint**, **Stats**, **Global Highscores**, **How to Play**, **Move Counter**, and **Game Timer (`MM:SS`)**.
@@ -86,7 +92,7 @@ Open `http://localhost:5173` in your browser (serves both the React frontend and
 npm run test
 npm run lint
 ```
-Runs 38 automated unit & security tests covering 4×4 and 6×6 board mechanics, Classic/Progressive spawning, Daily Challenge determinism, Hint AI, tile styling, sound state, Gmail validation, and API CSRF/rate-limit/proxy-spoofing/SQLi hardening.
+Runs 46 automated unit, UI & security tests covering 4×4 and 6×6 board mechanics, Classic/Progressive spawning, Daily Challenge determinism, Hint AI, 18 curated themes, Settings Page interactions & sanitization, tile styling (including unique post-8192 high-tile colors), sound state, Gmail validation, and API CSRF/rate-limit/proxy-spoofing/SQLi hardening.
 
 ### 5. Build & Deploy on Vercel
 ```bash
@@ -138,14 +144,18 @@ http://2048-game-soulbeast.vercel.app
 │   │   ├── HighscoresSideCard.tsx# Compact top-3 leaderboard side card
 │   │   ├── LeaderboardModal.tsx  # Full Progressive, Classic & Daily highscores modal
 │   │   ├── Modals.tsx            # Restart, How to Play, Victory & Game Over (+ Share)
+│   │   ├── SettingsPage.test.tsx # SettingsPage & 18-theme DOM integration tests
+│   │   ├── SettingsPage.tsx      # Full Settings page (18 themes, gameplay, visuals & data)
 │   │   ├── StatsModal.tsx        # Player lifetime statistics modal (+ Share)
 │   │   └── TileView.tsx          # Animated tile component with dynamic styles & colors
 │   ├── hooks/
 │   │   ├── useGame.ts            # Game state, Daily RNG, timer, hints, undo & storage
+│   │   ├── useSettings.ts        # Theme application, settings persistence & sanitization
 │   │   └── useStats.ts           # Lifetime stats tracking & MySQL sync
 │   ├── types/
 │   │   ├── auth.ts               # Auth user & leaderboard TypeScript types
-│   │   └── game.ts               # Game board & stats TypeScript types
+│   │   ├── game.ts               # Game board & stats TypeScript types
+│   │   └── settings.ts           # 18-theme IDs, palettes & AppSettings types
 │   ├── utils/
 │   │   ├── api.ts                # Frontend API client for auth, scores & stats
 │   │   ├── audio.ts              # Web Audio API sound effect synthesizer
@@ -156,7 +166,9 @@ http://2048-game-soulbeast.vercel.app
 │   │   ├── hintAI.ts             # Expectimax heuristic move suggestion engine
 │   │   ├── hintAI.test.ts        # Smart hint AI tests
 │   │   ├── share.ts              # Clipboard summary builder & copy helper
-│   │   ├── tileColors.ts         # Tile color mappings, glows, and responsive typography
+│   │   ├── themes.ts             # 18 curated light/dark themes & CSS variable engine
+│   │   ├── themes.test.ts        # Themes & settings sanitization tests
+│   │   ├── tileColors.ts         # Tile color mappings, shapes, typography & glows
 │   │   └── tileColors.test.ts    # Tile styling tests
 │   ├── App.tsx                   # Main layout, Gmail auth state, stats & score sync
 │   ├── index.css                 # Tailwind v4 styles & keyframe animations

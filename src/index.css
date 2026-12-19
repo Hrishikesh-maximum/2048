@@ -8,6 +8,11 @@
     --text-primary: #332c26;
     --board-bg: #bbada0;
     --cell-bg: rgba(238, 228, 218, 0.35);
+    --ambient-glow: rgba(251, 191, 36, 0.14);
+    --accent-from: #f59e0b;
+    --accent-to: #f97316;
+    --celebrate-glow: rgba(237, 194, 46, 0.75);
+    --tile-slide-duration: 150ms;
   }
 
   .dark {
@@ -15,6 +20,10 @@
     --text-primary: #e2e8f0;
     --board-bg: #1e293b;
     --cell-bg: rgba(51, 65, 85, 0.45);
+    --ambient-glow: rgba(245, 158, 11, 0.1);
+    --accent-from: #f59e0b;
+    --accent-to: #ea580c;
+    --celebrate-glow: rgba(251, 191, 36, 0.85);
   }
 }
 
@@ -78,11 +87,11 @@ body {
 @keyframes celebrate-pulse {
   0%, 100% {
     transform: scale(1);
-    box-shadow: 0 0 24px rgba(237, 194, 46, 0.6);
+    box-shadow: 0 0 24px var(--celebrate-glow);
   }
   50% {
     transform: scale(1.04);
-    box-shadow: 0 0 40px rgba(237, 194, 46, 0.9);
+    box-shadow: 0 0 40px var(--celebrate-glow);
   }
 }
 
@@ -128,4 +137,19 @@ body {
 
 .animate-modal-card {
   animation: modal-card-in 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.tile-slide-transition {
+  transition-property: left, top;
+  transition-duration: var(--tile-slide-duration, 150ms);
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.reduce-motion .animate-tile-spawn,
+.reduce-motion .animate-tile-merge,
+.reduce-motion .animate-score-float,
+.reduce-motion .animate-celebrate,
+.reduce-motion .animate-modal-backdrop,
+.reduce-motion .animate-modal-card {
+  animation: none !important;
 }

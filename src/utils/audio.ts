@@ -3,6 +3,7 @@
 class SoundManager {
   private ctx: AudioContext | null = null;
   private isMuted: boolean = false;
+  private volumeScale: number = 0.8;
 
   constructor() {
     // Lazily initialized on first user interaction to comply with browser autoplay policies
@@ -31,11 +32,24 @@ class SoundManager {
     return this.isMuted;
   }
 
+  public setVolume(percent: number) {
+    const clamped = Math.min(100, Math.max(0, Number.isFinite(percent) ? percent : 80));
+    this.volumeScale = clamped / 100;
+  }
+
+  public getVolume(): number {
+    return Math.round(this.volumeScale * 100);
+  }
+
+  private scaledGain(baseGain: number): number {
+    return Math.max(0.002, baseGain * this.volumeScale);
+  }
+
   /**
    * Subtle soft click/whoosh on tile movement.
    */
   public playMove() {
-    if (this.isMuted) return;
+    if (this.isMuted || this.volumeScale <= 0) return;
     const ctx = this.getContext();
     if (!ctx) return;
 
@@ -48,7 +62,7 @@ class SoundManager {
       osc.frequency.setValueAtTime(220, now);
       osc.frequency.exponentialRampToValueAtTime(110, now + 0.07);
 
-      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.setValueAtTime(this.scaledGain(0.08), now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
 
       osc.connect(gain);
@@ -65,17 +79,15 @@ class SoundManager {
    * Pleasant marimba-like chime when tiles merge. Pitch scales with tile value.
    */
   public playMerge(value: number = 4) {
-    if (this.isMuted) return;
+    if (this.isMuted || this.volumeScale <= 0) return;
     const ctx = this.getContext();
     if (!ctx) return;
 
     try {
       const now = ctx.currentTime;
 
-      // Calculate frequency based on tile power of 2
-      // 4 -> 330Hz, 8 -> 392Hz, 16 -> 440Hz, 32 -> 523Hz, 64 -> 587Hz, 128 -> 659Hz, etc.
       const exponent = Math.max(1, Math.log2(value));
-      const baseFreq = 261.63 * Math.pow(1.08, exponent); // pleasant musical scale
+      const baseFreq = 261.63 * Math.pow(1.08, exponent);
 
       const osc = ctx.createOscillator();
       const oscHarmonic = ctx.createOscillator();
@@ -87,7 +99,7 @@ class SoundManager {
       oscHarmonic.type = 'triangle';
       oscHarmonic.frequency.setValueAtTime(baseFreq * 2, now);
 
-      gain.gain.setValueAtTime(0.15, now);
+      gain.gain.setValueAtTime(this.scaledGain(0.15), now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
 
       osc.connect(gain);
@@ -107,12 +119,12 @@ class SoundManager {
    * Triumphant C-major arpeggio celebration for reaching 2048.
    */
   public playWin() {
-    if (this.isMuted) return;
+    if (this.isMuted || this.volumeScale <= 0) return;
     const ctx = this.getContext();
     if (!ctx) return;
 
     try {
-      const notes = [523.25, 659.25, 783.99, 1046.5]; // C5, E5, G5, C6
+      const notes = [523.25, 659.25, 783.99, 1046.5];
       const noteDuration = 0.12;
 
       notes.forEach((freq, index) => {
@@ -123,7 +135,7 @@ class SoundManager {
         osc.type = 'triangle';
         osc.frequency.setValueAtTime(freq, now);
 
-        gain.gain.setValueAtTime(0.2, now);
+        gain.gain.setValueAtTime(this.scaledGain(0.2), now);
         gain.gain.exponentialRampToValueAtTime(0.001, now + (index === notes.length - 1 ? 0.6 : 0.25));
 
         osc.connect(gain);
@@ -141,27 +153,27 @@ class SoundManager {
    * Gentle descending minor chime on game over.
    */
   public playGameOver() {
-    if (this.isMuted) return;
-    const ctx = this.getContext();
-    if (!ctx) return;
+    if (this.isMuted || this.volumeScale <= 0) return;
+    const audioCtx = this.getContext();
+    if (!audioCtx) return;
 
     try {
-      const notes = [392.0, 349.23, 311.13, 261.63]; // G4, F4, Eb4, C4
+      const notes = [392.0, 349.23, 311.13, 261.63];
       const noteDuration = 0.15;
 
       notes.forEach((freq, index) => {
-        const now = ctx.currentTime + index * noteDuration;
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
+        const now = audioCtx.currentTime + index * noteDuration;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
 
         osc.type = 'sine';
         osc.frequency.setValueAtTime(freq, now);
 
-        gain.gain.setValueAtTime(0.12, now);
+        gain.gain.setValueAtTime(this.scaledGain(0.12), now);
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
 
         osc.connect(gain);
-        gain.connect(ctx.destination);
+        gain.connect(audioCtx.destination);
 
         osc.start(now);
         osc.stop(now + 0.35);
@@ -175,7 +187,7 @@ class SoundManager {
    * Subtle UI click for button presses.
    */
   public playClick() {
-    if (this.isMuted) return;
+    if (this.isMuted || this.volumeScale <= 0) return;
     const ctx = this.getContext();
     if (!ctx) return;
 
@@ -188,7 +200,7 @@ class SoundManager {
       osc.frequency.setValueAtTime(600, now);
       osc.frequency.exponentialRampToValueAtTime(300, now + 0.03);
 
-      gain.gain.setValueAtTime(0.04, now);
+      gain.gain.setValueAtTime(this.scaledGain(0.04), now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
 
       osc.connect(gain);

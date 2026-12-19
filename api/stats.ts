@@ -35,7 +35,7 @@ function emptyModeStats() {
 }
 
 function isPowerOfTwo(n: number): boolean {
-  return n >= 2 && (n & (n - 1)) === 0;
+  return Number.isSafeInteger(n) && n >= 2 && Number.isInteger(Math.log2(n));
 }
 
 export default async function handler(
@@ -155,7 +155,7 @@ export default async function handler(
       bestScore < 0 ||
       bestScore > 100_000_000 ||
       !Number.isFinite(biggestTile) ||
-      biggestTile > 1_048_576 ||
+      biggestTile > 134_217_728 ||
       !isPowerOfTwo(biggestTile)
     ) {
       sendJson(res, 400, { ok: false, error: 'Invalid player stats payload.' });
