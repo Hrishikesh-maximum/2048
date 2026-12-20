@@ -39,11 +39,20 @@ export function normalizeAndValidateGmail(rawEmail: unknown): string | null {
 
 export function sanitizeDisplayName(rawName: unknown, fallbackEmail?: string): string | null {
   const input = typeof rawName === 'string' ? rawName : '';
-  // Remove control characters and angle brackets
+  // Remove C0/C1 control characters, bidi/zero-width overrides, and HTML angle brackets
   let candidate = Array.from(input)
     .filter((ch) => {
       const code = ch.charCodeAt(0);
-      return code >= 32 && code !== 127 && ch !== '<' && ch !== '>';
+      if (code < 32 || (code >= 127 && code <= 159)) return false;
+      if (
+        (code >= 0x200b && code <= 0x200f) ||
+        (code >= 0x2028 && code <= 0x202f) ||
+        (code >= 0x2060 && code <= 0x206f) ||
+        code === 0xfeff
+      ) {
+        return false;
+      }
+      return ch !== '<' && ch !== '>';
     })
     .join('')
     .replace(/\s+/g, ' ')
@@ -79,9 +88,13 @@ function signToken(payload: SessionPayload): string {
 }
 
 function verifyToken(token: string): SessionPayload | null {
+  if (!token || token.length > 2048) return null;
   const parts = token.split('.');
   if (parts.length !== 2) return null;
   const [encoded, signature] = parts;
+  if (!/^[A-Za-z0-9_-]{8,1024}$/.test(encoded) || !/^[A-Za-z0-9_-]{16,256}$/.test(signature)) {
+    return null;
+  }
 
   const expectedSig = crypto
     .createHmac('sha256', getSessionSecret())
@@ -155,7 +168,7 @@ export function buildClearSessionCookie(req: IncomingMessage): string {
 
 export function getSessionFromRequest(req: IncomingMessage): SessionPayload | null {
   const cookieHeader = req.headers.cookie;
-  if (!cookieHeader) return null;
+  if (!cookieHeader || cookieHeader.length > 4096) return null;
 
   const cookies = cookieHeader.split(';');
   for (const cookie of cookies) {

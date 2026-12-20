@@ -15,8 +15,18 @@ export function buildShareSummary(params: {
   const modeLabel =
     params.playMode === 'daily'
       ? 'Daily Challenge'
+      : params.playMode === 'duel'
+      ? 'Friend Duel'
       : params.spawnMode === 'classic'
       ? 'Classic'
+      : params.spawnMode === 'fibonacci'
+      ? 'Fibonacci'
+      : params.spawnMode === 'arcade'
+      ? 'Arcade'
+      : params.spawnMode === 'blitz'
+      ? 'Blitz 2:00'
+      : params.spawnMode === 'maze'
+      ? 'Maze'
       : 'Progressive';
   const url =
     typeof window !== 'undefined' && window.location?.origin

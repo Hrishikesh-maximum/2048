@@ -20,7 +20,7 @@ export const HighscoresSideCard: React.FC<HighscoresSideCardProps> = ({
 }) => {
   const title =
     mode === 'daily'
-      ? 'Daily Top'
+      ? 'Daily top'
       : mode === 'classic'
       ? `Classic ${gridSize}×${gridSize}`
       : `Top ${gridSize}×${gridSize}`;
@@ -28,12 +28,12 @@ export const HighscoresSideCard: React.FC<HighscoresSideCardProps> = ({
   return (
     <section
       aria-label="Top highscores"
-      className="w-full rounded-2xl p-3 bg-white/85 dark:bg-slate-900/85 border border-stone-200/90 dark:border-slate-800 shadow-md backdrop-blur-md transition-colors duration-300"
+      className="surface-card w-full rounded-2xl p-4"
     >
-      <div className="flex items-center justify-between gap-2 mb-2">
-        <div className="flex items-center gap-1.5">
-          <Trophy size={13} className="text-amber-500 dark:text-amber-400" />
-          <span className="text-[11px] font-extrabold uppercase tracking-wider text-stone-700 dark:text-slate-200">
+      <div className="flex items-center justify-between gap-2 mb-3">
+        <div className="flex items-center gap-2">
+          <Trophy size={15} strokeWidth={1.6} style={{ color: 'var(--text-muted)' }} />
+          <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
             {title}
           </span>
         </div>
@@ -41,37 +41,48 @@ export const HighscoresSideCard: React.FC<HighscoresSideCardProps> = ({
         <button
           type="button"
           onClick={onOpenLeaderboard}
-          className="inline-flex items-center gap-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
+          className="inline-flex items-center gap-0.5 text-xs font-medium hover:underline cursor-pointer"
+          style={{ color: 'var(--text-secondary)' }}
         >
-          View All
-          <ChevronRight size={11} />
+          <span>View all</span>
+          <ChevronRight size={13} strokeWidth={1.6} />
         </button>
       </div>
 
       {offline ? (
-        <p className="text-[11px] text-stone-400 dark:text-slate-500 py-1">
-          Offline — playing with local best score.
+        <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+          Offline — scores stay saved locally in your browser.
         </p>
       ) : entries.length === 0 ? (
-        <p className="text-[11px] text-stone-400 dark:text-slate-500 py-1">
-          No cloud scores yet for this mode.
+        <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+          No cloud scores recorded for this board yet.
         </p>
       ) : (
         <div className="space-y-1.5">
           {entries.slice(0, 3).map((entry) => (
             <div
               key={`${entry.rank}-${entry.displayName}`}
-              className={`flex items-center justify-between gap-2 px-2 py-1 rounded-lg text-[11px] ${
-                entry.isCurrentUser
-                  ? 'bg-amber-500/12 text-amber-700 dark:text-amber-300 font-bold'
-                  : 'bg-stone-100/75 dark:bg-slate-800/60 text-stone-700 dark:text-slate-300'
-              }`}
+              className="flex items-center justify-between gap-2 h-8 px-2.5 rounded-lg text-xs"
+              style={{
+                backgroundColor: entry.isCurrentUser
+                  ? 'var(--surface-raised)'
+                  : 'var(--surface-subtle)',
+                border: entry.isCurrentUser
+                  ? '1px solid var(--accent)'
+                  : '1px solid var(--border-hairline)',
+                color: 'var(--text-primary)',
+              }}
             >
-              <span className="truncate">
-                <span className="font-black mr-1">#{entry.rank}</span>
+              <span className="truncate font-medium">
+                <span
+                  className="font-mono mr-1.5 tabular-nums"
+                  style={{ color: entry.rank === 1 ? 'var(--accent)' : 'var(--text-muted)' }}
+                >
+                  #{entry.rank}
+                </span>
                 {entry.displayName}
               </span>
-              <span className="font-extrabold tabular-nums shrink-0">
+              <span className="font-mono font-semibold tabular-nums shrink-0">
                 {entry.bestScore.toLocaleString()}
               </span>
             </div>

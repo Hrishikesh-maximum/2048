@@ -3,14 +3,17 @@ import {
   Trophy,
   AlertTriangle,
   RotateCcw,
-  Sparkles,
+  Plus,
   HelpCircle,
   X,
   Play,
   Share2,
   Check,
+  Film,
+  Swords,
 } from 'lucide-react';
 import type { GridSize, PlayMode, SpawnMode } from '../types/game';
+import { getWinTarget } from '../utils/gameLogic';
 import { buildShareSummary, copyShareSummary } from '../utils/share';
 
 interface ModalWrapperProps {
@@ -25,11 +28,12 @@ const ModalWrapper: React.FC<ModalWrapperProps> = ({ isOpen, onClose, children }
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-modal-backdrop"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 animate-modal-backdrop"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-sm sm:max-w-md bg-white dark:bg-slate-900 rounded-3xl p-6 sm:p-7 shadow-2xl border border-stone-200 dark:border-slate-800 animate-modal-card"
+        className="surface-card w-full max-w-sm sm:max-w-md rounded-2xl p-6 animate-modal-card max-h-[90vh] overflow-y-auto"
+        style={{ boxShadow: 'var(--modal-shadow)' }}
       >
         {children}
       </div>
@@ -52,29 +56,43 @@ export const ConfirmRestartModal: React.FC<ConfirmRestartModalProps> = ({
   return (
     <ModalWrapper isOpen={isOpen} onClose={onClose}>
       <div className="text-center">
-        <div className="w-14 h-14 mx-auto mb-4 rounded-2xl bg-amber-500/10 dark:bg-amber-400/10 border border-amber-500/20 flex items-center justify-center text-amber-500 dark:text-amber-400">
-          <AlertTriangle size={28} />
+        <div
+          className="w-11 h-11 mx-auto mb-3 rounded-xl flex items-center justify-center"
+          style={{
+            backgroundColor: 'var(--surface-raised)',
+            color: 'var(--accent)',
+            border: '1px solid var(--border-hairline)',
+          }}
+        >
+          <AlertTriangle size={20} strokeWidth={1.6} />
         </div>
-        <h3 className="text-2xl font-bold text-stone-800 dark:text-slate-100 mb-2">
-          Restart Game?
+        <h3 className="text-lg font-semibold mb-1.5" style={{ color: 'var(--text-primary)' }}>
+          Restart game
         </h3>
-        <p className="text-sm text-stone-500 dark:text-slate-400 mb-6">
-          Are you sure you want to restart? Your current score and tile progress will be reset.
+        <p className="text-xs sm:text-sm mb-5" style={{ color: 'var(--text-secondary)' }}>
+          Your current board progress and score for this run will be reset.
         </p>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
           <button
+            type="button"
             onClick={onClose}
-            className="flex-1 py-2.5 px-4 rounded-xl font-semibold text-stone-700 dark:text-slate-300 bg-stone-100 hover:bg-stone-200 dark:bg-slate-800 dark:hover:bg-slate-700 transition cursor-pointer"
+            className="surface-raised flex-1 h-10 px-4 rounded-lg text-sm font-medium hover:opacity-85 transition-opacity cursor-pointer"
+            style={{ color: 'var(--text-primary)' }}
           >
             Cancel
           </button>
           <button
+            type="button"
             onClick={() => {
               onConfirm();
               onClose();
             }}
-            className="flex-1 py-2.5 px-4 rounded-xl font-bold text-white bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 shadow-md transition cursor-pointer"
+            className="flex-1 h-10 px-4 rounded-lg text-sm font-medium hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] cursor-pointer"
+            style={{
+              backgroundColor: 'var(--text-primary)',
+              color: 'var(--bg-page)',
+            }}
           >
             Restart
           </button>
@@ -94,71 +112,102 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ isOpen, onClose 
   return (
     <ModalWrapper isOpen={isOpen} onClose={onClose}>
       <div>
-        <div className="flex items-center justify-between pb-3 mb-4 border-b border-stone-100 dark:border-slate-800">
-          <div className="flex items-center gap-2 text-amber-500 dark:text-amber-400">
-            <HelpCircle size={22} />
-            <h3 className="text-xl font-bold text-stone-800 dark:text-slate-100">
-              How to Play
+        <div
+          className="flex items-center justify-between pb-3 mb-4"
+          style={{ borderBottom: '1px solid var(--border-hairline)' }}
+        >
+          <div className="flex items-center gap-2">
+            <HelpCircle size={18} strokeWidth={1.6} style={{ color: 'var(--text-muted)' }} />
+            <h3 className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>
+              How to play
             </h3>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1 rounded-lg text-stone-400 hover:text-stone-600 dark:hover:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800 transition cursor-pointer"
+            className="p-1.5 rounded-lg hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
+            style={{ color: 'var(--text-muted)' }}
             aria-label="Close modal"
           >
-            <X size={18} />
+            <X size={16} />
           </button>
         </div>
 
-        <div className="space-y-3 text-xs sm:text-sm text-stone-600 dark:text-slate-300 leading-relaxed mb-6">
-          <div className="flex items-start gap-3 p-3 rounded-2xl bg-stone-50 dark:bg-slate-800/50 border border-stone-200/60 dark:border-slate-700/60">
-            <div className="w-7 h-7 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 font-bold shrink-0 flex items-center justify-center">
+        <div
+          className="space-y-2.5 text-xs sm:text-sm leading-relaxed mb-5"
+          style={{ color: 'var(--text-secondary)' }}
+        >
+          <div className="surface-subtle flex items-start gap-3 p-3 rounded-xl">
+            <div
+              className="w-6 h-6 rounded-md font-mono text-xs font-semibold shrink-0 flex items-center justify-center"
+              style={{
+                backgroundColor: 'var(--surface-raised)',
+                color: 'var(--text-primary)',
+              }}
+            >
               1
             </div>
             <div>
-              <p className="font-semibold text-stone-800 dark:text-slate-100 mb-0.5">
-                Controls, Hint & Undo
+              <p className="font-medium mb-1" style={{ color: 'var(--text-primary)' }}>
+                Controls, Hint &amp; AI Solver
               </p>
-              <p>
-                Use <kbd className="px-1.5 py-0.5 rounded bg-stone-200 dark:bg-slate-700 font-mono text-xs">Arrow Keys</kbd> / <kbd className="px-1.5 py-0.5 rounded bg-stone-200 dark:bg-slate-700 font-mono text-xs">WASD</kbd> or <span className="font-semibold text-amber-600 dark:text-amber-400">swipe</span> on touch devices. Press <kbd className="px-1.5 py-0.5 rounded bg-stone-200 dark:bg-slate-700 font-mono text-xs">H</kbd> for a smart move hint or <kbd className="px-1.5 py-0.5 rounded bg-stone-200 dark:bg-slate-700 font-mono text-xs">Ctrl+Z</kbd> to undo.
+              <p className="text-xs leading-relaxed">
+                Slide with <kbd className="keycap">Arrows</kbd> or <kbd className="keycap">WASD</kbd>, touch swipes, or enable the On-Screen D-Pad in Settings. Press <kbd className="keycap">H</kbd> for Hint, <kbd className="keycap">Space</kbd> for AI Solver, <kbd className="keycap">1</kbd>/<kbd className="keycap">2</kbd>/<kbd className="keycap">3</kbd> for Arcade Power-Ups, and <kbd className="keycap">R</kbd> for Replay.
               </p>
             </div>
           </div>
 
-          <div className="flex items-start gap-3 p-3 rounded-2xl bg-stone-50 dark:bg-slate-800/50 border border-stone-200/60 dark:border-slate-700/60">
-            <div className="w-7 h-7 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 font-bold shrink-0 flex items-center justify-center">
+          <div className="surface-subtle flex items-start gap-3 p-3 rounded-xl">
+            <div
+              className="w-6 h-6 rounded-md font-mono text-xs font-semibold shrink-0 flex items-center justify-center"
+              style={{
+                backgroundColor: 'var(--surface-raised)',
+                color: 'var(--text-primary)',
+              }}
+            >
               2
             </div>
             <div>
-              <p className="font-semibold text-stone-800 dark:text-slate-100 mb-0.5">
-                Progressive vs. Classic Modes
+              <p className="font-medium mb-1" style={{ color: 'var(--text-primary)' }}>
+                4×4, 5×5 &amp; 6×6 across 7 modes
               </p>
-              <p>
-                In <span className="font-semibold text-amber-600 dark:text-amber-400">Progressive</span> mode, milestones (<span className="font-semibold">128→+8</span>, <span className="font-semibold">256→+16</span>, <span className="font-semibold">512→+32</span>) unlock higher spawns while <span className="font-semibold">2</span>s grow rarer. <span className="font-semibold">Classic</span> keeps traditional <span className="font-semibold">2 &amp; 4</span> spawns only.
+              <p className="text-xs leading-relaxed">
+                Switch between Modern, Classic, Fibonacci (2584 goal), Arcade (Hammer/Swap/Freeze with ice locks and 2× tiles), Blitz (2:00 countdown with merge time bonuses), Maze (stone walls), Daily Challenge, and Friend Duels. Fast consecutive merges award Combo bonus points.
               </p>
             </div>
           </div>
 
-          <div className="flex items-start gap-3 p-3 rounded-2xl bg-stone-50 dark:bg-slate-800/50 border border-stone-200/60 dark:border-slate-700/60">
-            <div className="w-7 h-7 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 font-bold shrink-0 flex items-center justify-center">
+          <div className="surface-subtle flex items-start gap-3 p-3 rounded-xl">
+            <div
+              className="w-6 h-6 rounded-md font-mono text-xs font-semibold shrink-0 flex items-center justify-center"
+              style={{
+                backgroundColor: 'var(--surface-raised)',
+                color: 'var(--text-primary)',
+              }}
+            >
               3
             </div>
             <div>
-              <p className="font-semibold text-stone-800 dark:text-slate-100 mb-0.5">
-                4×4, 6×6 &amp; Daily Challenge
+              <p className="font-medium mb-1" style={{ color: 'var(--text-primary)' }}>
+                Replays, badges &amp; 18 themes
               </p>
-              <p>
-                Switch between <span className="font-semibold">4×4</span> and <span className="font-semibold">6×6</span> boards or try today&apos;s seeded <span className="font-semibold">Daily Challenge</span> where everyone plays the exact same tile sequence!
+              <p className="text-xs leading-relaxed">
+                Challenge friends on your exact seed, inspect run replays and Expectimax mistake reviews, unlock 12 badges, and customize 18 themes and tile skins in Settings.
               </p>
             </div>
           </div>
         </div>
 
         <button
+          type="button"
           onClick={onClose}
-          className="w-full py-2.5 rounded-xl font-bold text-white bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 shadow-md transition cursor-pointer"
+          className="w-full h-10 rounded-lg text-sm font-medium hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] cursor-pointer"
+          style={{
+            backgroundColor: 'var(--text-primary)',
+            color: 'var(--bg-page)',
+          }}
         >
-          Got It, Let&apos;s Play!
+          Start playing
         </button>
       </div>
     </ModalWrapper>
@@ -177,6 +226,8 @@ interface VictoryModalProps {
   playMode: PlayMode;
   onContinue: () => void;
   onNewGame: () => void;
+  onOpenReplay?: () => void;
+  onChallengeFriend?: () => Promise<boolean> | void;
 }
 
 export const VictoryModal: React.FC<VictoryModalProps> = ({
@@ -190,8 +241,11 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
   playMode,
   onContinue,
   onNewGame,
+  onOpenReplay,
+  onChallengeFriend,
 }) => {
   const [copied, setCopied] = useState(false);
+  const [duelCopied, setDuelCopied] = useState(false);
 
   const formatTime = (seconds: number): string => {
     const mins = Math.floor(seconds / 60);
@@ -216,63 +270,133 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
     }
   };
 
+  const handleDuel = async () => {
+    const ok = await onChallengeFriend?.();
+    if (ok !== false) {
+      setDuelCopied(true);
+      setTimeout(() => setDuelCopied(false), 2000);
+    }
+  };
+
+  const target = getWinTarget(spawnMode);
+
   return (
     <ModalWrapper isOpen={isOpen}>
       <div className="text-center">
-        <div className="w-16 h-16 mx-auto mb-3 rounded-full bg-gradient-to-tr from-amber-500 to-yellow-300 flex items-center justify-center text-white shadow-lg shadow-amber-500/40 animate-bounce">
-          <Trophy size={32} />
+        <div
+          className="w-12 h-12 mx-auto mb-3 rounded-xl flex items-center justify-center"
+          style={{
+            backgroundColor: 'var(--surface-raised)',
+            color: 'var(--accent)',
+            border: '1px solid var(--border-hairline)',
+          }}
+        >
+          <Trophy size={22} strokeWidth={1.6} />
         </div>
 
-        <h3 className="text-3xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-amber-500 to-yellow-400 mb-1">
-          You Reached 2048!
+        <h3 className="text-2xl font-semibold mb-1" style={{ color: 'var(--text-primary)' }}>
+          Reached {target}
         </h3>
-        <p className="text-sm text-stone-500 dark:text-slate-400 mb-5">
-          Brilliant job! You mastered the board and unlocked the legendary 2048 tile!
+        <p className="text-xs sm:text-sm mb-5" style={{ color: 'var(--text-secondary)' }}>
+          Target tile completed on {gridSize}×{gridSize}. Keep merging or start a fresh run.
         </p>
 
         <div className="grid grid-cols-3 gap-2 mb-5">
-          <div className="p-3 rounded-2xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200/60 dark:border-slate-700/60">
-            <span className="block text-[10px] font-bold text-stone-400 uppercase">Score</span>
-            <span className="text-lg font-black text-amber-500">{score.toLocaleString()}</span>
+          <div className="surface-subtle p-3 rounded-xl">
+            <span className="block text-xs" style={{ color: 'var(--text-muted)' }}>
+              Score
+            </span>
+            <span
+              className="text-base font-semibold tabular-nums"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              {score.toLocaleString()}
+            </span>
           </div>
-          <div className="p-3 rounded-2xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200/60 dark:border-slate-700/60">
-            <span className="block text-[10px] font-bold text-stone-400 uppercase">Moves</span>
-            <span className="text-lg font-black text-stone-700 dark:text-slate-200">{moves}</span>
+          <div className="surface-subtle p-3 rounded-xl">
+            <span className="block text-xs" style={{ color: 'var(--text-muted)' }}>
+              Moves
+            </span>
+            <span
+              className="text-base font-semibold tabular-nums"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              {moves}
+            </span>
           </div>
-          <div className="p-3 rounded-2xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200/60 dark:border-slate-700/60">
-            <span className="block text-[10px] font-bold text-stone-400 uppercase">Time</span>
-            <span className="text-lg font-black text-stone-700 dark:text-slate-200 font-mono">
+          <div className="surface-subtle p-3 rounded-xl">
+            <span className="block text-xs" style={{ color: 'var(--text-muted)' }}>
+              Time
+            </span>
+            <span
+              className="text-base font-semibold font-mono tabular-nums"
+              style={{ color: 'var(--text-primary)' }}
+            >
               {formatTime(timer)}
             </span>
           </div>
         </div>
 
         <div className="flex flex-col gap-2">
-          <div className="flex flex-col sm:flex-row items-center gap-2.5">
+          <div className="flex flex-col sm:flex-row items-center gap-2">
             <button
+              type="button"
               onClick={onContinue}
-              className="w-full sm:flex-1 py-3 px-4 rounded-xl font-bold text-white bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-600 hover:to-yellow-600 shadow-md active:scale-95 transition cursor-pointer flex items-center justify-center gap-2"
+              className="w-full sm:flex-1 h-10 px-4 rounded-lg font-medium hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] cursor-pointer flex items-center justify-center gap-2 text-sm"
+              style={{
+                backgroundColor: 'var(--text-primary)',
+                color: 'var(--bg-page)',
+              }}
             >
-              <Play size={16} />
+              <Play size={14} strokeWidth={1.75} />
               <span>Keep Playing</span>
             </button>
             <button
+              type="button"
               onClick={onNewGame}
-              className="w-full sm:flex-1 py-3 px-4 rounded-xl font-semibold text-stone-700 dark:text-slate-300 bg-stone-100 hover:bg-stone-200 dark:bg-slate-800 dark:hover:bg-slate-700 active:scale-95 transition cursor-pointer flex items-center justify-center gap-2"
+              className="surface-raised w-full sm:flex-1 h-10 px-4 rounded-lg font-medium hover:opacity-85 active:scale-[0.98] transition-opacity cursor-pointer flex items-center justify-center gap-2 text-sm"
+              style={{ color: 'var(--text-primary)' }}
             >
-              <Sparkles size={16} />
+              <Plus size={15} strokeWidth={1.75} />
               <span>New Game</span>
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={handleShare}
-            className="w-full py-2.5 px-4 rounded-xl font-semibold text-amber-700 dark:text-amber-300 bg-amber-500/12 hover:bg-amber-500/20 active:scale-95 transition cursor-pointer flex items-center justify-center gap-2 text-sm"
-          >
-            {copied ? <Check size={15} /> : <Share2 size={15} />}
-            <span>{copied ? 'Result Copied!' : 'Share Score'}</span>
-          </button>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={handleShare}
+              className="surface-subtle h-9 px-3 rounded-lg font-medium hover:bg-[var(--surface-raised)] transition-colors cursor-pointer flex items-center justify-center gap-1.5 text-xs"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              {copied ? <Check size={14} /> : <Share2 size={14} />}
+              <span>{copied ? 'Copied' : 'Share Score'}</span>
+            </button>
+
+            {onChallengeFriend && (
+              <button
+                type="button"
+                onClick={handleDuel}
+                className="surface-subtle h-9 px-3 rounded-lg font-medium hover:bg-[var(--surface-raised)] transition-colors cursor-pointer flex items-center justify-center gap-1.5 text-xs"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                {duelCopied ? <Check size={14} /> : <Swords size={14} />}
+                <span>{duelCopied ? 'Link copied' : 'Challenge Friend'}</span>
+              </button>
+            )}
+          </div>
+
+          {onOpenReplay && (
+            <button
+              type="button"
+              onClick={onOpenReplay}
+              className="surface-subtle w-full h-9 px-4 rounded-lg font-medium hover:bg-[var(--surface-raised)] transition-colors cursor-pointer flex items-center justify-center gap-2 text-xs"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              <Film size={14} />
+              <span>Watch Replay &amp; Review Mistakes</span>
+            </button>
+          )}
         </div>
       </div>
     </ModalWrapper>
@@ -282,6 +406,7 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
 // 4. Game Over Modal
 interface GameOverModalProps {
   isOpen: boolean;
+  timeUp?: boolean;
   score: number;
   bestScore: number;
   biggestTile: number;
@@ -293,10 +418,13 @@ interface GameOverModalProps {
   canUndo: boolean;
   onUndo: () => void;
   onNewGame: () => void;
+  onOpenReplay?: () => void;
+  onChallengeFriend?: () => Promise<boolean> | void;
 }
 
 export const GameOverModal: React.FC<GameOverModalProps> = ({
   isOpen,
+  timeUp = false,
   score,
   bestScore,
   biggestTile,
@@ -308,8 +436,11 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   canUndo,
   onUndo,
   onNewGame,
+  onOpenReplay,
+  onChallengeFriend,
 }) => {
   const [copied, setCopied] = useState(false);
+  const [duelCopied, setDuelCopied] = useState(false);
 
   const formatTime = (seconds: number): string => {
     const mins = Math.floor(seconds / 60);
@@ -334,43 +465,74 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
     }
   };
 
+  const handleDuel = async () => {
+    const ok = await onChallengeFriend?.();
+    if (ok !== false) {
+      setDuelCopied(true);
+      setTimeout(() => setDuelCopied(false), 2000);
+    }
+  };
+
   return (
     <ModalWrapper isOpen={isOpen}>
       <div className="text-center">
-        <div className="w-14 h-14 mx-auto mb-3 rounded-2xl bg-red-500/10 text-red-500 border border-red-500/20 flex items-center justify-center">
-          <AlertTriangle size={28} />
+        <div
+          className="w-12 h-12 mx-auto mb-3 rounded-xl flex items-center justify-center text-red-500"
+          style={{
+            backgroundColor: 'var(--surface-raised)',
+            border: '1px solid var(--border-hairline)',
+          }}
+        >
+          <AlertTriangle size={22} strokeWidth={1.6} />
         </div>
 
-        <h3 className="text-3xl font-extrabold text-stone-800 dark:text-slate-100 mb-1">
-          Game Over!
+        <h3 className="text-2xl font-semibold mb-1" style={{ color: 'var(--text-primary)' }}>
+          {timeUp ? "Time's up" : 'Game over'}
         </h3>
-        <p className="text-sm text-stone-500 dark:text-slate-400 mb-5">
-          No valid moves left on the board.
+        <p className="text-xs sm:text-sm mb-5" style={{ color: 'var(--text-secondary)' }}>
+          {timeUp
+            ? 'The Blitz 2:00 clock expired.'
+            : 'No valid merges or slides remain on the board.'}
         </p>
 
-        <div className="grid grid-cols-2 gap-2 mb-6">
-          <div className="p-3 rounded-2xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200/60 dark:border-slate-700/60 text-left">
-            <span className="text-[10px] font-bold text-stone-400 uppercase">Final Score</span>
-            <span className="block text-xl font-black text-stone-800 dark:text-slate-100">
+        <div className="grid grid-cols-2 gap-2 mb-5">
+          <div className="surface-subtle p-3 rounded-xl text-left">
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              Final score
+            </span>
+            <span
+              className="block text-xl font-semibold tabular-nums mt-0.5"
+              style={{ color: 'var(--text-primary)' }}
+            >
               {score.toLocaleString()}
             </span>
           </div>
 
-          <div className="p-3 rounded-2xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200/60 dark:border-slate-700/60 text-left">
-            <span className="text-[10px] font-bold text-amber-500 uppercase">Best Score</span>
-            <span className="block text-xl font-black text-amber-500">
+          <div className="surface-subtle p-3 rounded-xl text-left">
+            <span className="text-xs" style={{ color: 'var(--accent)' }}>
+              Best score
+            </span>
+            <span
+              className="block text-xl font-semibold tabular-nums mt-0.5"
+              style={{ color: 'var(--text-primary)' }}
+            >
               {bestScore.toLocaleString()}
             </span>
           </div>
 
-          <div className="p-3 rounded-2xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200/60 dark:border-slate-700/60 text-left flex items-center justify-between">
-            <span className="text-xs text-stone-500 dark:text-slate-400">Peak Tile</span>
-            <span className="font-bold text-stone-800 dark:text-slate-200">{biggestTile}</span>
+          <div className="surface-subtle p-3 rounded-xl text-left flex items-center justify-between text-xs">
+            <span style={{ color: 'var(--text-muted)' }}>Peak tile</span>
+            <span className="font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>
+              {biggestTile}
+            </span>
           </div>
 
-          <div className="p-3 rounded-2xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200/60 dark:border-slate-700/60 text-left flex items-center justify-between">
-            <span className="text-xs text-stone-500 dark:text-slate-400">Time Taken</span>
-            <span className="font-mono font-bold text-stone-800 dark:text-slate-200">
+          <div className="surface-subtle p-3 rounded-xl text-left flex items-center justify-between text-xs">
+            <span style={{ color: 'var(--text-muted)' }}>Time</span>
+            <span
+              className="font-mono font-semibold tabular-nums"
+              style={{ color: 'var(--text-primary)' }}
+            >
               {formatTime(timer)}
             </span>
           </div>
@@ -378,28 +540,62 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
 
         <div className="flex flex-col gap-2">
           <button
+            type="button"
             onClick={onNewGame}
-            className="w-full py-3 px-4 rounded-xl font-bold text-white bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 shadow-md active:scale-95 transition cursor-pointer flex items-center justify-center gap-2"
+            className="w-full h-10 px-4 rounded-lg font-medium hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] cursor-pointer flex items-center justify-center gap-2 text-sm"
+            style={{
+              backgroundColor: 'var(--text-primary)',
+              color: 'var(--bg-page)',
+            }}
           >
-            <Sparkles size={16} />
+            <Plus size={15} strokeWidth={1.75} />
             <span>Try Again</span>
           </button>
 
-          <button
-            type="button"
-            onClick={handleShare}
-            className="w-full py-2.5 px-4 rounded-xl font-semibold text-amber-700 dark:text-amber-300 bg-amber-500/12 hover:bg-amber-500/20 active:scale-95 transition cursor-pointer flex items-center justify-center gap-2 text-sm"
-          >
-            {copied ? <Check size={15} /> : <Share2 size={15} />}
-            <span>{copied ? 'Result Copied!' : 'Share Score'}</span>
-          </button>
+          {onOpenReplay && (
+            <button
+              type="button"
+              onClick={onOpenReplay}
+              className="surface-raised w-full h-9 px-4 rounded-lg font-medium hover:opacity-85 transition-opacity cursor-pointer flex items-center justify-center gap-2 text-xs"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              <Film size={14} strokeWidth={1.6} />
+              <span>Run Replay &amp; Mistake Review</span>
+            </button>
+          )}
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={handleShare}
+              className="surface-subtle h-9 px-3 rounded-lg font-medium hover:bg-[var(--surface-raised)] transition-colors cursor-pointer flex items-center justify-center gap-1.5 text-xs"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              {copied ? <Check size={14} /> : <Share2 size={14} />}
+              <span>{copied ? 'Copied' : 'Share Score'}</span>
+            </button>
+
+            {onChallengeFriend && (
+              <button
+                type="button"
+                onClick={handleDuel}
+                className="surface-subtle h-9 px-3 rounded-lg font-medium hover:bg-[var(--surface-raised)] transition-colors cursor-pointer flex items-center justify-center gap-1.5 text-xs"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                {duelCopied ? <Check size={14} /> : <Swords size={14} />}
+                <span>{duelCopied ? 'Link copied' : 'Challenge Friend'}</span>
+              </button>
+            )}
+          </div>
 
           {canUndo && (
             <button
+              type="button"
               onClick={onUndo}
-              className="w-full py-2.5 px-4 rounded-xl font-semibold text-stone-700 dark:text-slate-300 bg-stone-100 hover:bg-stone-200 dark:bg-slate-800 dark:hover:bg-slate-700 active:scale-95 transition cursor-pointer flex items-center justify-center gap-2"
+              className="surface-subtle w-full h-9 px-4 rounded-lg font-medium hover:bg-[var(--surface-raised)] transition-colors cursor-pointer flex items-center justify-center gap-2 text-xs"
+              style={{ color: 'var(--text-secondary)' }}
             >
-              <RotateCcw size={15} />
+              <RotateCcw size={14} strokeWidth={1.6} />
               <span>Undo Last Move &amp; Continue</span>
             </button>
           )}

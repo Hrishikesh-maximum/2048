@@ -3,7 +3,7 @@ import type { GridSize, ModeStats, PlayerStatsMap } from '../types/game';
 
 const STORAGE_KEY_STATS = '2048_player_stats';
 
-function createEmptyModeStats(): ModeStats {
+export function createEmptyModeStats(): ModeStats {
   return {
     gamesPlayed: 0,
     wins2048: 0,
@@ -18,6 +18,7 @@ function createEmptyModeStats(): ModeStats {
 function createInitialStats(): PlayerStatsMap {
   return {
     4: createEmptyModeStats(),
+    5: createEmptyModeStats(),
     6: createEmptyModeStats(),
   };
 }
@@ -47,6 +48,7 @@ function loadStats(): PlayerStatsMap {
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     return {
       4: sanitizeModeStats(parsed['4']),
+      5: sanitizeModeStats(parsed['5']),
       6: sanitizeModeStats(parsed['6']),
     };
   } catch {
@@ -68,7 +70,7 @@ export function useStats() {
   const recordWin2048 = useCallback(
     (gridSize: GridSize, timerSeconds: number, score: number, biggestTile: number) => {
       setStats((prev) => {
-        const curr = prev[gridSize];
+        const curr = prev[gridSize] ?? createEmptyModeStats();
         const fastest =
           curr.fastestWinSeconds === null
             ? timerSeconds
@@ -92,7 +94,7 @@ export function useStats() {
     (gridSize: GridSize, score: number, biggestTile: number, moves: number) => {
       if (moves <= 0) return;
       setStats((prev) => {
-        const curr = prev[gridSize];
+        const curr = prev[gridSize] ?? createEmptyModeStats();
         return {
           ...prev,
           [gridSize]: {
@@ -111,7 +113,7 @@ export function useStats() {
 
   const updateLivePeaks = useCallback((gridSize: GridSize, score: number, biggestTile: number) => {
     setStats((prev) => {
-      const curr = prev[gridSize];
+      const curr = prev[gridSize] ?? createEmptyModeStats();
       if (score <= curr.bestScore && biggestTile <= curr.biggestTile) {
         return prev;
       }
@@ -126,7 +128,7 @@ export function useStats() {
     });
   }, []);
 
-  const mergeRemoteStats = useCallback((remote: PlayerStatsMap) => {
+  const mergeRemoteStats = useCallback((remote: Partial<PlayerStatsMap>) => {
     setStats((prev) => {
       const mergeOne = (a: ModeStats, b: ModeStats): ModeStats => ({
         gamesPlayed: Math.max(a.gamesPlayed, b.gamesPlayed),
@@ -145,6 +147,7 @@ export function useStats() {
 
       return {
         4: mergeOne(prev[4], sanitizeModeStats(remote[4])),
+        5: mergeOne(prev[5] ?? createEmptyModeStats(), sanitizeModeStats(remote[5])),
         6: mergeOne(prev[6], sanitizeModeStats(remote[6])),
       };
     });

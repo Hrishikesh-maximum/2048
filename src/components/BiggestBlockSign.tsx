@@ -1,13 +1,14 @@
 import React from 'react';
 import { Crown, ArrowUpRight } from 'lucide-react';
 import type { GridSize, PlayMode, SpawnMode, Tile } from '../types/game';
-import type { ThemeId, TileFont, TileShape } from '../types/settings';
+import type { ThemeId, TileFont, TileShape, TileSkin } from '../types/settings';
 import {
   getTileFontClass,
   getTileShapeClass,
   getTileStyle,
 } from '../utils/tileColors';
-import { getAvailableSpawnValues } from '../utils/gameLogic';
+import { getAvailableSpawnValues, getWinTarget } from '../utils/gameLogic';
+import { formatTileDisplay, getTileTierIndex } from '../utils/tileSkins';
 
 interface BiggestBlockSignProps {
   tiles: Tile[];
@@ -19,6 +20,7 @@ interface BiggestBlockSignProps {
   highContrast?: boolean;
   tileShape?: TileShape;
   tileFont?: TileFont;
+  tileSkin?: TileSkin;
   animationsEnabled?: boolean;
 }
 
@@ -32,130 +34,161 @@ export const BiggestBlockSign: React.FC<BiggestBlockSignProps> = ({
   highContrast = false,
   tileShape = 'rounded',
   tileFont = 'sans',
+  tileSkin = 'numbers',
   animationsEnabled = true,
 }) => {
-  const biggestValue = tiles.reduce((max, t) => Math.max(max, t.value), 2);
-  const tileStyle = getTileStyle(biggestValue, isDark, 4, themeId, highContrast);
+  const biggestValue = tiles.reduce(
+    (max, t) => Math.max(max, t.value),
+    spawnMode === 'fibonacci' ? 1 : 2
+  );
+  const tileStyle = getTileStyle(
+    biggestValue,
+    isDark,
+    4,
+    themeId,
+    highContrast,
+    spawnMode === 'fibonacci' ? 'fibonacci' : 'progressive'
+  );
   const tileRadius = getTileShapeClass(tileShape, 4);
   const fontClass = getTileFontClass(tileFont);
   const spawnValues = getAvailableSpawnValues(tiles, spawnMode);
+  const display = formatTileDisplay(biggestValue, tileSkin, spawnMode);
 
-  const isVictoryReached = biggestValue >= 2048;
-  const nextTile = biggestValue * 2;
+  const winTarget = getWinTarget(spawnMode);
+  const isVictoryReached = biggestValue >= winTarget;
+  const maxStep = spawnMode === 'fibonacci' ? 16 : 10;
+  const currentStep = getTileTierIndex(biggestValue, spawnMode);
   const progressPercent = isVictoryReached
     ? 100
-    : Math.min(100, Math.max(8, Math.round((Math.log2(biggestValue) / 11) * 100)));
+    : Math.min(100, Math.max(8, Math.round(((currentStep + 1) / (maxStep + 1)) * 100)));
 
   const nextUnlockTarget = biggestValue < 128 ? 128 : biggestValue * 2;
   const nextUnlockTile = nextUnlockTarget / 16;
 
-  let signFontSize = 'text-xl md:text-2xl font-black';
-  if (biggestValue >= 100 && biggestValue < 1000) {
-    signFontSize = 'text-lg md:text-xl font-black';
-  } else if (biggestValue >= 1000 && biggestValue < 10000) {
-    signFontSize = 'text-sm md:text-base font-extrabold tracking-tight';
-  } else if (biggestValue >= 10000 && biggestValue < 100000) {
-    signFontSize = 'text-xs md:text-sm font-extrabold tracking-tighter';
-  } else if (biggestValue >= 100000 && biggestValue < 1000000) {
-    signFontSize = 'text-[10px] md:text-xs font-extrabold tracking-tighter';
-  } else if (biggestValue >= 1000000) {
-    signFontSize = 'text-[9px] md:text-[10px] font-extrabold tracking-tighter';
+  let signFontSize = 'text-xl font-bold';
+  if (display.main.length >= 6) {
+    signFontSize = 'text-[11px] font-bold tracking-tight';
+  } else if (display.main.length === 5) {
+    signFontSize = 'text-xs font-bold';
+  } else if (display.main.length === 4) {
+    signFontSize = 'text-base font-bold';
+  } else if (display.main.length === 3) {
+    signFontSize = 'text-lg font-bold';
   }
 
   return (
     <section
-      aria-label="Biggest block sign"
-      className="w-full rounded-2xl p-3 bg-white/85 dark:bg-slate-900/85 border border-stone-200/90 dark:border-slate-800 shadow-md backdrop-blur-md transition-colors duration-300"
+      aria-label="Peak tile showcase"
+      className="surface-card w-full rounded-2xl p-4"
     >
-      {/* Compact Header */}
-      <div className="flex items-center justify-between gap-2 mb-2.5">
-        <div className="flex items-center gap-1.5">
-          <Crown size={14} className="text-amber-500 dark:text-amber-400 shrink-0" />
-          <span className="text-[11px] font-extrabold uppercase tracking-wider text-stone-700 dark:text-slate-200">
-            Biggest Block
+      {/* Header */}
+      <div className="flex items-center justify-between gap-2 mb-3">
+        <div className="flex items-center gap-2">
+          <Crown size={15} strokeWidth={1.6} style={{ color: 'var(--text-muted)' }} />
+          <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+            Peak tile
           </span>
         </div>
-        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-stone-100 dark:bg-slate-800 text-stone-500 dark:text-slate-400 border border-stone-200/70 dark:border-slate-700/60">
-          {playMode === 'daily' ? 'Daily' : `${gridSize}×${gridSize}`}
+        <span className="font-mono text-xs tabular-nums" style={{ color: 'var(--text-muted)' }}>
+          {playMode === 'daily' ? 'Daily' : playMode === 'duel' ? 'Duel' : `${gridSize}×${gridSize}`}
         </span>
       </div>
 
-      {/* Compact Tile Showcase + Goal Bar */}
-      <div className="flex items-center gap-3 mb-2.5">
+      {/* Tile Showcase + Goal Bar */}
+      <div className="flex items-center gap-3 mb-3">
         <div
-          className="shrink-0 p-1.5 rounded-xl shadow-inner"
-          style={{ backgroundColor: 'var(--board-bg)' }}
+          className="shrink-0 p-1.5 rounded-xl"
+          style={{
+            backgroundColor: 'var(--board-bg)',
+            border: '1px solid var(--border-hairline)',
+          }}
         >
           <div
             key={biggestValue}
-            className={`w-14 h-14 md:w-16 md:h-16 ${tileRadius} ${fontClass} flex items-center justify-center select-none ring-1 ring-white/25 ${
+            className={`w-14 h-14 ${tileRadius} ${fontClass} flex flex-col items-center justify-center select-none ${
               animationsEnabled ? 'animate-tile-merge' : ''
-            } ${animationsEnabled && tileStyle.isGoldenGlow ? 'animate-celebrate' : ''}`}
+            }`}
             style={{
               background: tileStyle.background,
               color: tileStyle.color,
-              boxShadow: tileStyle.boxShadow,
               border: tileStyle.border,
             }}
           >
-            <span className={`${signFontSize} leading-none drop-shadow-sm`}>
-              {biggestValue}
+            <span className={`${signFontSize} leading-none tabular-nums`}>
+              {display.main}
             </span>
           </div>
         </div>
 
         <div className="flex-1 min-w-0 flex flex-col gap-1.5">
-          <div className="flex items-center justify-between text-[11px] font-semibold">
-            <span className="text-stone-500 dark:text-slate-400">Next</span>
-            <span className="font-extrabold text-stone-800 dark:text-slate-100">
-              {nextTile}
+          <div className="flex items-center justify-between text-xs">
+            <span style={{ color: 'var(--text-secondary)' }}>Goal</span>
+            <span className="font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>
+              {winTarget}
             </span>
           </div>
 
-          <div className="w-full h-1.5 rounded-full bg-stone-200/90 dark:bg-slate-800 overflow-hidden">
+          <div
+            className="w-full h-1.5 rounded-full overflow-hidden"
+            style={{ backgroundColor: 'var(--surface-raised)' }}
+          >
             <div
-              className="h-full rounded-full transition-all duration-300 ease-out"
+              className="h-full rounded-full transition-[width] duration-300"
               style={{
                 width: `${progressPercent}%`,
-                backgroundImage: 'linear-gradient(to right, var(--accent-from), var(--accent-to))',
+                backgroundColor: 'var(--accent)',
               }}
             />
           </div>
 
-          <div className="flex items-center justify-between text-[10px] font-semibold text-stone-400 dark:text-slate-500">
-            <span>{isVictoryReached ? 'Endless' : 'Goal 2048'}</span>
-            <span className="text-amber-600 dark:text-amber-400">{progressPercent}%</span>
+          <div className="flex items-center justify-between text-xs">
+            <span style={{ color: 'var(--text-muted)' }}>
+              {isVictoryReached ? 'Endless' : `To ${winTarget}`}
+            </span>
+            <span className="font-mono tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+              {progressPercent}%
+            </span>
           </div>
         </div>
       </div>
 
-      {/* Compact Spawning Pool */}
-      <div className="pt-2 border-t border-stone-200/70 dark:border-slate-800">
-        <div className="flex items-center justify-between gap-1 mb-1.5">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400 dark:text-slate-500">
-            Spawns
-          </span>
-          <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+      {/* Spawning Pool */}
+      <div className="pt-3" style={{ borderTop: '1px solid var(--border-hairline)' }}>
+        <div className="flex items-center justify-between gap-2 mb-2 text-xs">
+          <span style={{ color: 'var(--text-secondary)' }}>Spawns</span>
+          <span
+            className="inline-flex items-center gap-1 font-mono tabular-nums"
+            style={{ color: 'var(--text-muted)' }}
+          >
             {spawnMode === 'classic' ? (
-              'Classic (2 & 4)'
+              '2, 4 only'
+            ) : spawnMode === 'fibonacci' ? (
+              '1, 2 only'
             ) : (
               <>
-                <ArrowUpRight size={10} />
+                <ArrowUpRight size={12} strokeWidth={1.6} />
                 {nextUnlockTarget} → +{nextUnlockTile}
               </>
             )}
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1.5">
           {spawnValues.map((val, idx, arr) => {
-            const chipStyle = getTileStyle(val, isDark, 4, themeId, highContrast);
+            const chipStyle = getTileStyle(
+              val,
+              isDark,
+              4,
+              themeId,
+              highContrast,
+              spawnMode === 'fibonacci' ? 'fibonacci' : 'progressive'
+            );
             const isLatest = val >= 8 && idx === arr.length - 1;
             return (
               <span
                 key={val}
-                className={`min-w-[24px] h-5 px-1 rounded text-[10px] ${fontClass} font-extrabold inline-flex items-center justify-center ${
-                  isLatest ? 'ring-1 ring-amber-400' : ''
+                className={`min-w-[26px] h-6 px-1.5 rounded-md text-xs ${fontClass} font-semibold tabular-nums inline-flex items-center justify-center ${
+                  isLatest ? 'ring-1 ring-[var(--accent)]' : ''
                 }`}
                 style={{
                   background: chipStyle.background,

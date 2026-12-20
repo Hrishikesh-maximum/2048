@@ -1,10 +1,21 @@
 export type Direction = 'UP' | 'DOWN' | 'LEFT' | 'RIGHT';
 
-export type GridSize = 4 | 6;
+export type GridSize = 4 | 5 | 6;
 
-export type SpawnMode = 'progressive' | 'classic';
+export type SpawnMode =
+  | 'progressive'
+  | 'classic'
+  | 'fibonacci'
+  | 'arcade'
+  | 'blitz'
+  | 'maze';
 
-export type PlayMode = 'standard' | 'daily';
+export type PlayMode = 'standard' | 'daily' | 'duel';
+
+export interface GridCell {
+  row: number;
+  col: number;
+}
 
 export interface Tile {
   id: string;
@@ -15,6 +26,86 @@ export interface Tile {
   prevCol?: number;
   isNew?: boolean;
   isMerged?: boolean;
+  frozen?: boolean;
+  multiplier?: 2;
+}
+
+export interface PowerUpCharges {
+  hammer: number;
+  swap: number;
+  freeze: number;
+}
+
+export type ActivePowerUpTool = 'hammer' | 'swap' | null;
+
+export interface CompactTileSnapshot {
+  v: number;
+  r: number;
+  c: number;
+  f?: 1;
+  m?: 2;
+}
+
+export type ReplayEvent =
+  | {
+      kind: 'move';
+      dir: Direction;
+      spawn?: CompactTileSnapshot;
+      scoreAfter: number;
+    }
+  | {
+      kind: 'powerup';
+      type: 'hammer' | 'swap' | 'freeze';
+      tilesAfter: CompactTileSnapshot[];
+      scoreAfter: number;
+    };
+
+export interface BestReplayRecord {
+  score: number;
+  biggestTile: number;
+  moves: number;
+  timerSeconds: number;
+  gridSize: GridSize;
+  spawnMode: SpawnMode;
+  blockedCells?: GridCell[];
+  initialTiles: CompactTileSnapshot[];
+  replayEvents: ReplayEvent[];
+  recordedAt: string;
+}
+
+export interface DuelChallenge {
+  seed: string;
+  targetScore: number;
+  challengerName?: string;
+  gridSize: GridSize;
+  spawnMode: SpawnMode;
+}
+
+export interface MistakeFinding {
+  moveNumber: number;
+  playedDir: Direction;
+  bestDir: Direction;
+  evalDelta: number;
+  scoreBefore: number;
+  tilesBefore: CompactTileSnapshot[];
+}
+
+export type AchievementId =
+  | 'hello-16'
+  | 'tile-128'
+  | 'tile-1024'
+  | 'win-2048'
+  | 'tile-4096'
+  | 'tile-16384'
+  | 'purist-2048'
+  | 'speed-2048'
+  | 'titan-6x6'
+  | 'fib-2584'
+  | 'arcade-tactician'
+  | 'daily-competitor';
+
+export interface UnlockedAchievementsMap {
+  [id: string]: string; // ISO timestamp
 }
 
 export interface ScorePopup {
@@ -26,6 +117,9 @@ export interface SavedGameState {
   tiles: Tile[];
   score: number;
   moves: number;
+  powerUps?: PowerUpCharges;
+  freezeActive?: boolean;
+  blitzBonusSec?: number;
 }
 
 export interface GameState {
@@ -33,16 +127,28 @@ export interface GameState {
   spawnMode: SpawnMode;
   playMode: PlayMode;
   dailyDate: string; // YYYY-MM-DD (UTC)
-  rngState: number; // deterministic state used when playMode === 'daily'
+  duel: DuelChallenge | null;
+  rngState: number; // deterministic state used in daily & duel modes
+  blockedCells: GridCell[];
   tiles: Tile[];
   score: number;
   bestScore: number;
   moves: number;
-  timer: number; // seconds
+  timer: number; // elapsed seconds, or remaining seconds in Blitz mode
+  elapsedSeconds: number; // real elapsed play seconds (independent of Blitz bonuses)
   isGameOver: boolean;
+  timeUp?: boolean;
+  timeUpRecorded?: boolean;
   hasWon: boolean;
   hasContinued: boolean;
   winRecorded: boolean;
+  undosUsed: number;
+  hintsUsed: number;
+  powerUps: PowerUpCharges;
+  freezeActive: boolean;
+  powerUpMilestoneMax: number;
+  initialTiles: CompactTileSnapshot[];
+  replayEvents: ReplayEvent[];
   history: SavedGameState[];
 }
 
@@ -58,5 +164,6 @@ export interface ModeStats {
 
 export type PlayerStatsMap = {
   4: ModeStats;
+  5?: ModeStats;
   6: ModeStats;
 };

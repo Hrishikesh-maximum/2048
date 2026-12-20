@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { BarChart3, X, Trophy, Clock, Crown, Gamepad2, Share2, Check } from 'lucide-react';
-import type { GridSize, PlayerStatsMap } from '../types/game';
+import { BarChart3, X, Trophy, Clock, Crown, Gamepad2, Share2, Check, Film } from 'lucide-react';
+import type { BestReplayRecord, GridSize, PlayerStatsMap } from '../types/game';
+import { createEmptyModeStats } from '../hooks/useStats';
 import { copyShareSummary } from '../utils/share';
 
 interface StatsModalProps {
@@ -8,6 +9,8 @@ interface StatsModalProps {
   onClose: () => void;
   stats: PlayerStatsMap;
   initialGridSize: GridSize;
+  bestReplay?: BestReplayRecord | null;
+  onWatchBestReplay?: () => void;
 }
 
 export const StatsModal: React.FC<StatsModalProps> = ({
@@ -15,13 +18,15 @@ export const StatsModal: React.FC<StatsModalProps> = ({
   onClose,
   stats,
   initialGridSize,
+  bestReplay,
+  onWatchBestReplay,
 }) => {
   const [selectedGrid, setSelectedGrid] = useState<GridSize>(initialGridSize);
   const [copied, setCopied] = useState(false);
 
   if (!isOpen) return null;
 
-  const current = stats[selectedGrid];
+  const current = stats[selectedGrid] ?? createEmptyModeStats();
   const avgScore =
     current.gamesPlayed > 0 ? Math.round(current.totalScore / current.gamesPlayed) : 0;
   const winRate =
@@ -40,10 +45,10 @@ export const StatsModal: React.FC<StatsModalProps> = ({
         ? window.location.origin
         : 'https://2048-game-soulbeast.vercel.app';
     const text = [
-      `📊 My 2048 Stats (${selectedGrid}×${selectedGrid})`,
-      `🏆 Best Score: ${current.bestScore.toLocaleString()} | Peak Tile: ${current.biggestTile}`,
-      `🎮 Games: ${current.gamesPlayed} | 2048 Wins: ${current.wins2048} (${winRate}%)`,
-      `⏱️ Fastest 2048: ${formatDuration(current.fastestWinSeconds)}`,
+      `2048 Stats (${selectedGrid}×${selectedGrid})`,
+      `Best Score: ${current.bestScore.toLocaleString()} | Peak Tile: ${current.biggestTile}`,
+      `Games: ${current.gamesPlayed} | 2048 Wins: ${current.wins2048} (${winRate}%)`,
+      `Fastest 2048: ${formatDuration(current.fastestWinSeconds)}`,
       `Play: ${url}`,
     ].join('\n');
 
@@ -57,22 +62,33 @@ export const StatsModal: React.FC<StatsModalProps> = ({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-modal-backdrop"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 animate-modal-backdrop"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl p-6 shadow-2xl border border-stone-200 dark:border-slate-800 animate-modal-card"
+        className="surface-card w-full max-w-md rounded-2xl p-6 animate-modal-card max-h-[90vh] overflow-y-auto"
+        style={{ boxShadow: 'var(--modal-shadow)' }}
       >
-        <div className="flex items-center justify-between pb-3 mb-4 border-b border-stone-100 dark:border-slate-800">
-          <div className="flex items-center gap-2">
-            <div className="p-2 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
-              <BarChart3 size={18} />
+        <div
+          className="flex items-center justify-between pb-3 mb-4"
+          style={{ borderBottom: '1px solid var(--border-hairline)' }}
+        >
+          <div className="flex items-center gap-2.5">
+            <div
+              className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
+              style={{
+                backgroundColor: 'var(--surface-raised)',
+                color: 'var(--text-secondary)',
+                border: '1px solid var(--border-hairline)',
+              }}
+            >
+              <BarChart3 size={16} strokeWidth={1.6} />
             </div>
             <div>
-              <h3 className="text-lg font-extrabold text-stone-800 dark:text-slate-100 leading-tight">
+              <h3 className="text-base font-semibold leading-tight" style={{ color: 'var(--text-primary)' }}>
                 Player Statistics
               </h3>
-              <p className="text-[11px] text-stone-400 dark:text-slate-500">
+              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
                 Lifetime performance across boards
               </p>
             </div>
@@ -80,95 +96,154 @@ export const StatsModal: React.FC<StatsModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-stone-400 hover:text-stone-600 dark:hover:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800 transition cursor-pointer"
+            className="p-1.5 rounded-lg hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
+            style={{ color: 'var(--text-muted)' }}
             aria-label="Close stats"
           >
-            <X size={18} />
+            <X size={16} />
           </button>
         </div>
 
-        {/* Grid Tabs */}
-        <div className="inline-flex p-0.5 rounded-lg bg-stone-200/75 dark:bg-slate-800 border border-stone-300/60 dark:border-slate-700 mb-4">
-          {([4, 6] as GridSize[]).map((size) => (
-            <button
-              key={size}
-              type="button"
-              onClick={() => setSelectedGrid(size)}
-              className={`px-3 py-1 rounded-md text-xs font-bold transition cursor-pointer ${
-                selectedGrid === size
-                  ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-xs'
-                  : 'text-stone-600 dark:text-slate-400 hover:text-stone-900 dark:hover:text-slate-200'
-              }`}
-            >
-              {size}×{size} Board
-            </button>
-          ))}
+        {/* Grid Tabs (4x4, 5x5, 6x6) */}
+        <div className="surface-raised inline-flex p-0.5 rounded-lg mb-4">
+          {([4, 5, 6] as GridSize[]).map((size) => {
+            const active = selectedGrid === size;
+            return (
+              <button
+                key={size}
+                type="button"
+                onClick={() => setSelectedGrid(size)}
+                className="px-3 py-1 rounded-md text-xs font-medium tabular-nums transition-colors duration-150 cursor-pointer"
+                style={
+                  active
+                    ? { backgroundColor: 'var(--text-primary)', color: 'var(--bg-page)' }
+                    : { color: 'var(--text-secondary)' }
+                }
+              >
+                {size}×{size} Board
+              </button>
+            );
+          })}
         </div>
 
         {/* Stats Cards */}
-        <div className="grid grid-cols-2 gap-2.5 mb-5">
-          <div className="p-3 rounded-2xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200/60 dark:border-slate-700/60">
-            <span className="flex items-center gap-1 text-[10px] font-bold text-amber-600 dark:text-amber-400 uppercase">
-              <Trophy size={11} /> Best Score
+        <div className="grid grid-cols-2 gap-2.5 mb-4">
+          <div className="surface-subtle p-3 rounded-xl">
+            <span className="flex items-center gap-1.5 text-xs" style={{ color: 'var(--accent)' }}>
+              <Trophy size={12} strokeWidth={1.6} /> Best score
             </span>
-            <span className="block text-xl font-black text-stone-800 dark:text-slate-100 mt-0.5">
+            <span
+              className="block text-xl font-semibold tabular-nums mt-0.5"
+              style={{ color: 'var(--text-primary)' }}
+            >
               {current.bestScore.toLocaleString()}
             </span>
           </div>
 
-          <div className="p-3 rounded-2xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200/60 dark:border-slate-700/60">
-            <span className="flex items-center gap-1 text-[10px] font-bold text-amber-600 dark:text-amber-400 uppercase">
-              <Crown size={11} /> Peak Block
+          <div className="surface-subtle p-3 rounded-xl">
+            <span className="flex items-center gap-1.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+              <Crown size={12} strokeWidth={1.6} /> Peak tile
             </span>
-            <span className="block text-xl font-black text-stone-800 dark:text-slate-100 mt-0.5">
+            <span
+              className="block text-xl font-semibold tabular-nums mt-0.5"
+              style={{ color: 'var(--text-primary)' }}
+            >
               {current.biggestTile}
             </span>
           </div>
 
-          <div className="p-3 rounded-2xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200/60 dark:border-slate-700/60">
-            <span className="flex items-center gap-1 text-[10px] font-bold text-stone-400 uppercase">
-              <Gamepad2 size={11} /> Games Played
+          <div className="surface-subtle p-3 rounded-xl">
+            <span className="flex items-center gap-1.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+              <Gamepad2 size={12} strokeWidth={1.6} /> Games played
             </span>
-            <span className="block text-lg font-black text-stone-800 dark:text-slate-100 mt-0.5">
+            <span
+              className="block text-lg font-semibold tabular-nums mt-0.5"
+              style={{ color: 'var(--text-primary)' }}
+            >
               {current.gamesPlayed}
             </span>
           </div>
 
-          <div className="p-3 rounded-2xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200/60 dark:border-slate-700/60">
-            <span className="text-[10px] font-bold text-stone-400 uppercase block">
-              2048 Wins ({winRate}%)
+          <div className="surface-subtle p-3 rounded-xl">
+            <span className="text-xs block" style={{ color: 'var(--text-muted)' }}>
+              2048 wins ({winRate}%)
             </span>
-            <span className="block text-lg font-black text-stone-800 dark:text-slate-100 mt-0.5">
+            <span
+              className="block text-lg font-semibold tabular-nums mt-0.5"
+              style={{ color: 'var(--text-primary)' }}
+            >
               {current.wins2048}
             </span>
           </div>
 
-          <div className="p-3 rounded-2xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200/60 dark:border-slate-700/60">
-            <span className="flex items-center gap-1 text-[10px] font-bold text-stone-400 uppercase">
-              <Clock size={11} /> Fastest 2048
+          <div className="surface-subtle p-3 rounded-xl">
+            <span className="flex items-center gap-1.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+              <Clock size={12} strokeWidth={1.6} /> Fastest 2048
             </span>
-            <span className="block text-lg font-black font-mono text-stone-800 dark:text-slate-100 mt-0.5">
+            <span
+              className="block text-lg font-semibold font-mono tabular-nums mt-0.5"
+              style={{ color: 'var(--text-primary)' }}
+            >
               {formatDuration(current.fastestWinSeconds)}
             </span>
           </div>
 
-          <div className="p-3 rounded-2xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200/60 dark:border-slate-700/60">
-            <span className="text-[10px] font-bold text-stone-400 uppercase block">
-              Avg Score
+          <div className="surface-subtle p-3 rounded-xl">
+            <span className="text-xs block" style={{ color: 'var(--text-muted)' }}>
+              Average score
             </span>
-            <span className="block text-lg font-black text-stone-800 dark:text-slate-100 mt-0.5">
+            <span
+              className="block text-lg font-semibold tabular-nums mt-0.5"
+              style={{ color: 'var(--text-primary)' }}
+            >
               {avgScore.toLocaleString()}
             </span>
           </div>
         </div>
 
+        {/* All-Time Best Replay Hall of Fame Banner */}
+        {bestReplay && onWatchBestReplay && (
+          <div
+            className="surface-raised mb-4 p-3 rounded-xl flex items-center justify-between gap-2"
+            style={{ borderColor: 'var(--accent)' }}
+          >
+            <div className="min-w-0">
+              <p className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
+                Best Run Hall of Fame
+              </p>
+              <p className="text-xs truncate mt-0.5 tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                {bestReplay.score.toLocaleString()} pts · Tile {bestReplay.biggestTile} ({bestReplay.gridSize}×{bestReplay.gridSize} {bestReplay.spawnMode})
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onWatchBestReplay();
+              }}
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium shrink-0 hover:opacity-90 cursor-pointer"
+              style={{
+                backgroundColor: 'var(--text-primary)',
+                color: 'var(--bg-page)',
+              }}
+            >
+              <Film size={13} strokeWidth={1.6} />
+              <span>Watch</span>
+            </button>
+          </div>
+        )}
+
         <button
           type="button"
           onClick={handleShareStats}
-          className="w-full py-2.5 px-4 rounded-xl font-bold text-sm text-white bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 shadow-md active:scale-95 transition flex items-center justify-center gap-2 cursor-pointer"
+          className="w-full h-10 px-4 rounded-lg font-medium text-sm hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] flex items-center justify-center gap-2 cursor-pointer"
+          style={{
+            backgroundColor: 'var(--text-primary)',
+            color: 'var(--bg-page)',
+          }}
         >
-          {copied ? <Check size={16} /> : <Share2 size={16} />}
-          <span>{copied ? 'Stats Copied to Clipboard!' : 'Share My Stats'}</span>
+          {copied ? <Check size={15} /> : <Share2 size={15} strokeWidth={1.6} />}
+          <span>{copied ? 'Stats copied' : 'Share my stats'}</span>
         </button>
       </div>
     </div>

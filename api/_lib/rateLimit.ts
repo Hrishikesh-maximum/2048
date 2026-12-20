@@ -96,10 +96,9 @@ export function getClientIp(req: IncomingMessage): string {
   return remote || 'unknown';
 }
 
-export function enforceRateLimit(
-  req: IncomingMessage,
+export function enforceRateLimitKey(
   res: ServerResponse,
-  keyPrefix: string,
+  key: string,
   maxRequests: number,
   windowMs: number
 ): boolean {
@@ -123,7 +122,6 @@ export function enforceRateLimit(
     }
   }
 
-  const key = `${keyPrefix}:${getClientIp(req)}`;
   const existing = buckets.get(key);
 
   if (!existing || existing.resetAt <= now) {
@@ -144,4 +142,14 @@ export function enforceRateLimit(
 
   existing.count += 1;
   return true;
+}
+
+export function enforceRateLimit(
+  req: IncomingMessage,
+  res: ServerResponse,
+  keyPrefix: string,
+  maxRequests: number,
+  windowMs: number
+): boolean {
+  return enforceRateLimitKey(res, `${keyPrefix}:${getClientIp(req)}`, maxRequests, windowMs);
 }

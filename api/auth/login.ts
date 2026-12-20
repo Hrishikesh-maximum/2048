@@ -13,7 +13,7 @@ import {
   sendJson,
   verifySameOrigin,
 } from '../_lib/http.js';
-import { enforceRateLimit } from '../_lib/rateLimit.js';
+import { enforceRateLimit, enforceRateLimitKey } from '../_lib/rateLimit.js';
 import { fetchUserBestScores } from '../_lib/scoresService.js';
 
 interface UserRow extends RowDataPacket {
@@ -55,6 +55,8 @@ export default async function handler(
     });
     return;
   }
+
+  if (!enforceRateLimitKey(res, `login-email:${email}`, 12, 60_000)) return;
 
   const displayName = sanitizeDisplayName(body.displayName, email);
   if (!displayName) {

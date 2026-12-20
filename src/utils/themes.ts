@@ -764,9 +764,54 @@ export function applyThemeToDocument(theme: ThemeDefinition): void {
   root.style.setProperty('--accent-from', theme.accentFrom);
   root.style.setProperty('--accent-to', theme.accentTo);
   root.style.setProperty('--celebrate-glow', theme.celebrateGlow);
+  root.style.setProperty('--accent', theme.accentFrom);
+  root.style.setProperty(
+    '--accent-contrast',
+    theme.isDark ? '#0f1115' : '#ffffff'
+  );
+  root.style.setProperty(
+    '--surface-card',
+    theme.isDark
+      ? `color-mix(in srgb, ${theme.pageBg} 93%, #ffffff)`
+      : `color-mix(in srgb, ${theme.pageBg} 32%, #ffffff)`
+  );
+  root.style.setProperty(
+    '--surface-raised',
+    theme.isDark
+      ? `color-mix(in srgb, ${theme.pageBg} 86%, #ffffff)`
+      : `color-mix(in srgb, ${theme.pageBg} 84%, ${theme.textPrimary} 7%)`
+  );
+  root.style.setProperty(
+    '--surface-subtle',
+    theme.isDark
+      ? `color-mix(in srgb, ${theme.pageBg} 90%, #ffffff)`
+      : `color-mix(in srgb, ${theme.pageBg} 64%, #ffffff)`
+  );
+  root.style.setProperty(
+    '--border-hairline',
+    `color-mix(in srgb, ${theme.textPrimary} ${theme.isDark ? '10%' : '11%'}, transparent)`
+  );
+  root.style.setProperty(
+    '--text-secondary',
+    `color-mix(in srgb, ${theme.textPrimary} 72%, ${theme.pageBg})`
+  );
+  root.style.setProperty(
+    '--text-muted',
+    `color-mix(in srgb, ${theme.textPrimary} 52%, ${theme.pageBg})`
+  );
+  root.style.setProperty(
+    '--card-shadow',
+    theme.isDark ? 'none' : '0 1px 2px rgba(0, 0, 0, 0.05)'
+  );
+  root.style.setProperty(
+    '--modal-shadow',
+    theme.isDark
+      ? '0 16px 40px rgba(0, 0, 0, 0.55)'
+      : '0 12px 32px rgba(0, 0, 0, 0.12)'
+  );
 
   const metaTheme = document.querySelector('meta[name="theme-color"]');
   if (metaTheme) {
-    metaTheme.setAttribute('content', theme.accentFrom);
+    metaTheme.setAttribute('content', theme.pageBg);
   }
 }

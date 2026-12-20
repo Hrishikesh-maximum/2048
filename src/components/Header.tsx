@@ -1,22 +1,45 @@
 import React from 'react';
-import { Trophy, Clock, Footprints, Calendar, Sparkles, Layers } from 'lucide-react';
-import type { GridSize, PlayMode, ScorePopup, SpawnMode } from '../types/game';
+import {
+  Calendar,
+  Grid2x2,
+  Layers,
+  Sigma,
+  Zap,
+  Swords,
+  X,
+  Timer,
+  BrickWall,
+  Clock,
+  Footprints,
+} from 'lucide-react';
+import type {
+  DuelChallenge,
+  GridSize,
+  PlayMode,
+  ScorePopup,
+  SpawnMode,
+} from '../types/game';
+import { getWinTarget } from '../utils/gameLogic';
 
 interface HeaderProps {
   score: number;
   bestScore: number;
   moves: number;
   timer: number;
+  blitzBonusSec?: number | null;
   scorePopups: ScorePopup[];
   gridSize: GridSize;
   spawnMode: SpawnMode;
   playMode: PlayMode;
   dailyDate: string;
+  duel: DuelChallenge | null;
   showTimer?: boolean;
   showScorePopups?: boolean;
   onChangeGridSize: (size: GridSize) => void;
   onChangeSpawnMode: (mode: SpawnMode) => void;
   onToggleDaily: () => void;
+  onChallengeFriend: () => void;
+  onExitDuel?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -24,16 +47,20 @@ export const Header: React.FC<HeaderProps> = ({
   bestScore,
   moves,
   timer,
+  blitzBonusSec = null,
   scorePopups,
   gridSize,
   spawnMode,
   playMode,
   dailyDate,
+  duel,
   showTimer = true,
   showScorePopups = true,
   onChangeGridSize,
   onChangeSpawnMode,
   onToggleDaily,
+  onChallengeFriend,
+  onExitDuel,
 }) => {
   const formatTime = (seconds: number): string => {
     const mins = Math.floor(seconds / 60);
@@ -43,42 +70,73 @@ export const Header: React.FC<HeaderProps> = ({
 
   const isNewBest = score > 0 && score >= bestScore;
   const isDaily = playMode === 'daily';
+  const isDuel = playMode === 'duel' && Boolean(duel);
+  const isBlitz = spawnMode === 'blitz';
+  const isBlitzDanger = isBlitz && timer <= 15 && timer > 0;
+  const winTarget = getWinTarget(spawnMode);
+
+  const modeLabel = isDaily
+    ? 'Daily challenge'
+    : isDuel
+    ? 'Friend duel'
+    : spawnMode === 'classic'
+    ? 'Classic'
+    : spawnMode === 'fibonacci'
+    ? 'Fibonacci'
+    : spawnMode === 'arcade'
+    ? 'Arcade'
+    : spawnMode === 'blitz'
+    ? 'Blitz'
+    : spawnMode === 'maze'
+    ? 'Maze'
+    : 'Modern';
+
+  const duelDelta = duel ? score - duel.targetScore : 0;
+  const duelProgress =
+    duel && duel.targetScore > 0
+      ? Math.min(100, Math.round((score / duel.targetScore) * 100))
+      : 0;
 
   return (
-    <header className="w-full mb-3">
-      <div className="flex items-center justify-between gap-3 mb-2.5">
-        {/* Logo and Tagline */}
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-4xl sm:text-5xl font-black tracking-tight bg-gradient-to-br from-amber-500 via-amber-500 to-orange-500 dark:from-amber-300 dark:via-amber-400 dark:to-orange-400 bg-clip-text text-transparent drop-shadow-sm select-none">
+    <header className="w-full mb-3 space-y-2.5">
+      {/* Title + Score Counters */}
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-baseline gap-2.5">
+            <h1
+              className="text-3xl sm:text-4xl font-semibold tracking-tight leading-none select-none"
+              style={{ color: 'var(--text-primary)' }}
+            >
               2048
             </h1>
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/12 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300 border border-amber-500/25 uppercase tracking-wider">
-              {isDaily ? 'Daily' : spawnMode === 'classic' ? 'Classic' : 'Modern'}
+            <span
+              className="text-xs font-medium truncate"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              {gridSize}×{gridSize} {modeLabel}
             </span>
           </div>
-          <p className="text-xs sm:text-sm text-stone-500 dark:text-slate-400 font-medium mt-0.5">
-            {isDaily ? (
-              <span>
-                Daily Seed • <span className="font-bold text-amber-600 dark:text-amber-400">{dailyDate}</span>
-              </span>
-            ) : (
-              <>
-                Join the tiles, reach{' '}
-                <span className="font-bold text-amber-600 dark:text-amber-400">2048</span>!
-              </>
-            )}
+          <p className="text-xs mt-1 truncate" style={{ color: 'var(--text-secondary)' }}>
+            {isDaily
+              ? `Daily seed ${dailyDate} · Target ${winTarget}`
+              : isDuel && duel
+              ? `Seed ${duel.seed}${duel.challengerName ? ` vs ${duel.challengerName}` : ''}`
+              : isBlitz
+              ? 'Countdown · 64+ merges add seconds'
+              : `Join matching tiles to reach ${winTarget}`}
           </p>
         </div>
 
         {/* Score Boxes */}
-        <div className="flex items-center gap-2 sm:gap-2.5">
-          {/* Current Score */}
-          <div className="relative flex flex-col items-center justify-center min-w-[76px] sm:min-w-[88px] px-3 py-1.5 rounded-2xl bg-white/90 dark:bg-slate-900/90 border border-stone-200/90 dark:border-slate-800 shadow-sm backdrop-blur-sm">
-            <span className="text-[10px] font-bold tracking-wider text-stone-400 dark:text-slate-400 uppercase">
-              SCORE
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="surface-card relative flex flex-col items-end justify-center min-w-[84px] sm:min-w-[96px] px-3 py-2 rounded-xl">
+            <span className="text-xs leading-none" style={{ color: 'var(--text-muted)' }}>
+              Score
             </span>
-            <span className="text-lg sm:text-xl font-extrabold tabular-nums text-stone-800 dark:text-slate-100">
+            <span
+              className="text-lg sm:text-xl font-semibold tabular-nums leading-tight mt-0.5"
+              style={{ color: 'var(--text-primary)' }}
+            >
               {score.toLocaleString()}
             </span>
 
@@ -86,62 +144,122 @@ export const Header: React.FC<HeaderProps> = ({
               scorePopups.map((popup) => (
                 <span
                   key={popup.id}
-                  className="absolute -top-3 right-2 text-sm sm:text-base font-extrabold text-amber-600 dark:text-amber-400 pointer-events-none animate-score-float"
+                  className="absolute top-1.5 left-2.5 text-xs font-semibold tabular-nums pointer-events-none animate-score-float"
+                  style={{ color: 'var(--accent)' }}
                 >
                   +{popup.value}
                 </span>
               ))}
           </div>
 
-          {/* Best Score */}
           <div
-            className={`relative flex flex-col items-center justify-center min-w-[76px] sm:min-w-[88px] px-3 py-1.5 rounded-2xl border shadow-sm backdrop-blur-sm transition-colors duration-200 ${
-              isNewBest
-                ? 'bg-amber-50/95 dark:bg-amber-950/35 border-amber-400/70 dark:border-amber-500/50'
-                : 'bg-white/90 dark:bg-slate-900/90 border-stone-200/90 dark:border-slate-800'
-            }`}
-            title={`Best score for current mode`}
+            className="surface-card relative flex flex-col items-end justify-center min-w-[84px] sm:min-w-[96px] px-3 py-2 rounded-xl"
+            style={isNewBest ? { borderColor: 'var(--accent)' } : undefined}
+            title="Best score for current mode"
           >
-            <span className="flex items-center gap-1 text-[10px] font-bold tracking-wider text-amber-600 dark:text-amber-400 uppercase">
-              <Trophy size={11} className="inline" /> BEST
+            <span
+              className="text-xs leading-none"
+              style={{ color: isNewBest ? 'var(--accent)' : 'var(--text-muted)' }}
+            >
+              Best
             </span>
-            <span className="text-lg sm:text-xl font-extrabold tabular-nums text-stone-800 dark:text-slate-100">
+            <span
+              className="text-lg sm:text-xl font-semibold tabular-nums leading-tight mt-0.5"
+              style={{ color: 'var(--text-primary)' }}
+            >
               {bestScore.toLocaleString()}
             </span>
           </div>
         </div>
       </div>
 
-      {/* Stats Bar (Moves, Grid Size Toggle, & Timer) */}
-      <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-white/75 dark:bg-slate-900/75 border border-stone-200/80 dark:border-slate-800 text-xs sm:text-sm font-medium text-stone-600 dark:text-slate-300 shadow-xs backdrop-blur-sm mb-2">
-        <div className="flex items-center gap-1.5">
-          <Footprints size={15} className="text-stone-400 dark:text-slate-500" />
-          <span className="hidden sm:inline text-stone-500 dark:text-slate-400">Moves:</span>
-          <span className="font-bold tabular-nums text-stone-800 dark:text-slate-100">{moves}</span>
+      {/* Live Friend Ghost Duel Strip */}
+      {isDuel && duel && (
+        <div className="surface-card px-3 py-2 rounded-xl text-xs">
+          <div className="flex items-center justify-between gap-2 mb-1.5">
+            <span className="inline-flex items-center gap-1.5 font-medium" style={{ color: 'var(--text-primary)' }}>
+              <Swords size={14} strokeWidth={1.6} style={{ color: 'var(--text-muted)' }} />
+              Ghost target:{' '}
+              <span className="tabular-nums font-semibold">
+                {duel.targetScore > 0 ? duel.targetScore.toLocaleString() : 'Beat your seed'}
+              </span>
+            </span>
+            <div className="flex items-center gap-2">
+              {duel.targetScore > 0 && (
+                <span
+                  className="font-medium tabular-nums"
+                  style={{
+                    color: duelDelta >= 0 ? '#16a34a' : 'var(--accent)',
+                  }}
+                >
+                  {duelDelta >= 0
+                    ? `+${duelDelta.toLocaleString()} ahead`
+                    : `${Math.abs(duelDelta).toLocaleString()} to go`}
+                </span>
+              )}
+              {onExitDuel && (
+                <button
+                  type="button"
+                  onClick={onExitDuel}
+                  className="p-0.5 rounded hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                  style={{ color: 'var(--text-muted)' }}
+                  title="Exit Duel Mode"
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+          </div>
+          {duel.targetScore > 0 && (
+            <div className="w-full h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--surface-raised)' }}>
+              <div
+                className="h-full rounded-full transition-[width] duration-300"
+                style={{
+                  width: `${duelProgress}%`,
+                  backgroundColor: duelDelta >= 0 ? '#16a34a' : 'var(--accent)',
+                }}
+              />
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Telemetry & Grid Size Row */}
+      <div className="surface-card flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl text-xs sm:text-sm">
+        <div className="flex items-center gap-1.5" style={{ color: 'var(--text-secondary)' }}>
+          <Footprints size={14} strokeWidth={1.6} style={{ color: 'var(--text-muted)' }} />
+          <span className="hidden sm:inline">Moves</span>
+          <span className="font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>
+            {moves}
+          </span>
         </div>
 
-        {/* Grid Size Selector (4x4 / 6x6) */}
+        {/* Grid Size Selector (4x4 / 5x5 / 6x6) */}
         <div
-          className="inline-flex items-center p-0.5 rounded-lg bg-stone-200/75 dark:bg-slate-800/90 border border-stone-300/60 dark:border-slate-700/70"
+          className="surface-raised inline-flex items-center p-0.5 rounded-lg"
           role="group"
           aria-label="Board size"
         >
-          {([4, 6] as GridSize[]).map((size) => {
+          {([4, 5, 6] as GridSize[]).map((size) => {
             const isActive = gridSize === size && !isDaily;
-            const disabled = isDaily && size === 6;
+            const disabled = isDaily && size !== 4;
             return (
               <button
                 key={size}
                 type="button"
                 disabled={disabled}
                 onClick={() => onChangeGridSize(size)}
-                className={`px-2.5 py-0.5 rounded-md text-[11px] sm:text-xs font-bold transition-all duration-150 ${
-                  disabled
-                    ? 'opacity-40 cursor-not-allowed text-stone-400 dark:text-slate-600'
-                    : isActive
-                    ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-sm cursor-pointer'
-                    : 'text-stone-600 dark:text-slate-400 hover:text-stone-900 dark:hover:text-slate-200 cursor-pointer'
+                className={`px-2.5 py-1 rounded-md text-xs font-medium tabular-nums transition-colors duration-150 ${
+                  disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
                 }`}
+                style={
+                  isActive
+                    ? {
+                        backgroundColor: 'var(--text-primary)',
+                        color: 'var(--bg-page)',
+                      }
+                    : { color: 'var(--text-secondary)' }
+                }
                 aria-pressed={isActive}
                 title={disabled ? 'Daily Challenge uses 4×4' : `Switch to ${size}×${size} grid`}
               >
@@ -151,63 +269,143 @@ export const Header: React.FC<HeaderProps> = ({
           })}
         </div>
 
-        {showTimer ? (
-          <div className="flex items-center gap-1.5">
-            <Clock size={15} className="text-stone-400 dark:text-slate-500" />
-            <span className="hidden sm:inline text-stone-500 dark:text-slate-400">Time:</span>
-            <span className="font-mono font-bold tabular-nums text-stone-800 dark:text-slate-100">
+        {showTimer || isBlitz ? (
+          <div className="relative flex items-center gap-1.5" style={{ color: 'var(--text-secondary)' }}>
+            <Clock
+              size={14}
+              strokeWidth={1.6}
+              style={{
+                color: isBlitzDanger ? '#e5484d' : 'var(--text-muted)',
+              }}
+            />
+            <span className="hidden sm:inline">{isBlitz ? 'Left' : 'Time'}</span>
+            <span
+              className="font-mono font-medium tabular-nums"
+              style={{
+                color: isBlitzDanger ? '#e5484d' : 'var(--text-primary)',
+              }}
+            >
               {formatTime(timer)}
             </span>
+            {blitzBonusSec !== null && (
+              <span className="absolute -top-4 right-0 text-xs font-semibold tabular-nums text-emerald-600 dark:text-emerald-400 animate-score-float pointer-events-none">
+                +{blitzBonusSec}s
+              </span>
+            )}
           </div>
         ) : (
-          <span className="text-[11px] font-semibold text-stone-400 dark:text-slate-500">
-            Zen Mode
+          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+            Timer off
           </span>
         )}
       </div>
 
-      {/* Mode Selector Strip (Progressive / Classic / Daily Challenge) */}
-      <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-stone-200/70 dark:bg-slate-900/80 border border-stone-200/80 dark:border-slate-800">
-        <button
-          type="button"
-          onClick={() => onChangeSpawnMode('progressive')}
-          className={`flex items-center justify-center gap-1 py-1 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer ${
-            !isDaily && spawnMode === 'progressive'
-              ? 'bg-white dark:bg-slate-800 text-amber-600 dark:text-amber-400 shadow-xs'
-              : 'text-stone-600 dark:text-slate-400 hover:text-stone-900 dark:hover:text-slate-200'
-          }`}
-          title="Unlock higher spawn tiles as you progress (128→+8, 256→+16...)"
-        >
-          <Sparkles size={12} />
-          <span>Progressive</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onChangeSpawnMode('classic')}
-          className={`flex items-center justify-center gap-1 py-1 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer ${
-            !isDaily && spawnMode === 'classic'
-              ? 'bg-white dark:bg-slate-800 text-amber-600 dark:text-amber-400 shadow-xs'
-              : 'text-stone-600 dark:text-slate-400 hover:text-stone-900 dark:hover:text-slate-200'
-          }`}
-          title="Classic 2048 rules: only 2 and 4 tiles spawn"
-        >
-          <Layers size={12} />
-          <span>Classic</span>
-        </button>
+      {/* Mode Selector Strip */}
+      <div className="surface-raised grid grid-cols-4 gap-1 p-1 rounded-xl">
+        {(
+          [
+            {
+              id: 'progressive' as const,
+              label: 'Modern',
+              Icon: Grid2x2,
+              title: 'Progressive spawns (128→+8, 256→+16...)',
+            },
+            {
+              id: 'classic' as const,
+              label: 'Classic',
+              Icon: Layers,
+              title: 'Classic 2048 rules: only 2 & 4 spawn',
+            },
+            {
+              id: 'fibonacci' as const,
+              label: 'Fib',
+              Icon: Sigma,
+              title: 'Fibonacci Mode: merge adjacent Fibonacci numbers toward 2584',
+            },
+            {
+              id: 'arcade' as const,
+              label: 'Arcade',
+              Icon: Zap,
+              title: 'Arcade Mode: Hammer/Swap/Freeze power-ups, 2× tiles & Frost hazards',
+            },
+            {
+              id: 'blitz' as const,
+              label: 'Blitz',
+              Icon: Timer,
+              title: 'Blitz Mode: 2:00 countdown where 64+ merges add seconds',
+            },
+            {
+              id: 'maze' as const,
+              label: 'Maze',
+              Icon: BrickWall,
+              title: 'Maze Mode: Navigate permanent stone wall obstacles inside the grid',
+            },
+          ] as const
+        ).map(({ id, label, Icon, title }) => {
+          const active = !isDaily && !isDuel && spawnMode === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => onChangeSpawnMode(id)}
+              className="flex items-center justify-center gap-1.5 h-8 px-1.5 rounded-lg text-xs font-medium transition-colors duration-150 cursor-pointer"
+              style={
+                active
+                  ? {
+                      backgroundColor: 'var(--surface-card)',
+                      color: 'var(--text-primary)',
+                      boxShadow: 'var(--card-shadow)',
+                      border: '1px solid var(--border-hairline)',
+                    }
+                  : { color: 'var(--text-secondary)' }
+              }
+              title={title}
+            >
+              <Icon
+                size={13}
+                strokeWidth={1.6}
+                className="shrink-0"
+                style={active ? { color: 'var(--accent)' } : { color: 'var(--text-muted)' }}
+              />
+              <span className="truncate">{label}</span>
+            </button>
+          );
+        })}
 
         <button
           type="button"
           onClick={onToggleDaily}
-          className={`flex items-center justify-center gap-1 py-1 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+          className="flex items-center justify-center gap-1.5 h-8 px-1.5 rounded-lg text-xs font-medium transition-colors duration-150 cursor-pointer"
+          style={
             isDaily
-              ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-xs'
-              : 'text-stone-600 dark:text-slate-400 hover:text-stone-900 dark:hover:text-slate-200'
-          }`}
+              ? {
+                  backgroundColor: 'var(--text-primary)',
+                  color: 'var(--bg-page)',
+                }
+              : { color: 'var(--text-secondary)' }
+          }
           title="Play today's seeded Daily Challenge board"
         >
-          <Calendar size={12} />
-          <span>Daily</span>
+          <Calendar size={13} strokeWidth={1.6} className="shrink-0" />
+          <span className="truncate">Daily</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onChallengeFriend}
+          className="flex items-center justify-center gap-1.5 h-8 px-1.5 rounded-lg text-xs font-medium transition-colors duration-150 cursor-pointer"
+          style={
+            isDuel
+              ? {
+                  backgroundColor: 'var(--text-primary)',
+                  color: 'var(--bg-page)',
+                }
+              : { color: 'var(--text-secondary)' }
+          }
+          title="Start or copy a seeded Friend Ghost Duel URL"
+        >
+          <Swords size={13} strokeWidth={1.6} className="shrink-0" />
+          <span className="truncate">Duel</span>
         </button>
       </div>
     </header>

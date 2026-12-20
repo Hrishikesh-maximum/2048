@@ -1,9 +1,19 @@
-import type { Direction, GridSize, Tile } from '../types/game';
-import { canMakeAnyMove, moveBoard } from './gameLogic';
+import type { Direction, GridCell, GridSize, SpawnMode, Tile } from '../types/game';
+import {
+  canMakeAnyMove,
+  canTileValuesMerge,
+  getEmptyPositions,
+  moveBoard,
+} from './gameLogic';
 
 const DIRECTIONS: Direction[] = ['UP', 'LEFT', 'DOWN', 'RIGHT'];
 
-function evaluateBoard(tiles: Tile[], gridSize: GridSize): number {
+function evaluateBoard(
+  tiles: Tile[],
+  gridSize: GridSize,
+  spawnMode: SpawnMode = 'progressive',
+  blockedCells: GridCell[] = []
+): number {
   const matrix: number[][] = Array(gridSize)
     .fill(0)
     .map(() => Array(gridSize).fill(0));
@@ -16,7 +26,7 @@ function evaluateBoard(tiles: Tile[], gridSize: GridSize): number {
   for (const t of tiles) {
     if (t.row >= 0 && t.row < gridSize && t.col >= 0 && t.col < gridSize) {
       matrix[t.row][t.col] = t.value;
-      totalLogSum += Math.log2(t.value);
+      totalLogSum += Math.log2(Math.max(1, t.value));
       if (t.value > maxVal) {
         maxVal = t.value;
         maxRow = t.row;
@@ -25,9 +35,9 @@ function evaluateBoard(tiles: Tile[], gridSize: GridSize): number {
     }
   }
 
-  const emptyCount = gridSize * gridSize - tiles.length;
+  const playableCells = gridSize * gridSize - blockedCells.length;
+  const emptyCount = Math.max(0, playableCells - tiles.length);
 
-  // Monotonicity across rows and columns
   let monoLeftRight = 0;
   let monoRightLeft = 0;
   let monoUpDown = 0;
@@ -37,27 +47,27 @@ function evaluateBoard(tiles: Tile[], gridSize: GridSize): number {
   for (let r = 0; r < gridSize; r++) {
     for (let c = 0; c < gridSize; c++) {
       const curr = matrix[r][c];
-      const currLog = curr > 0 ? Math.log2(curr) : 0;
+      const currLog = curr > 0 ? Math.log2(Math.max(1, curr)) : 0;
 
       if (c + 1 < gridSize) {
         const right = matrix[r][c + 1];
-        const rightLog = right > 0 ? Math.log2(right) : 0;
+        const rightLog = right > 0 ? Math.log2(Math.max(1, right)) : 0;
         if (currLog > rightLog) monoLeftRight += rightLog - currLog;
         else monoRightLeft += currLog - rightLog;
         if (curr > 0 && right > 0) {
           smoothness -= Math.abs(currLog - rightLog);
-          if (curr === right) smoothness += currLog * 0.6;
+          if (canTileValuesMerge(curr, right, spawnMode)) smoothness += currLog * 0.6;
         }
       }
 
       if (r + 1 < gridSize) {
         const down = matrix[r + 1][c];
-        const downLog = down > 0 ? Math.log2(down) : 0;
+        const downLog = down > 0 ? Math.log2(Math.max(1, down)) : 0;
         if (currLog > downLog) monoUpDown += downLog - currLog;
         else monoDownUp += currLog - downLog;
         if (curr > 0 && down > 0) {
           smoothness -= Math.abs(currLog - downLog);
-          if (curr === down) smoothness += currLog * 0.6;
+          if (canTileValuesMerge(curr, down, spawnMode)) smoothness += currLog * 0.6;
         }
       }
     }
@@ -67,7 +77,7 @@ function evaluateBoard(tiles: Tile[], gridSize: GridSize): number {
 
   const inCorner =
     (maxRow === 0 || maxRow === gridSize - 1) && (maxCol === 0 || maxCol === gridSize - 1);
-  const cornerBonus = inCorner ? Math.log2(maxVal || 2) * 3.5 : 0;
+  const cornerBonus = inCorner ? Math.log2(Math.max(2, maxVal)) * 3.5 : 0;
 
   return (
     emptyCount * 3.2 +
@@ -82,75 +92,90 @@ function searchBestScore(
   tiles: Tile[],
   gridSize: GridSize,
   depth: number,
-  isPlayerTurn: boolean
+  isPlayerTurn: boolean,
+  spawnMode: SpawnMode,
+  blockedCells: GridCell[]
 ): number {
-  if (depth === 0 || !canMakeAnyMove(tiles, gridSize)) {
-    return evaluateBoard(tiles, gridSize);
+  if (depth <= 0 || !canMakeAnyMove(tiles, gridSize, spawnMode, blockedCells)) {
+    return evaluateBoard(tiles, gridSize, spawnMode, blockedCells);
   }
 
   if (isPlayerTurn) {
     let best = -Infinity;
     for (const dir of DIRECTIONS) {
-      const moved = moveBoard(tiles, dir, gridSize);
+      const moved = moveBoard(tiles, dir, gridSize, spawnMode, blockedCells);
       if (!moved.hasMoved) continue;
       const val =
-        moved.scoreGained * 0.05 + searchBestScore(moved.tiles, gridSize, depth - 1, false);
+        moved.scoreGained * 0.05 +
+        searchBestScore(moved.tiles, gridSize, depth - 1, false, spawnMode, blockedCells);
       if (val > best) best = val;
     }
-    return best === -Infinity ? evaluateBoard(tiles, gridSize) : best;
+    return best === -Infinity ? evaluateBoard(tiles, gridSize, spawnMode, blockedCells) : best;
   }
 
-  // Chance node: sample up to 4 empty cells for fast response
-  const occupied = new Set(tiles.map((t) => `${t.row},${t.col}`));
-  const emptyCells: { row: number; col: number }[] = [];
-  for (let r = 0; r < gridSize; r++) {
-    for (let c = 0; c < gridSize; c++) {
-      if (!occupied.has(`${r},${c}`)) {
-        emptyCells.push({ row: r, col: c });
-      }
-    }
-  }
+  const emptyCells = getEmptyPositions(tiles, gridSize, blockedCells);
 
   if (emptyCells.length === 0) {
-    return evaluateBoard(tiles, gridSize);
+    return evaluateBoard(tiles, gridSize, spawnMode, blockedCells);
   }
 
+  const sampleValue = spawnMode === 'fibonacci' ? 1 : 2;
   const sampleStep = Math.max(1, Math.floor(emptyCells.length / 4));
   let total = 0;
   let samples = 0;
 
   for (let i = 0; i < emptyCells.length && samples < 4; i += sampleStep) {
     const cell = emptyCells[i];
-    const withTwo: Tile[] = [
+    const withSpawn: Tile[] = [
       ...tiles,
-      { id: 'sim-2', value: 2, row: cell.row, col: cell.col },
+      { id: 'sim-spawn', value: sampleValue, row: cell.row, col: cell.col },
     ];
-    total += searchBestScore(withTwo, gridSize, depth - 1, true);
+    total += searchBestScore(withSpawn, gridSize, depth - 1, true, spawnMode, blockedCells);
     samples += 1;
   }
 
   return total / samples;
 }
 
-/**
- * Returns the recommended best next direction using a fast Expectimax heuristic.
- */
-export function getBestMoveHint(tiles: Tile[], gridSize: GridSize): Direction | null {
-  const depth = gridSize === 4 ? 3 : 2;
-  let bestDir: Direction | null = null;
-  let bestScore = -Infinity;
+export interface ScoredMoveCandidate {
+  dir: Direction;
+  score: number;
+}
+
+export function scoreCandidateMoves(
+  tiles: Tile[],
+  gridSize: GridSize,
+  spawnMode: SpawnMode = 'progressive',
+  depthOverride?: number,
+  blockedCells: GridCell[] = []
+): ScoredMoveCandidate[] {
+  const defaultDepth = gridSize === 4 ? 3 : 2;
+  const depth =
+    typeof depthOverride === 'number' && Number.isFinite(depthOverride)
+      ? Math.max(1, Math.floor(depthOverride))
+      : defaultDepth;
+  const candidates: ScoredMoveCandidate[] = [];
 
   for (const dir of DIRECTIONS) {
-    const result = moveBoard(tiles, dir, gridSize);
+    const result = moveBoard(tiles, dir, gridSize, spawnMode, blockedCells);
     if (!result.hasMoved) continue;
 
     const score =
-      result.scoreGained * 0.1 + searchBestScore(result.tiles, gridSize, depth - 1, false);
-    if (score > bestScore) {
-      bestScore = score;
-      bestDir = dir;
-    }
+      result.scoreGained * 0.1 +
+      searchBestScore(result.tiles, gridSize, depth - 1, false, spawnMode, blockedCells);
+    candidates.push({ dir, score });
   }
 
-  return bestDir;
+  candidates.sort((a, b) => b.score - a.score);
+  return candidates;
+}
+
+export function getBestMoveHint(
+  tiles: Tile[],
+  gridSize: GridSize,
+  spawnMode: SpawnMode = 'progressive',
+  blockedCells: GridCell[] = []
+): Direction | null {
+  const scored = scoreCandidateMoves(tiles, gridSize, spawnMode, undefined, blockedCells);
+  return scored[0]?.dir ?? null;
 }

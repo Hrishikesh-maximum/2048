@@ -132,6 +132,55 @@ export async function fetchPlayerStats(): Promise<{
   }
 }
 
+export interface CloudProfileData {
+  settings?: Record<string, unknown>;
+  achievements: Record<string, string>;
+  extraBests: Record<string, number>;
+  stats5?: ModeStats;
+}
+
+export async function fetchCloudProfile(): Promise<{
+  ok: boolean;
+  profile?: CloudProfileData | null;
+  offline?: boolean;
+}> {
+  try {
+    const res = await fetch('/api/profile', {
+      method: 'GET',
+      credentials: 'include',
+    });
+    return (await res.json()) as {
+      ok: boolean;
+      profile?: CloudProfileData | null;
+      offline?: boolean;
+    };
+  } catch {
+    return { ok: false, offline: true };
+  }
+}
+
+export async function syncCloudProfile(payload: CloudProfileData): Promise<{
+  ok: boolean;
+  profile?: CloudProfileData;
+  offline?: boolean;
+}> {
+  try {
+    const res = await fetch('/api/profile', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify(payload),
+    });
+    return (await res.json()) as {
+      ok: boolean;
+      profile?: CloudProfileData;
+      offline?: boolean;
+    };
+  } catch {
+    return { ok: false, offline: true };
+  }
+}
+
 export async function syncPlayerStats(
   gridSize: GridSize,
   stats: ModeStats

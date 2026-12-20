@@ -5,7 +5,7 @@ import {
   Sliders,
   Volume2,
   Vibrate,
-  Sparkles,
+  Layers,
   Lightbulb,
   AlertTriangle,
   Clock,
@@ -34,16 +34,22 @@ import {
   FastForward,
   Gauge,
   Mail,
+  Bot,
+  Atom,
+  Upload,
+  Gamepad2,
 } from 'lucide-react';
 import type { AuthUser } from '../types/auth';
 import type {
   AnimationSpeed,
   AppSettings,
+  AutoPlaySpeed,
   SwipeSensitivity,
   ThemeDefinition,
   ThemeId,
   TileFont,
   TileShape,
+  TileSkin,
 } from '../types/settings';
 import { THEMES } from '../utils/themes';
 import {
@@ -52,6 +58,7 @@ import {
   getTileShapeClass,
   getTileStyle,
 } from '../utils/tileColors';
+import { formatTileDisplay } from '../utils/tileSkins';
 import { soundManager } from '../utils/audio';
 
 interface SettingsPageProps {
@@ -67,6 +74,7 @@ interface SettingsPageProps {
   onResetSettings: () => void;
   onClearLocalScores?: () => void;
   onExportBackup?: () => void;
+  onImportBackup?: (rawJson: string) => { ok: boolean; message: string };
   onOpenLogin?: () => void;
   onOpenStats?: () => void;
   onOpenLeaderboard?: () => void;
@@ -87,8 +95,6 @@ interface ToggleRowProps {
   description: string;
   checked: boolean;
   onChange: (next: boolean) => void;
-  accentFrom: string;
-  accentTo: string;
 }
 
 const SettingToggleRow: React.FC<ToggleRowProps> = ({
@@ -97,42 +103,49 @@ const SettingToggleRow: React.FC<ToggleRowProps> = ({
   description,
   checked,
   onChange,
-  accentFrom,
-  accentTo,
 }) => (
   <button
     type="button"
     role="switch"
     aria-checked={checked}
     onClick={() => onChange(!checked)}
-    className="w-full flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-white/80 dark:bg-slate-900/75 hover:bg-white dark:hover:bg-slate-800/85 border border-stone-200/80 dark:border-slate-800 transition text-left cursor-pointer"
+    className="surface-subtle w-full flex items-center justify-between gap-3 p-3.5 rounded-xl hover:bg-[var(--surface-raised)] transition-colors duration-150 text-left cursor-pointer"
   >
     <div className="flex items-start gap-3 min-w-0">
-      <div className="p-2 rounded-xl bg-stone-100 dark:bg-slate-800 text-stone-600 dark:text-slate-300 shrink-0 mt-0.5">
+      <div
+        className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5"
+        style={{
+          backgroundColor: 'var(--surface-raised)',
+          color: 'var(--text-secondary)',
+          border: '1px solid var(--border-hairline)',
+        }}
+      >
         {icon}
       </div>
       <div className="min-w-0">
-        <p className="text-sm font-bold text-stone-800 dark:text-slate-100">{title}</p>
-        <p className="text-xs text-stone-500 dark:text-slate-400 leading-snug mt-0.5">
+        <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+          {title}
+        </p>
+        <p className="text-xs leading-snug mt-0.5" style={{ color: 'var(--text-muted)' }}>
           {description}
         </p>
       </div>
     </div>
 
     <span
-      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 ${
-        checked ? '' : 'bg-stone-300 dark:bg-slate-700'
-      }`}
-      style={
-        checked
-          ? { backgroundImage: `linear-gradient(135deg, ${accentFrom}, ${accentTo})` }
-          : undefined
-      }
+      className="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-150"
+      style={{
+        backgroundColor: checked ? 'var(--text-primary)' : 'var(--surface-raised)',
+        border: '1px solid var(--border-hairline)',
+      }}
     >
       <span
-        className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform duration-200 ${
+        className={`inline-block h-4 w-4 transform rounded-full transition-transform duration-150 ${
           checked ? 'translate-x-6' : 'translate-x-1'
         }`}
+        style={{
+          backgroundColor: checked ? 'var(--bg-page)' : 'var(--text-muted)',
+        }}
       />
     </span>
   </button>
@@ -150,7 +163,6 @@ interface SegmentedRowProps<T extends string> {
   value: T;
   options: SegmentedOption<T>[];
   onChange: (value: T) => void;
-  accentStyle: React.CSSProperties;
 }
 
 function SettingSegmentedRow<T extends string>({
@@ -160,21 +172,31 @@ function SettingSegmentedRow<T extends string>({
   value,
   options,
   onChange,
-  accentStyle,
 }: SegmentedRowProps<T>) {
   return (
-    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-white/80 dark:bg-slate-900/75 border border-stone-200/80 dark:border-slate-800">
+    <div className="surface-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl">
       <div className="flex items-start gap-3">
-        <div className="p-2 rounded-xl bg-stone-100 dark:bg-slate-800 text-stone-600 dark:text-slate-300 shrink-0 mt-0.5">
+        <div
+          className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5"
+          style={{
+            backgroundColor: 'var(--surface-raised)',
+            color: 'var(--text-secondary)',
+            border: '1px solid var(--border-hairline)',
+          }}
+        >
           {icon}
         </div>
         <div>
-          <p className="text-sm font-bold text-stone-800 dark:text-slate-100">{title}</p>
-          <p className="text-xs text-stone-500 dark:text-slate-400">{description}</p>
+          <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+            {title}
+          </p>
+          <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+            {description}
+          </p>
         </div>
       </div>
 
-      <div className="inline-flex p-0.5 rounded-xl bg-stone-200/75 dark:bg-slate-800 border border-stone-300/60 dark:border-slate-700 self-end sm:self-center shrink-0">
+      <div className="surface-raised inline-flex p-0.5 rounded-lg self-end sm:self-center shrink-0">
         {options.map((option) => {
           const selected = value === option.id;
           return (
@@ -182,12 +204,15 @@ function SettingSegmentedRow<T extends string>({
               key={option.id}
               type="button"
               onClick={() => onChange(option.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+              className="px-3 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 cursor-pointer"
+              style={
                 selected
-                  ? 'text-white shadow-xs'
-                  : 'text-stone-600 dark:text-slate-400 hover:text-stone-900 dark:hover:text-slate-100'
-              }`}
-              style={selected ? accentStyle : undefined}
+                  ? {
+                      backgroundColor: 'var(--text-primary)',
+                      color: 'var(--bg-page)',
+                    }
+                  : { color: 'var(--text-secondary)' }
+              }
             >
               {option.label}
             </button>
@@ -211,6 +236,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   onResetSettings,
   onClearLocalScores,
   onExportBackup,
+  onImportBackup,
   onOpenLogin,
   onOpenStats,
   onOpenLeaderboard,
@@ -221,6 +247,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [themeSearch, setThemeSearch] = useState('');
   const [confirmClearData, setConfirmClearData] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const normalizedSearch = themeSearch.trim().toLowerCase();
   const filteredThemes = THEMES.filter((theme) => {
@@ -236,10 +263,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
   const lightCount = THEMES.filter((t) => !t.isDark).length;
   const darkCount = THEMES.filter((t) => t.isDark).length;
-
-  const accentStyle: React.CSSProperties = {
-    backgroundImage: `linear-gradient(135deg, ${activeTheme.accentFrom}, ${activeTheme.accentTo})`,
-  };
 
   const handleRandomTheme = () => {
     const others = THEMES.filter((t) => t.id !== settings.themeId);
@@ -258,9 +281,29 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   };
 
   const handleExport = () => {
+    setErrorMessage(null);
     onExportBackup?.();
-    setStatusMessage('Backup JSON downloaded.');
+    setStatusMessage('Backup JSON downloaded');
     setTimeout(() => setStatusMessage(null), 2500);
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !onImportBackup) return;
+    setErrorMessage(null);
+    try {
+      const text = await file.text();
+      const result = onImportBackup(text);
+      if (result.ok) {
+        setStatusMessage(result.message);
+        setTimeout(() => setStatusMessage(null), 3500);
+      } else {
+        setErrorMessage(result.message);
+      }
+    } catch {
+      setErrorMessage('Failed to read the selected backup file.');
+    }
   };
 
   const handleClearScores = () => {
@@ -270,7 +313,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     }
     onClearLocalScores?.();
     setConfirmClearData(false);
-    setStatusMessage('Local boards & best scores cleared.');
+    setStatusMessage('Local boards and best scores cleared');
     setTimeout(() => setStatusMessage(null), 2500);
   };
 
@@ -280,39 +323,35 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
   return (
     <div
-      className="relative min-h-screen flex flex-col items-center p-4 sm:p-6 transition-colors duration-300 overflow-x-hidden"
+      className="relative min-h-screen flex flex-col items-center p-4 sm:p-6 transition-colors duration-200 overflow-x-hidden"
       style={{ background: 'var(--bg-page)', color: 'var(--text-primary)' }}
     >
-      {/* Ambient Theme Glow */}
-      {settings.ambientGlowEnabled && (
-        <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
-          <div
-            className="absolute -top-32 left-1/2 -translate-x-1/2 w-[680px] h-[340px] rounded-full blur-3xl transition-colors duration-300"
-            style={{ background: 'var(--ambient-glow)' }}
-          />
-        </div>
-      )}
-
       <div className="relative z-10 w-full max-w-[840px] flex flex-col gap-4 my-auto">
         {/* Top Header Bar */}
-        <header className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-white/85 dark:bg-slate-900/85 border border-stone-200/90 dark:border-slate-800 shadow-md backdrop-blur-md">
+        <header className="surface-card flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-2xl">
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={onClose}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-bold text-xs sm:text-sm text-white shadow-sm hover:opacity-95 active:scale-95 transition cursor-pointer"
-              style={accentStyle}
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg font-medium text-xs sm:text-sm hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] duration-150 cursor-pointer"
+              style={{
+                backgroundColor: 'var(--text-primary)',
+                color: 'var(--bg-page)',
+              }}
             >
-              <ArrowLeft size={15} />
+              <ArrowLeft size={15} strokeWidth={1.75} />
               <span>{backLabel}</span>
             </button>
 
             <div>
-              <h1 className="text-lg sm:text-xl font-black text-stone-800 dark:text-slate-100 leading-tight">
+              <h1
+                className="text-lg sm:text-xl font-semibold tracking-tight leading-tight"
+                style={{ color: 'var(--text-primary)' }}
+              >
                 Settings &amp; Themes
               </h1>
-              <p className="text-[11px] text-stone-500 dark:text-slate-400">
-                Active theme: <span className="font-bold">{activeTheme.name}</span>
+              <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                Active theme: <span style={{ color: 'var(--text-secondary)' }}>{activeTheme.name}</span>
               </p>
             </div>
           </div>
@@ -321,27 +360,29 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             <button
               type="button"
               onClick={handleRandomTheme}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-stone-100 hover:bg-stone-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-stone-700 dark:text-slate-200 border border-stone-200/80 dark:border-slate-700 transition cursor-pointer"
+              className="surface-raised inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-xs font-medium hover:opacity-85 transition-opacity cursor-pointer"
+              style={{ color: 'var(--text-primary)' }}
               title="Pick a random theme from 18 themes"
             >
-              <Shuffle size={13} />
-              <span className="hidden sm:inline">Surprise Me</span>
+              <Shuffle size={14} strokeWidth={1.6} style={{ color: 'var(--text-muted)' }} />
+              <span className="hidden sm:inline">Surprise me</span>
             </button>
 
             <button
               type="button"
               onClick={onToggleLightDark}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-stone-100 hover:bg-stone-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-stone-700 dark:text-slate-200 border border-stone-200/80 dark:border-slate-700 transition cursor-pointer"
+              className="surface-raised inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-xs font-medium hover:opacity-85 transition-opacity cursor-pointer"
+              style={{ color: 'var(--text-primary)' }}
               title={activeTheme.isDark ? 'Switch to Light theme' : 'Switch to Dark theme'}
             >
               {activeTheme.isDark ? (
                 <>
-                  <Sun size={14} className="text-amber-400" />
+                  <Sun size={14} strokeWidth={1.6} style={{ color: 'var(--text-muted)' }} />
                   <span className="hidden sm:inline">Light</span>
                 </>
               ) : (
                 <>
-                  <Moon size={14} className="text-indigo-500" />
+                  <Moon size={14} strokeWidth={1.6} style={{ color: 'var(--text-muted)' }} />
                   <span className="hidden sm:inline">Dark</span>
                 </>
               )}
@@ -351,37 +392,35 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               type="button"
               onClick={() => {
                 onResetSettings();
-                setStatusMessage('All settings restored to defaults.');
+                setStatusMessage('Preferences restored to defaults');
                 setTimeout(() => setStatusMessage(null), 2500);
               }}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-stone-100 hover:bg-stone-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-stone-600 dark:text-slate-300 border border-stone-200/80 dark:border-slate-700 transition cursor-pointer"
+              className="surface-raised inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-xs font-medium hover:opacity-85 transition-opacity cursor-pointer"
+              style={{ color: 'var(--text-secondary)' }}
               title="Reset preferences to default values"
             >
-              <RotateCcw size={13} />
+              <RotateCcw size={14} strokeWidth={1.6} style={{ color: 'var(--text-muted)' }} />
               <span>Reset</span>
             </button>
           </div>
         </header>
 
-        {/* Live Theme & Tile Preview Banner */}
+        {/* Live Theme & Tile Preview */}
         <section
           aria-label="Live theme preview"
-          className="rounded-3xl p-4 sm:p-5 bg-white/85 dark:bg-slate-900/85 border border-stone-200/90 dark:border-slate-800 shadow-lg backdrop-blur-md"
+          className="surface-card rounded-2xl p-4 sm:p-5"
         >
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
             <div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-extrabold uppercase tracking-wider text-stone-400 dark:text-slate-400">
-                  Live Preview
-                </span>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-stone-100 dark:bg-slate-800 text-stone-600 dark:text-slate-300">
-                  {activeTheme.isDark ? 'Dark Theme' : 'Light Theme'}
-                </span>
+              <div className="flex items-center gap-2 text-xs" style={{ color: 'var(--text-muted)' }}>
+                <span>Live preview</span>
+                <span>·</span>
+                <span>{activeTheme.isDark ? 'Dark palette' : 'Light palette'}</span>
               </div>
-              <h2 className="text-base sm:text-lg font-black text-stone-800 dark:text-slate-100">
-                {activeTheme.name} —{' '}
-                <span className="font-semibold text-stone-500 dark:text-slate-400 text-sm">
-                  {activeTheme.tagline}
+              <h2 className="text-base font-semibold mt-0.5" style={{ color: 'var(--text-primary)' }}>
+                {activeTheme.name}{' '}
+                <span className="font-normal text-sm" style={{ color: 'var(--text-secondary)' }}>
+                  — {activeTheme.tagline}
                 </span>
               </h2>
             </div>
@@ -395,9 +434,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                       onClose();
                       onOpenStats();
                     }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-stone-100 hover:bg-stone-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-stone-700 dark:text-slate-200 transition cursor-pointer"
+                    className="surface-raised inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium hover:opacity-85 cursor-pointer"
+                    style={{ color: 'var(--text-primary)' }}
                   >
-                    <BarChart3 size={12} />
+                    <BarChart3 size={13} strokeWidth={1.6} style={{ color: 'var(--text-muted)' }} />
                     Stats
                   </button>
                 )}
@@ -408,9 +448,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                       onClose();
                       onOpenLeaderboard();
                     }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-stone-100 hover:bg-stone-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-stone-700 dark:text-slate-200 transition cursor-pointer"
+                    className="surface-raised inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium hover:opacity-85 cursor-pointer"
+                    style={{ color: 'var(--text-primary)' }}
                   >
-                    <Trophy size={12} />
+                    <Trophy size={13} strokeWidth={1.6} style={{ color: 'var(--text-muted)' }} />
                     Scores
                   </button>
                 )}
@@ -421,9 +462,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                       onClose();
                       onOpenHowToPlay();
                     }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-stone-100 hover:bg-stone-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-stone-700 dark:text-slate-200 transition cursor-pointer"
+                    className="surface-raised inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium hover:opacity-85 cursor-pointer"
+                    style={{ color: 'var(--text-primary)' }}
                   >
-                    <HelpCircle size={12} />
+                    <HelpCircle size={13} strokeWidth={1.6} style={{ color: 'var(--text-muted)' }} />
                     Guide
                   </button>
                 )}
@@ -432,8 +474,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           </div>
 
           <div
-            className={`grid grid-cols-4 sm:grid-cols-6 gap-2 p-2.5 ${previewBoardRadius} shadow-inner transition-all duration-300`}
-            style={{ backgroundColor: activeTheme.boardBg }}
+            className={`grid grid-cols-4 sm:grid-cols-6 gap-2 p-2.5 ${previewBoardRadius} transition-colors duration-200`}
+            style={{
+              backgroundColor: activeTheme.boardBg,
+              border: '1px solid var(--border-hairline)',
+              boxShadow: 'inset 0 2px 6px rgba(0, 0, 0, 0.1)',
+            }}
           >
             {MINI_BOARD_VALUES.map((val) => {
               const style = getTileStyle(
@@ -443,24 +489,24 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 activeTheme.id,
                 settings.highContrastTiles
               );
+              const display = formatTileDisplay(val, settings.tileSkin, 'progressive');
               const labelSize =
-                val >= 100000
-                  ? 'text-[10px] sm:text-xs tracking-tighter'
-                  : val >= 10000
-                  ? 'text-[11px] sm:text-xs tracking-tight'
+                display.main.length >= 6 || val >= 100000
+                  ? 'text-[11px]'
+                  : display.main.length === 5 || val >= 10000
+                  ? 'text-xs'
                   : 'text-xs sm:text-sm';
               return (
                 <div
                   key={val}
-                  className={`h-10 sm:h-11 ${previewTileRadius} ${previewFontClass} ${labelSize} flex items-center justify-center font-black select-none transition-all duration-150`}
+                  className={`h-10 sm:h-11 ${previewTileRadius} ${previewFontClass} ${labelSize} flex flex-col items-center justify-center font-bold tabular-nums select-none`}
                   style={{
                     background: style.background,
                     color: style.color,
-                    boxShadow: style.boxShadow,
                     border: style.border,
                   }}
                 >
-                  {val}
+                  <span className="leading-none">{display.main}</span>
                 </div>
               );
             })}
@@ -471,7 +517,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         <div
           role="tablist"
           aria-label="Settings sections"
-          className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 rounded-2xl bg-white/80 dark:bg-slate-900/80 border border-stone-200/90 dark:border-slate-800 shadow-sm"
+          className="surface-raised grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 rounded-xl"
         >
           {[
             { id: 'themes' as const, label: `Themes (${THEMES.length})`, Icon: Palette },
@@ -487,14 +533,17 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 role="tab"
                 aria-selected={isActive}
                 onClick={() => setActiveTab(id)}
-                className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer ${
+                className="flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg text-xs sm:text-sm font-medium transition-colors duration-150 cursor-pointer"
+                style={
                   isActive
-                    ? 'text-white shadow-sm'
-                    : 'text-stone-600 dark:text-slate-400 hover:text-stone-900 dark:hover:text-slate-100 hover:bg-stone-100/70 dark:hover:bg-slate-800/70'
-                }`}
-                style={isActive ? accentStyle : undefined}
+                    ? {
+                        backgroundColor: 'var(--text-primary)',
+                        color: 'var(--bg-page)',
+                      }
+                    : { color: 'var(--text-secondary)' }
+                }
               >
-                <Icon size={15} />
+                <Icon size={15} strokeWidth={1.6} />
                 <span className="truncate">{label}</span>
               </button>
             );
@@ -505,43 +554,56 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         {statusMessage && (
           <div
             role="status"
-            className="px-4 py-2.5 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-xs font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-2"
+            className="px-4 py-2.5 rounded-xl bg-emerald-500/12 border border-emerald-500/30 text-xs font-medium text-emerald-700 dark:text-emerald-300 flex items-center gap-2"
           >
-            <Check size={14} />
+            <Check size={14} strokeWidth={1.75} />
             <span>{statusMessage}</span>
+          </div>
+        )}
+
+        {errorMessage && (
+          <div
+            role="alert"
+            className="px-4 py-2.5 rounded-xl bg-red-500/12 border border-red-500/30 text-xs font-medium text-red-700 dark:text-red-300 flex items-center gap-2"
+          >
+            <AlertTriangle size={14} strokeWidth={1.75} />
+            <span>{errorMessage}</span>
           </div>
         )}
 
         {/* TAB 1: THEMES */}
         {activeTab === 'themes' && (
-          <section className="rounded-3xl p-4 sm:p-5 bg-white/85 dark:bg-slate-900/85 border border-stone-200/90 dark:border-slate-800 shadow-lg backdrop-blur-md">
+          <section className="surface-card rounded-2xl p-4 sm:p-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
               <div>
-                <h3 className="text-base font-extrabold text-stone-800 dark:text-slate-100">
-                  Choose Your Board Theme
+                <h3 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
+                  Choose board theme
                 </h3>
-                <p className="text-xs text-stone-500 dark:text-slate-400">
-                  {THEMES.length} curated themes ({lightCount} Light, {darkCount} Dark) — applies instantaneously.
+                <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                  {THEMES.length} curated themes ({lightCount} light, {darkCount} dark)
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
                 <div className="relative flex-1 sm:flex-initial">
                   <Search
-                    size={13}
-                    className="absolute left-2.5 top-1/2 -translate-y-1/2 text-stone-400 dark:text-slate-500"
+                    size={14}
+                    strokeWidth={1.6}
+                    className="absolute left-2.5 top-1/2 -translate-y-1/2"
+                    style={{ color: 'var(--text-muted)' }}
                   />
                   <input
                     type="search"
                     value={themeSearch}
                     onChange={(e) => setThemeSearch(e.target.value)}
-                    placeholder="Search themes..."
+                    placeholder="Search themes"
                     aria-label="Search themes"
-                    className="w-full sm:w-40 pl-8 pr-2.5 py-1.5 rounded-xl bg-stone-100 dark:bg-slate-800 border border-stone-200/80 dark:border-slate-700 text-xs font-medium text-stone-800 dark:text-slate-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+                    className="surface-raised w-full sm:w-44 h-9 pl-8 pr-2.5 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/40"
+                    style={{ color: 'var(--text-primary)' }}
                   />
                 </div>
 
-                <div className="inline-flex p-0.5 rounded-xl bg-stone-200/75 dark:bg-slate-800 border border-stone-300/60 dark:border-slate-700">
+                <div className="surface-raised inline-flex p-0.5 rounded-lg">
                   {(
                     [
                       { id: 'all', label: `All (${THEMES.length})` },
@@ -555,12 +617,15 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                         key={item.id}
                         type="button"
                         onClick={() => setThemeFilter(item.id)}
-                        className={`px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                        className="px-2.5 h-8 rounded-md text-xs font-medium transition-colors duration-150 cursor-pointer"
+                        style={
                           selected
-                            ? 'text-white shadow-xs'
-                            : 'text-stone-600 dark:text-slate-400 hover:text-stone-900 dark:hover:text-slate-100'
-                        }`}
-                        style={selected ? accentStyle : undefined}
+                            ? {
+                                backgroundColor: 'var(--text-primary)',
+                                color: 'var(--bg-page)',
+                              }
+                            : { color: 'var(--text-secondary)' }
+                        }
                       >
                         {item.label}
                       </button>
@@ -571,7 +636,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             </div>
 
             {filteredThemes.length === 0 ? (
-              <div className="py-10 text-center text-xs text-stone-500 dark:text-slate-400">
+              <div className="py-10 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
                 No themes matched &ldquo;{themeSearch}&rdquo;. Try another keyword.
               </div>
             ) : (
@@ -584,26 +649,25 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                       type="button"
                       onClick={() => onSelectTheme(theme.id)}
                       aria-pressed={isSelected}
-                      className={`group relative flex flex-col gap-2.5 p-3 rounded-2xl border text-left transition-all cursor-pointer ${
-                        isSelected
-                          ? 'bg-stone-50 dark:bg-slate-800/90 shadow-md scale-[1.01]'
-                          : 'bg-white/70 dark:bg-slate-900/60 hover:bg-white dark:hover:bg-slate-800/80 border-stone-200/90 dark:border-slate-800'
-                      }`}
-                      style={
-                        isSelected
-                          ? {
-                              borderColor: theme.accentFrom,
-                              boxShadow: `0 0 0 2px ${theme.accentFrom}44`,
-                            }
-                          : undefined
-                      }
+                      className="flex flex-col gap-2.5 p-3 rounded-xl text-left transition-colors duration-150 cursor-pointer"
+                      style={{
+                        backgroundColor: isSelected
+                          ? 'var(--surface-raised)'
+                          : 'var(--surface-subtle)',
+                        border: isSelected
+                          ? `1px solid ${theme.accentFrom}`
+                          : '1px solid var(--border-hairline)',
+                      }}
                     >
                       <div
-                        className="w-full rounded-xl p-2 border border-black/10 dark:border-white/10"
-                        style={{ backgroundColor: theme.pageBg }}
+                        className="w-full rounded-lg p-2"
+                        style={{
+                          backgroundColor: theme.pageBg,
+                          border: '1px solid rgba(128,128,128,0.16)',
+                        }}
                       >
                         <div
-                          className="grid grid-cols-4 gap-1.5 p-1.5 rounded-lg"
+                          className="grid grid-cols-4 gap-1.5 p-1.5 rounded-md"
                           style={{ backgroundColor: theme.boardBg }}
                         >
                           {PREVIEW_VALUES.map((val) => {
@@ -611,7 +675,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                             return (
                               <span
                                 key={val}
-                                className={`h-7 ${previewTileRadius} ${previewFontClass} flex items-center justify-center text-[10px] font-black`}
+                                className={`h-7 ${previewTileRadius} ${previewFontClass} flex items-center justify-center text-[11px] font-bold tabular-nums`}
                                 style={{
                                   background: swatch.background,
                                   color: swatch.color,
@@ -626,33 +690,37 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-sm font-extrabold text-stone-800 dark:text-slate-100 truncate">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className="text-sm font-medium truncate"
+                              style={{ color: 'var(--text-primary)' }}
+                            >
                               {theme.name}
                             </span>
                             <span
-                              className={`text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-full ${
-                                theme.isDark
-                                  ? 'bg-slate-800 text-slate-300 dark:bg-slate-700'
-                                  : 'bg-amber-100 text-amber-800'
-                              }`}
+                              className="text-xs shrink-0"
+                              style={{ color: 'var(--text-muted)' }}
                             >
                               {theme.isDark ? 'Dark' : 'Light'}
                             </span>
                           </div>
-                          <p className="text-[11px] text-stone-500 dark:text-slate-400 truncate mt-0.5">
+                          <p
+                            className="text-xs truncate mt-0.5"
+                            style={{ color: 'var(--text-muted)' }}
+                          >
                             {theme.tagline}
                           </p>
                         </div>
 
                         {isSelected && (
                           <span
-                            className="w-6 h-6 rounded-full flex items-center justify-center text-white shrink-0 shadow-sm"
+                            className="w-5 h-5 rounded-md flex items-center justify-center shrink-0"
                             style={{
-                              backgroundImage: `linear-gradient(135deg, ${theme.accentFrom}, ${theme.accentTo})`,
+                              backgroundColor: theme.accentFrom,
+                              color: theme.isDark ? '#0f1115' : '#ffffff',
                             }}
                           >
-                            <Check size={13} />
+                            <Check size={12} strokeWidth={2.25} />
                           </span>
                         )}
                       </div>
@@ -666,78 +734,66 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
         {/* TAB 2: GAMEPLAY */}
         {activeTab === 'gameplay' && (
-          <section className="rounded-3xl p-4 sm:p-5 bg-white/85 dark:bg-slate-900/85 border border-stone-200/90 dark:border-slate-800 shadow-lg backdrop-blur-md space-y-2.5">
+          <section className="surface-card rounded-2xl p-4 sm:p-5 space-y-2.5">
             <div className="mb-2">
-              <h3 className="text-base font-extrabold text-stone-800 dark:text-slate-100">
+              <h3 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
                 Gameplay &amp; Control Preferences
               </h3>
-              <p className="text-xs text-stone-500 dark:text-slate-400">
+              <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
                 Customize move speed, swipe thresholds, endless play, hints, and confirmations.
               </p>
             </div>
 
             <SettingToggleRow
-              icon={<FastForward size={16} />}
+              icon={<FastForward size={15} strokeWidth={1.6} />}
               title="Auto-Continue Past 2048"
               description="Play the 2048 victory fanfare without pausing gameplay with the Victory modal."
               checked={settings.autoContinue2048}
               onChange={(val) => onUpdateSetting('autoContinue2048', val)}
-              accentFrom={activeTheme.accentFrom}
-              accentTo={activeTheme.accentTo}
             />
 
             <SettingToggleRow
-              icon={<AlertTriangle size={16} />}
+              icon={<AlertTriangle size={15} strokeWidth={1.6} />}
               title="Confirm Before Restart"
               description="Ask for confirmation before resetting an active board with score or moves."
               checked={settings.confirmRestart}
               onChange={(val) => onUpdateSetting('confirmRestart', val)}
-              accentFrom={activeTheme.accentFrom}
-              accentTo={activeTheme.accentTo}
             />
 
             <SettingToggleRow
-              icon={<Lightbulb size={16} />}
+              icon={<Lightbulb size={15} strokeWidth={1.6} />}
               title="Smart AI Hints (H Key)"
               description="Show the Hint button and enable pressing H for Expectimax best-move suggestions."
               checked={settings.hintsEnabled}
               onChange={(val) => onUpdateSetting('hintsEnabled', val)}
-              accentFrom={activeTheme.accentFrom}
-              accentTo={activeTheme.accentTo}
             />
 
             <SettingToggleRow
-              icon={<Keyboard size={16} />}
+              icon={<Keyboard size={15} strokeWidth={1.6} />}
               title="WASD Keyboard Controls"
               description="Move tiles using W / A / S / D keys in addition to Arrow keys."
               checked={settings.wasdEnabled}
               onChange={(val) => onUpdateSetting('wasdEnabled', val)}
-              accentFrom={activeTheme.accentFrom}
-              accentTo={activeTheme.accentTo}
             />
 
             <SettingToggleRow
-              icon={<Sparkles size={16} />}
-              title="Tile Slide &amp; Merge Animations"
-              description="Enable smooth sliding transitions, spawn bounce, and merge pop animations."
+              icon={<Layers size={15} strokeWidth={1.6} />}
+              title="Tile Slide & Merge Animations"
+              description="Enable smooth sliding transitions, spawn transitions, and merge animations."
               checked={settings.animationsEnabled}
               onChange={(val) => onUpdateSetting('animationsEnabled', val)}
-              accentFrom={activeTheme.accentFrom}
-              accentTo={activeTheme.accentTo}
             />
 
             <SettingToggleRow
-              icon={<PartyPopper size={16} />}
+              icon={<PartyPopper size={15} strokeWidth={1.6} />}
               title="2048 Confetti Celebration"
-              description="Launch colorful confetti particles across the screen when reaching 2048."
+              description="Launch confetti particles across the screen when reaching 2048."
               checked={settings.confettiEnabled}
               onChange={(val) => onUpdateSetting('confettiEnabled', val)}
-              accentFrom={activeTheme.accentFrom}
-              accentTo={activeTheme.accentTo}
             />
 
             <SettingSegmentedRow<AnimationSpeed>
-              icon={<Gauge size={16} />}
+              icon={<Gauge size={15} strokeWidth={1.6} />}
               title="Tile Animation Speed"
               description="Adjust slide transition cadence and move cooldown."
               value={settings.animationSpeed}
@@ -747,11 +803,23 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 { id: 'smooth', label: 'Smooth' },
               ]}
               onChange={(val) => onUpdateSetting('animationSpeed', val)}
-              accentStyle={accentStyle}
+            />
+
+            <SettingSegmentedRow<AutoPlaySpeed>
+              icon={<Bot size={15} strokeWidth={1.6} />}
+              title="AI Auto-Pilot Speed"
+              description="Control how quickly the Expectimax solver makes moves when AI Play is active."
+              value={settings.autoPlaySpeed}
+              options={[
+                { id: 'normal', label: 'Normal' },
+                { id: 'fast', label: 'Fast' },
+                { id: 'turbo', label: 'Turbo' },
+              ]}
+              onChange={(val) => onUpdateSetting('autoPlaySpeed', val)}
             />
 
             <SettingSegmentedRow<SwipeSensitivity>
-              icon={<Hand size={16} />}
+              icon={<Hand size={15} strokeWidth={1.6} />}
               title="Touch Swipe Sensitivity"
               description="Distance needed on touchscreens to trigger a swipe move."
               value={settings.swipeSensitivity}
@@ -761,44 +829,48 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 { id: 'high', label: 'High' },
               ]}
               onChange={(val) => onUpdateSetting('swipeSensitivity', val)}
-              accentStyle={accentStyle}
             />
           </section>
         )}
 
         {/* TAB 3: VISUALS & AUDIO */}
         {activeTab === 'visuals' && (
-          <section className="rounded-3xl p-4 sm:p-5 bg-white/85 dark:bg-slate-900/85 border border-stone-200/90 dark:border-slate-800 shadow-lg backdrop-blur-md space-y-2.5">
+          <section className="surface-card rounded-2xl p-4 sm:p-5 space-y-2.5">
             <div className="mb-2">
-              <h3 className="text-base font-extrabold text-stone-800 dark:text-slate-100">
+              <h3 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
                 Visual Style, Audio &amp; Layout
               </h3>
-              <p className="text-xs text-stone-500 dark:text-slate-400">
+              <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
                 Tune audio volume, board geometry, typography, contrast, and visible cards.
               </p>
             </div>
 
             <SettingToggleRow
-              icon={<Volume2 size={16} />}
+              icon={<Volume2 size={15} strokeWidth={1.6} />}
               title="Sound Effects"
               description="Play synthesized tile slide whooshes, merge chimes, and victory fanfare."
               checked={settings.soundEnabled}
               onChange={(val) => onUpdateSetting('soundEnabled', val)}
-              accentFrom={activeTheme.accentFrom}
-              accentTo={activeTheme.accentTo}
             />
 
             {/* Master Volume Slider + Test Button */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-white/80 dark:bg-slate-900/75 border border-stone-200/80 dark:border-slate-800">
+            <div className="surface-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl">
               <div className="flex items-start gap-3">
-                <div className="p-2 rounded-xl bg-stone-100 dark:bg-slate-800 text-stone-600 dark:text-slate-300 shrink-0 mt-0.5">
-                  <Volume2 size={16} />
+                <div
+                  className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5"
+                  style={{
+                    backgroundColor: 'var(--surface-raised)',
+                    color: 'var(--text-secondary)',
+                    border: '1px solid var(--border-hairline)',
+                  }}
+                >
+                  <Volume2 size={15} strokeWidth={1.6} />
                 </div>
                 <div>
-                  <p className="text-sm font-bold text-stone-800 dark:text-slate-100">
+                  <p className="text-sm font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>
                     Master Sound Volume ({settings.soundVolume}%)
                   </p>
-                  <p className="text-xs text-stone-500 dark:text-slate-400">
+                  <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
                     Scale synthesized sound loudness from subtle (10%) to full (100%).
                   </p>
                 </div>
@@ -819,29 +891,44 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 <button
                   type="button"
                   onClick={handleTestSound}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold text-white shadow-xs hover:opacity-95 cursor-pointer"
-                  style={accentStyle}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium hover:opacity-90 cursor-pointer"
+                  style={{
+                    backgroundColor: 'var(--text-primary)',
+                    color: 'var(--bg-page)',
+                  }}
                 >
-                  <Play size={12} />
+                  <Play size={12} strokeWidth={1.75} />
                   Test
                 </button>
               </div>
             </div>
 
             <SettingToggleRow
-              icon={<Vibrate size={16} />}
+              icon={<Vibrate size={15} strokeWidth={1.6} />}
               title="Haptic Vibration"
               description="Subtle mobile vibration feedback on merges, milestones, and game over."
               checked={settings.hapticsEnabled}
               onChange={(val) => onUpdateSetting('hapticsEnabled', val)}
-              accentFrom={activeTheme.accentFrom}
-              accentTo={activeTheme.accentTo}
+            />
+
+            <SettingSegmentedRow<TileSkin>
+              icon={<Atom size={15} strokeWidth={1.6} />}
+              title="Tile Label Skin"
+              description="Display classic numbers, 2ⁿ exponents, periodic elements, or cosmic ranks."
+              value={settings.tileSkin}
+              options={[
+                { id: 'numbers', label: 'Numbers' },
+                { id: 'exponents', label: '2ⁿ' },
+                { id: 'elements', label: 'Elements' },
+                { id: 'cosmic', label: 'Cosmic' },
+              ]}
+              onChange={(val) => onUpdateSetting('tileSkin', val)}
             />
 
             <SettingSegmentedRow<TileShape>
-              icon={<Square size={16} />}
+              icon={<Square size={15} strokeWidth={1.6} />}
               title="Tile Corner Shape"
-              description="Choose sharp minimalist corners, classic rounded, or soft pill shapes."
+              description="Choose sharp corners, rounded corners, or soft pill shapes."
               value={settings.tileShape}
               options={[
                 { id: 'sharp', label: 'Sharp' },
@@ -849,13 +936,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 { id: 'pill', label: 'Pill' },
               ]}
               onChange={(val) => onUpdateSetting('tileShape', val)}
-              accentStyle={accentStyle}
             />
 
             <SettingSegmentedRow<TileFont>
-              icon={<Type size={16} />}
+              icon={<Type size={15} strokeWidth={1.6} />}
               title="Tile Typography"
-              description="Switch tile numbers between modern Sans, arcade Mono, or classic Serif."
+              description="Switch tile numbers between Sans, Mono, or Serif."
               value={settings.tileFont}
               options={[
                 { id: 'sans', label: 'Sans' },
@@ -863,77 +949,70 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 { id: 'serif', label: 'Serif' },
               ]}
               onChange={(val) => onUpdateSetting('tileFont', val)}
-              accentStyle={accentStyle}
             />
 
             <SettingToggleRow
-              icon={<Eye size={16} />}
+              icon={<Eye size={15} strokeWidth={1.6} />}
               title="High-Contrast Tile Borders"
               description="Add sharp contrast outlines around tiles for crisp readability across every theme."
               checked={settings.highContrastTiles}
               onChange={(val) => onUpdateSetting('highContrastTiles', val)}
-              accentFrom={activeTheme.accentFrom}
-              accentTo={activeTheme.accentTo}
             />
 
             <SettingToggleRow
-              icon={<SunMedium size={16} />}
+              icon={<SunMedium size={15} strokeWidth={1.6} />}
               title="Ambient Glow Aura"
-              description="Display the subtle radial theme glow behind the game board."
+              description="Show a subtle milestone glow around 2048 and higher tiles on the board."
               checked={settings.ambientGlowEnabled}
               onChange={(val) => onUpdateSetting('ambientGlowEnabled', val)}
-              accentFrom={activeTheme.accentFrom}
-              accentTo={activeTheme.accentTo}
             />
 
             <SettingToggleRow
-              icon={<Crown size={16} />}
+              icon={<Crown size={15} strokeWidth={1.6} />}
               title="Biggest Block Side Card"
-              description="Show peak tile showcase, 2048 progress bar, and live spawning pool."
+              description="Show peak tile showcase, goal progress bar, and live spawning pool."
               checked={settings.showBiggestBlockCard}
               onChange={(val) => onUpdateSetting('showBiggestBlockCard', val)}
-              accentFrom={activeTheme.accentFrom}
-              accentTo={activeTheme.accentTo}
             />
 
             <SettingToggleRow
-              icon={<Trophy size={16} />}
+              icon={<Trophy size={15} strokeWidth={1.6} />}
               title="Top Highscores Side Card"
               description="Show live Top-3 leaderboard next to the board."
               checked={settings.showHighscoresCard}
               onChange={(val) => onUpdateSetting('showHighscoresCard', val)}
-              accentFrom={activeTheme.accentFrom}
-              accentTo={activeTheme.accentTo}
             />
 
             <SettingToggleRow
-              icon={<Clock size={16} />}
+              icon={<Clock size={15} strokeWidth={1.6} />}
               title="Game Timer (MM:SS)"
               description="Display elapsed game time in the stats bar above the board."
               checked={settings.showTimer}
               onChange={(val) => onUpdateSetting('showTimer', val)}
-              accentFrom={activeTheme.accentFrom}
-              accentTo={activeTheme.accentTo}
             />
 
             <SettingToggleRow
-              icon={<Zap size={16} />}
+              icon={<Zap size={15} strokeWidth={1.6} />}
               title="Floating Score Popups"
-              description="Show animated +points badges above the Score card on merges."
+              description="Show animated +points indicators above the Score card on merges."
               checked={settings.showScorePopups}
               onChange={(val) => onUpdateSetting('showScorePopups', val)}
-              accentFrom={activeTheme.accentFrom}
-              accentTo={activeTheme.accentTo}
             />
 
             <SettingToggleRow
-              icon={<Keyboard size={16} />}
+              icon={<Keyboard size={15} strokeWidth={1.6} />}
               title="Footer Controls Tip"
-              description="Show the swipe & keyboard shortcut reminder beneath the board."
+              description="Show the swipe and keyboard shortcut keycaps alongside the board."
               checked={settings.showKeyboardHint}
               onChange={(val) => onUpdateSetting('showKeyboardHint', val)}
-              accentFrom={activeTheme.accentFrom}
-              accentTo={activeTheme.accentTo}
+            />
+
+            <SettingToggleRow
+              icon={<Gamepad2 size={15} strokeWidth={1.6} />}
+              title="On-Screen D-Pad Controls"
+              description="Display clickable directional arrow buttons below the board for mouse or touch."
+              checked={settings.showDPad}
+              onChange={(val) => onUpdateSetting('showDPad', val)}
             />
           </section>
         )}
@@ -942,19 +1021,26 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         {activeTab === 'data' && (
           <section className="space-y-4">
             {/* Account & Sync Card */}
-            <div className="rounded-3xl p-4 sm:p-5 bg-white/85 dark:bg-slate-900/85 border border-stone-200/90 dark:border-slate-800 shadow-lg backdrop-blur-md">
+            <div className="surface-card rounded-2xl p-4 sm:p-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <div className="p-2.5 rounded-2xl bg-stone-100 dark:bg-slate-800 text-stone-700 dark:text-slate-200">
-                    <Mail size={18} />
+                  <div
+                    className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
+                    style={{
+                      backgroundColor: 'var(--surface-raised)',
+                      color: 'var(--text-secondary)',
+                      border: '1px solid var(--border-hairline)',
+                    }}
+                  >
+                    <Mail size={16} strokeWidth={1.6} />
                   </div>
                   <div>
-                    <h3 className="text-sm font-extrabold text-stone-800 dark:text-slate-100">
+                    <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
                       {user ? `Signed in as ${user.displayName}` : 'Playing in Guest Mode'}
                     </h3>
-                    <p className="text-xs text-stone-500 dark:text-slate-400">
+                    <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
                       {user
-                        ? `Syncing highscores & stats (${user.email})`
+                        ? `Syncing highscores and stats (${user.email})`
                         : 'Sign in with Gmail to save scores on the global MySQL leaderboard.'}
                     </p>
                   </div>
@@ -967,8 +1053,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                       onClose();
                       onOpenLogin();
                     }}
-                    className="px-3.5 py-2 rounded-xl text-xs font-bold text-white shadow-xs hover:opacity-95 transition cursor-pointer"
-                    style={accentStyle}
+                    className="h-9 px-3.5 rounded-lg text-xs font-medium hover:opacity-90 transition-opacity cursor-pointer"
+                    style={{
+                      backgroundColor: 'var(--text-primary)',
+                      color: 'var(--bg-page)',
+                    }}
                   >
                     {user ? 'Switch Account / Sign Out' : 'Sign in with Gmail'}
                   </button>
@@ -977,40 +1066,51 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             </div>
 
             {/* Keyboard Shortcuts Cheat Sheet */}
-            <div className="rounded-3xl p-4 sm:p-5 bg-white/85 dark:bg-slate-900/85 border border-stone-200/90 dark:border-slate-800 shadow-lg backdrop-blur-md">
-              <h3 className="text-base font-extrabold text-stone-800 dark:text-slate-100 mb-3">
+            <div className="surface-card rounded-2xl p-4 sm:p-5">
+              <h3 className="text-base font-semibold mb-3" style={{ color: 'var(--text-primary)' }}>
                 Keyboard Shortcuts
               </h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                 {[
                   { keys: '↑ ↓ ← →', action: 'Slide tiles (all directions)' },
-                  { keys: 'W A S D', action: settings.wasdEnabled ? 'Alternate movement keys' : 'Disabled in Gameplay settings' },
-                  { keys: 'H', action: settings.hintsEnabled ? 'Suggest best next move (Hint)' : 'Disabled in Gameplay settings' },
-                  { keys: 'Ctrl + Z / ⌘ + Z', action: 'Undo last move (Standard mode)' },
-                  { keys: 'Esc', action: 'Close Settings or open modals' },
+                  {
+                    keys: 'W A S D',
+                    action: settings.wasdEnabled
+                      ? 'Alternate movement keys'
+                      : 'Disabled in Gameplay settings',
+                  },
+                  {
+                    keys: 'H',
+                    action: settings.hintsEnabled
+                      ? 'Suggest best next move (Hint)'
+                      : 'Disabled in Gameplay settings',
+                  },
+                  { keys: 'Space', action: 'Start / Stop AI Auto-Pilot Solver' },
+                  { keys: '1 / 2 / 3', action: 'Arcade Power-Ups (Hammer / Swap / Freeze)' },
+                  { keys: 'R', action: 'Open Run Replay & Mistake Review' },
+                  { keys: 'M / T', action: 'Mute sound (M) · Light/Dark theme (T)' },
+                  { keys: 'Ctrl + Z / Esc', action: 'Undo move · Close open modal / Settings' },
                 ].map((item) => (
                   <div
                     key={item.keys}
-                    className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200/70 dark:border-slate-700/60"
+                    className="surface-subtle flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl"
                   >
-                    <span className="text-stone-600 dark:text-slate-300 font-medium">
+                    <span className="font-medium" style={{ color: 'var(--text-secondary)' }}>
                       {item.action}
                     </span>
-                    <kbd className="px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-700 font-mono text-[11px] font-bold text-stone-800 dark:text-slate-200 shrink-0">
-                      {item.keys}
-                    </kbd>
+                    <kbd className="keycap shrink-0">{item.keys}</kbd>
                   </div>
                 ))}
               </div>
             </div>
 
             {/* Backup & Reset Local Data */}
-            <div className="rounded-3xl p-4 sm:p-5 bg-white/85 dark:bg-slate-900/85 border border-stone-200/90 dark:border-slate-800 shadow-lg backdrop-blur-md space-y-3">
+            <div className="surface-card rounded-2xl p-4 sm:p-5 space-y-3">
               <div>
-                <h3 className="text-base font-extrabold text-stone-800 dark:text-slate-100">
+                <h3 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
                   Local Data Management
                 </h3>
-                <p className="text-xs text-stone-500 dark:text-slate-400">
+                <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
                   Export your local best scores, stats, and preferences or clear saved browser data.
                 </p>
               </div>
@@ -1020,26 +1120,45 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   <button
                     type="button"
                     onClick={handleExport}
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold bg-stone-100 hover:bg-stone-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-stone-700 dark:text-slate-200 border border-stone-200 dark:border-slate-700 transition cursor-pointer"
+                    className="surface-raised inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg text-xs font-medium hover:opacity-85 transition-opacity cursor-pointer"
+                    style={{ color: 'var(--text-primary)' }}
                   >
-                    <Download size={14} />
+                    <Download size={14} strokeWidth={1.6} />
                     <span>Export Backup JSON</span>
                   </button>
+                )}
+
+                {onImportBackup && (
+                  <label
+                    className="surface-raised inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg text-xs font-medium hover:opacity-85 transition-opacity cursor-pointer"
+                    style={{ color: 'var(--text-primary)' }}
+                  >
+                    <Upload size={14} strokeWidth={1.6} />
+                    <span>Import Backup JSON</span>
+                    <input
+                      type="file"
+                      accept=".json,application/json"
+                      onChange={handleImportFile}
+                      className="sr-only"
+                    />
+                  </label>
                 )}
 
                 {onClearLocalScores && (
                   <button
                     type="button"
                     onClick={handleClearScores}
-                    className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                    className={`inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                       confirmClearData
-                        ? 'bg-red-600 hover:bg-red-700 text-white shadow-sm'
+                        ? 'bg-red-600 hover:bg-red-700 text-white'
                         : 'bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 border border-red-500/25'
                     }`}
                   >
-                    <Trash2 size={14} />
+                    <Trash2 size={14} strokeWidth={1.6} />
                     <span>
-                      {confirmClearData ? 'Click Again to Confirm Clear' : 'Clear Local Scores & Boards'}
+                      {confirmClearData
+                        ? 'Click Again to Confirm Clear'
+                        : 'Clear Local Scores & Boards'}
                     </span>
                   </button>
                 )}
@@ -1048,7 +1167,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   <button
                     type="button"
                     onClick={() => setConfirmClearData(false)}
-                    className="px-3 py-2.5 rounded-xl text-xs font-semibold text-stone-500 hover:text-stone-700 dark:text-slate-400 dark:hover:text-slate-200 cursor-pointer"
+                    className="h-9 px-3 rounded-lg text-xs font-medium cursor-pointer"
+                    style={{ color: 'var(--text-muted)' }}
                   >
                     Cancel
                   </button>

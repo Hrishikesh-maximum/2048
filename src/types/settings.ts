@@ -22,6 +22,8 @@ export type SwipeSensitivity = 'low' | 'medium' | 'high';
 export type AnimationSpeed = 'fast' | 'normal' | 'smooth';
 export type TileShape = 'rounded' | 'sharp' | 'pill';
 export type TileFont = 'sans' | 'mono' | 'serif';
+export type TileSkin = 'numbers' | 'exponents' | 'elements' | 'cosmic';
+export type AutoPlaySpeed = 'normal' | 'fast' | 'turbo';
 
 export interface TileSwatch {
   background: string;
@@ -81,8 +83,11 @@ export interface AppSettings {
   showBiggestBlockCard: boolean;
   showHighscoresCard: boolean;
   showKeyboardHint: boolean;
+  showDPad: boolean;
   highContrastTiles: boolean;
   tileShape: TileShape;
   tileFont: TileFont;
+  tileSkin: TileSkin;
+  autoPlaySpeed: AutoPlaySpeed;
   swipeSensitivity: SwipeSensitivity;
 }

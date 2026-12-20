@@ -11,6 +11,7 @@ const API_ROUTE_MAP: Record<string, string> = {
   '/api/auth/logout': '/api/auth/logout.ts',
   '/api/scores': '/api/scores.ts',
   '/api/stats': '/api/stats.ts',
+  '/api/profile': '/api/profile.ts',
 }
 
 function localApiPlugin(): Plugin {

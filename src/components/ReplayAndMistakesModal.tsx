@@ -1,0 +1,449 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  X,
+  Play,
+  Pause,
+  SkipBack,
+  SkipForward,
+  Film,
+  BrainCircuit,
+  ArrowUpRight,
+  Snowflake,
+  BrickWall,
+} from 'lucide-react';
+import type {
+  CompactTileSnapshot,
+  GridCell,
+  GridSize,
+  ReplayEvent,
+  SpawnMode,
+} from '../types/game';
+import type { ThemeDefinition, TileFont, TileShape, TileSkin } from '../types/settings';
+import { analyzeTopMistakes, reconstructReplayFrames } from '../utils/replayAndAnalysis';
+import {
+  getBoardShapeClass,
+  getTileFontClass,
+  getTileShapeClass,
+  getTileStyle,
+} from '../utils/tileColors';
+import { formatTileDisplay } from '../utils/tileSkins';
+
+interface ReplayAndMistakesModalProps {
+  isOpen: boolean;
+  initialTab?: 'replay' | 'mistakes';
+  customTitle?: string;
+  onClose: () => void;
+  initialTiles: CompactTileSnapshot[];
+  replayEvents: ReplayEvent[];
+  gridSize: GridSize;
+  spawnMode: SpawnMode;
+  blockedCells?: GridCell[];
+  activeTheme: ThemeDefinition;
+  tileShape: TileShape;
+  tileFont: TileFont;
+  tileSkin: TileSkin;
+  highContrast: boolean;
+}
+
+export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
+  isOpen,
+  initialTab = 'replay',
+  customTitle,
+  onClose,
+  initialTiles,
+  replayEvents,
+  gridSize,
+  spawnMode,
+  blockedCells = [],
+  activeTheme,
+  tileShape,
+  tileFont,
+  tileSkin,
+  highContrast,
+}) => {
+  const [tab, setTab] = useState<'replay' | 'mistakes'>(initialTab);
+  const [frameIndex, setFrameIndex] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [speedMultiplier, setSpeedMultiplier] = useState<1 | 2 | 4 | 8>(2);
+
+  const frames = useMemo(() => {
+    if (!isOpen) return [];
+    return reconstructReplayFrames(initialTiles, replayEvents, gridSize, spawnMode, blockedCells);
+  }, [isOpen, initialTiles, replayEvents, gridSize, spawnMode, blockedCells]);
+
+  const mistakes = useMemo(() => {
+    if (!isOpen) return [];
+    return analyzeTopMistakes(initialTiles, replayEvents, gridSize, spawnMode, 3, blockedCells);
+  }, [isOpen, initialTiles, replayEvents, gridSize, spawnMode, blockedCells]);
+
+  const maxFrameIdx = Math.max(0, frames.length - 1);
+  const safeFrameIndex = Math.min(frameIndex, maxFrameIdx);
+
+  useEffect(() => {
+    if (!isOpen || !isPlaying || maxFrameIdx === 0) return;
+
+    const delayMs = Math.round(600 / speedMultiplier);
+    const id = setTimeout(() => {
+      if (safeFrameIndex >= maxFrameIdx) {
+        setIsPlaying(false);
+      } else {
+        setFrameIndex(safeFrameIndex + 1);
+      }
+    }, delayMs);
+
+    return () => clearTimeout(id);
+  }, [isOpen, isPlaying, safeFrameIndex, maxFrameIdx, speedMultiplier]);
+
+  if (!isOpen) return null;
+
+  const currentFrame = frames[safeFrameIndex] ?? frames[0];
+  const boardRadius = getBoardShapeClass(tileShape);
+  const cellRadius = getTileShapeClass(tileShape, gridSize);
+  const fontClass = getTileFontClass(tileFont);
+
+  const renderTileCell = (r: number, c: number) => {
+    const isWall = blockedCells.some((w) => w.row === r && w.col === c);
+    if (isWall) {
+      return (
+        <div
+          key={`wall-${r}-${c}`}
+          className={`aspect-square ${cellRadius} flex items-center justify-center`}
+          style={{
+            backgroundColor: activeTheme.isDark
+              ? 'rgba(15, 23, 42, 0.85)'
+              : 'rgba(68, 64, 60, 0.82)',
+            color: activeTheme.isDark
+              ? 'rgba(148, 163, 184, 0.7)'
+              : 'rgba(231, 229, 228, 0.75)',
+          }}
+        >
+          <BrickWall size={12} strokeWidth={1.6} />
+        </div>
+      );
+    }
+
+    const tile = currentFrame?.tiles.find((t) => t.row === r && t.col === c);
+    if (!tile) {
+      return (
+        <div
+          key={`empty-${r}-${c}`}
+          className={`aspect-square ${cellRadius}`}
+          style={{ backgroundColor: activeTheme.cellBg }}
+        />
+      );
+    }
+
+    const style = getTileStyle(
+      tile.value,
+      activeTheme.isDark,
+      gridSize,
+      activeTheme.id,
+      highContrast,
+      tileSkin === 'numbers' && spawnMode === 'fibonacci' ? 'fibonacci' : spawnMode
+    );
+    const display = formatTileDisplay(tile.value, tileSkin, spawnMode);
+    const fontSize =
+      gridSize === 6
+        ? display.main.length >= 5
+          ? 'text-[10px]'
+          : 'text-[11px]'
+        : display.main.length >= 5
+        ? 'text-[11px]'
+        : 'text-xs sm:text-sm';
+
+    return (
+      <div
+        key={`tile-${r}-${c}`}
+        className={`relative aspect-square ${cellRadius} ${fontClass} ${fontSize} flex items-center justify-center font-bold tabular-nums select-none`}
+        style={{
+          background: style.background,
+          color: style.color,
+          border: style.border,
+          boxShadow: tile.frozen ? 'inset 0 0 0 2px #38bdf8' : undefined,
+        }}
+      >
+        <span>{display.main}</span>
+        {tile.frozen && (
+          <Snowflake size={9} className="absolute top-0.5 right-0.5 text-sky-300" />
+        )}
+        {tile.multiplier === 2 && (
+          <span className="absolute top-0.5 left-0.5 text-[8px] font-bold px-1 rounded bg-amber-300 text-stone-950">
+            2×
+          </span>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 animate-modal-backdrop"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="surface-card w-full max-w-md rounded-2xl p-6 animate-modal-card max-h-[90vh] flex flex-col"
+        style={{ boxShadow: 'var(--modal-shadow)' }}
+      >
+        {/* Header */}
+        <div
+          className="flex items-center justify-between pb-3 mb-3"
+          style={{ borderBottom: '1px solid var(--border-hairline)' }}
+        >
+          <div className="flex items-center gap-2.5">
+            <div
+              className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
+              style={{
+                backgroundColor: 'var(--surface-raised)',
+                color: 'var(--text-secondary)',
+                border: '1px solid var(--border-hairline)',
+              }}
+            >
+              {tab === 'replay' ? (
+                <Film size={16} strokeWidth={1.6} />
+              ) : (
+                <BrainCircuit size={16} strokeWidth={1.6} />
+              )}
+            </div>
+            <div>
+              <h3 className="text-base font-semibold leading-tight" style={{ color: 'var(--text-primary)' }}>
+                {customTitle || 'Run Replay & AI Review'}
+              </h3>
+              <p className="text-xs tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                {replayEvents.length} actions · {gridSize}×{gridSize} {spawnMode}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
+            style={{ color: 'var(--text-muted)' }}
+            aria-label="Close modal"
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        {/* Mode Tabs */}
+        <div className="surface-raised grid grid-cols-2 gap-1 p-1 rounded-lg mb-3">
+          <button
+            type="button"
+            onClick={() => setTab('replay')}
+            className="flex items-center justify-center gap-1.5 h-8 rounded-md text-xs font-medium transition-colors cursor-pointer"
+            style={
+              tab === 'replay'
+                ? { backgroundColor: 'var(--text-primary)', color: 'var(--bg-page)' }
+                : { color: 'var(--text-secondary)' }
+            }
+          >
+            <Film size={13} strokeWidth={1.6} />
+            <span>Match Replay</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setIsPlaying(false);
+              setTab('mistakes');
+            }}
+            className="flex items-center justify-center gap-1.5 h-8 rounded-md text-xs font-medium transition-colors cursor-pointer"
+            style={
+              tab === 'mistakes'
+                ? { backgroundColor: 'var(--text-primary)', color: 'var(--bg-page)' }
+                : { color: 'var(--text-secondary)' }
+            }
+          >
+            <BrainCircuit size={13} strokeWidth={1.6} />
+            <span>Mistake Review ({mistakes.length})</span>
+          </button>
+        </div>
+
+        {tab === 'replay' ? (
+          <div className="space-y-3 overflow-y-auto pr-0.5">
+            {currentFrame ? (
+              <>
+                <div className="surface-subtle flex items-center justify-between text-xs px-3 py-2 rounded-xl">
+                  <span className="font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>
+                    Move {safeFrameIndex} / {maxFrameIdx}
+                    <span className="ml-2" style={{ color: 'var(--accent)' }}>
+                      {currentFrame.actionLabel}
+                    </span>
+                  </span>
+                  <span
+                    className="font-mono font-semibold tabular-nums"
+                    style={{ color: 'var(--text-primary)' }}
+                  >
+                    {currentFrame.score.toLocaleString()} pts
+                  </span>
+                </div>
+
+                {/* Mini Replay Board */}
+                <div
+                  className={`w-full max-w-[280px] mx-auto grid gap-1.5 p-2.5 ${boardRadius}`}
+                  style={{
+                    backgroundColor: activeTheme.boardBg,
+                    border: '1px solid var(--border-hairline)',
+                    boxShadow: 'inset 0 2px 6px rgba(0, 0, 0, 0.1)',
+                    gridTemplateColumns: `repeat(${gridSize}, minmax(0, 1fr))`,
+                  }}
+                >
+                  {Array.from({ length: gridSize }).flatMap((_, r) =>
+                    Array.from({ length: gridSize }).map((__, c) => renderTileCell(r, c))
+                  )}
+                </div>
+
+                {/* Timeline Scrubber */}
+                <input
+                  type="range"
+                  min={0}
+                  max={maxFrameIdx}
+                  value={safeFrameIndex}
+                  onChange={(e) => {
+                    setIsPlaying(false);
+                    setFrameIndex(Number(e.target.value));
+                  }}
+                  aria-label="Replay timeline position"
+                  className="w-full cursor-pointer"
+                  style={{ accentColor: activeTheme.accentFrom }}
+                />
+
+                {/* Playback Controls */}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsPlaying(false);
+                        setFrameIndex((p) => Math.max(0, p - 1));
+                      }}
+                      disabled={safeFrameIndex === 0}
+                      className="surface-raised p-2 rounded-lg disabled:opacity-40 cursor-pointer"
+                      style={{ color: 'var(--text-primary)' }}
+                      aria-label="Previous move"
+                    >
+                      <SkipBack size={15} strokeWidth={1.6} />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (safeFrameIndex >= maxFrameIdx) {
+                          setFrameIndex(0);
+                        }
+                        setIsPlaying((p) => !p);
+                      }}
+                      disabled={maxFrameIdx === 0}
+                      className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg text-xs font-medium hover:opacity-90 disabled:opacity-40 cursor-pointer"
+                      style={{
+                        backgroundColor: 'var(--text-primary)',
+                        color: 'var(--bg-page)',
+                      }}
+                    >
+                      {isPlaying ? <Pause size={14} /> : <Play size={14} />}
+                      <span>{isPlaying ? 'Pause' : 'Play'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsPlaying(false);
+                        setFrameIndex((p) => Math.min(maxFrameIdx, p + 1));
+                      }}
+                      disabled={safeFrameIndex >= maxFrameIdx}
+                      className="surface-raised p-2 rounded-lg disabled:opacity-40 cursor-pointer"
+                      style={{ color: 'var(--text-primary)' }}
+                      aria-label="Next move"
+                    >
+                      <SkipForward size={15} strokeWidth={1.6} />
+                    </button>
+                  </div>
+
+                  <div className="surface-raised inline-flex p-0.5 rounded-lg">
+                    {([1, 2, 4, 8] as const).map((spd) => (
+                      <button
+                        key={spd}
+                        type="button"
+                        onClick={() => setSpeedMultiplier(spd)}
+                        className="px-2 py-1 rounded-md text-xs font-medium tabular-nums cursor-pointer"
+                        style={
+                          speedMultiplier === spd
+                            ? { backgroundColor: 'var(--text-primary)', color: 'var(--bg-page)' }
+                            : { color: 'var(--text-secondary)' }
+                        }
+                      >
+                        {spd}×
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <p className="py-8 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
+                Make a few moves first to generate a replay timeline.
+              </p>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-2.5 overflow-y-auto pr-0.5">
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              Expectimax heuristic review comparing your played direction against the highest-scoring option at key turns.
+            </p>
+
+            {mistakes.length === 0 ? (
+              <div className="surface-subtle py-6 px-4 text-center rounded-xl space-y-1">
+                <p className="text-sm font-medium text-emerald-600 dark:text-emerald-400">
+                  Clean run — no major blunders
+                </p>
+                <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                  Play more moves or try larger boards for deeper Expectimax analysis.
+                </p>
+              </div>
+            ) : (
+              mistakes.map((mistake, idx) => (
+                <div
+                  key={`${mistake.moveNumber}-${idx}`}
+                  className="surface-subtle p-3 rounded-xl flex items-center justify-between gap-3"
+                >
+                  <div>
+                    <div className="flex items-center gap-2 mb-0.5">
+                      <span className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
+                        Move #{mistake.moveNumber}
+                      </span>
+                      <span className="font-mono text-[11px] font-medium px-1.5 py-0.5 rounded bg-red-500/12 text-red-600 dark:text-red-400 tabular-nums">
+                        -{mistake.evalDelta} eval
+                      </span>
+                    </div>
+                    <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                      Played <span className="font-semibold text-red-500">{mistake.playedDir}</span> · AI preferred{' '}
+                      <span className="font-semibold text-emerald-600 dark:text-emerald-400">{mistake.bestDir}</span>
+                    </p>
+                    <p className="text-[11px] tabular-nums mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                      Score before turn: {mistake.scoreBefore.toLocaleString()}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsPlaying(false);
+                      setFrameIndex(Math.max(0, mistake.moveNumber - 1));
+                      setTab('replay');
+                    }}
+                    className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg text-xs font-medium shrink-0 hover:opacity-90 cursor-pointer"
+                    style={{
+                      backgroundColor: 'var(--text-primary)',
+                      color: 'var(--bg-page)',
+                    }}
+                  >
+                    <span>Inspect</span>
+                    <ArrowUpRight size={12} />
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

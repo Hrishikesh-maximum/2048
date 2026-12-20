@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { getBestMoveHint } from './hintAI';
+import { getBestMoveHint, scoreCandidateMoves } from './hintAI';
 import type { Tile } from '../types/game';
 
 describe('Smart Hint AI', () => {
@@ -38,5 +38,16 @@ describe('Smart Hint AI', () => {
       }
     }
     expect(getBestMoveHint(fullGrid, 4)).toBeNull();
+  });
+
+  it('enforces positive-integer depthOverride bounds so recursion always terminates', () => {
+    const tiles: Tile[] = [
+      { id: '1', value: 2, row: 0, col: 0 },
+      { id: '2', value: 2, row: 0, col: 1 },
+    ];
+    for (const depth of [0, -2, 1.75, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const scored = scoreCandidateMoves(tiles, 4, 'progressive', depth);
+      expect(scored.length).toBeGreaterThan(0);
+    }
   });
 });

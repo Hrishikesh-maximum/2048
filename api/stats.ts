@@ -38,6 +38,28 @@ function isPowerOfTwo(n: number): boolean {
   return Number.isSafeInteger(n) && n >= 2 && Number.isInteger(Math.log2(n));
 }
 
+const VALID_FIBONACCI_TILES = (() => {
+  const set = new Set<number>();
+  let a = 1;
+  let b = 2;
+  while (b <= 134_217_728) {
+    set.add(b);
+    const next = a + b;
+    a = b;
+    b = next;
+  }
+  return set;
+})();
+
+function isValidStatsBiggestTile(n: number): boolean {
+  return (
+    Number.isSafeInteger(n) &&
+    n >= 2 &&
+    n <= 134_217_728 &&
+    (isPowerOfTwo(n) || VALID_FIBONACCI_TILES.has(n))
+  );
+}
+
 export default async function handler(
   req: IncomingMessage,
   res: ServerResponse
@@ -142,9 +164,11 @@ export default async function handler(
       wins2048 < 0 ||
       wins2048 > 1_000_000 ||
       (fastestWinSeconds !== null &&
-        (!Number.isFinite(fastestWinSeconds) ||
+        (wins2048 <= 0 ||
+          !Number.isFinite(fastestWinSeconds) ||
           fastestWinSeconds < 0 ||
           fastestWinSeconds > 1_000_000)) ||
+      (wins2048 > 0 && biggestTile < 2048) ||
       !Number.isFinite(totalScore) ||
       totalScore < 0 ||
       totalScore > 10_000_000_000 ||
@@ -156,7 +180,7 @@ export default async function handler(
       bestScore > 100_000_000 ||
       !Number.isFinite(biggestTile) ||
       biggestTile > 134_217_728 ||
-      !isPowerOfTwo(biggestTile)
+      !isValidStatsBiggestTile(biggestTile)
     ) {
       sendJson(res, 400, { ok: false, error: 'Invalid player stats payload.' });
       return;

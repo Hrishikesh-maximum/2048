@@ -318,4 +318,601 @@ describe('Defensive Security Hardening', () => {
     expect(mock3.getStatus()).toBe(429);
     expect(mock3.getHeaders()['retry-after']).toBeDefined();
   });
+
+  it('rejects unauthenticated, cross-origin, and non-JSON requests on /api/profile', async () => {
+    const { default: profileHandler } = await import('../profile');
+
+    const unauthGet = {
+      method: 'GET',
+      headers: { host: 'localhost:5173' },
+      socket: { remoteAddress: '127.0.0.1' },
+    } as unknown as IncomingMessage;
+    const mockGet = createMockResponse();
+    await profileHandler(unauthGet, mockGet.res);
+    expect(mockGet.getStatus()).toBe(401);
+
+    const cookie = buildSessionCookie(
+      { headers: { host: 'localhost:5173' } } as unknown as IncomingMessage,
+      99,
+      'tester@gmail.com'
+    ).split(';')[0];
+
+    const csrfPost = {
+      method: 'POST',
+      headers: {
+        host: 'localhost:5173',
+        origin: 'https://evil.example',
+        cookie,
+        'content-type': 'application/json',
+      },
+      socket: { remoteAddress: '127.0.0.2' },
+    } as unknown as IncomingMessage;
+    const mockCsrf = createMockResponse();
+    await profileHandler(csrfPost, mockCsrf.res);
+    expect(mockCsrf.getStatus()).toBe(403);
+
+    const nonJsonPost = {
+      method: 'POST',
+      headers: {
+        host: 'localhost:5173',
+        origin: 'http://localhost:5173',
+        'sec-fetch-site': 'same-origin',
+        cookie,
+        'content-type': 'text/plain',
+      },
+      socket: { remoteAddress: '127.0.0.3' },
+    } as unknown as IncomingMessage;
+    const mockNonJson = createMockResponse();
+    await profileHandler(nonJsonPost, mockNonJson.res);
+    expect(mockNonJson.getStatus()).toBe(415);
+
+    const badMethod = {
+      method: 'DELETE',
+      headers: {
+        host: 'localhost:5173',
+        cookie,
+      },
+      socket: { remoteAddress: '127.0.0.4' },
+    } as unknown as IncomingMessage;
+    const mockMethod = createMockResponse();
+    await profileHandler(badMethod, mockMethod.res);
+    expect(mockMethod.getStatus()).toBe(405);
+  });
+
+  it('serializes concurrent /api/profile POST merges for the same user without losing updates', async () => {
+    const { vi } = await import('vitest');
+    vi.resetModules();
+
+    const storedProfiles = new Map<number, string>();
+    const fakePool = {
+      async getConnection() {
+        let inTx = false;
+        return {
+          async beginTransaction() {
+            inTx = true;
+          },
+          async execute(sql: string, params: unknown[]) {
+            await new Promise((r) => setTimeout(r, 12));
+            if (!inTx) throw new Error('Expected transaction');
+            if (sql.includes('INSERT IGNORE INTO user_profiles')) {
+              const userId = Number(params[0]);
+              if (!storedProfiles.has(userId)) {
+                storedProfiles.set(userId, '{}');
+              }
+              return [{ affectedRows: 1 }];
+            }
+            if (sql.includes('SELECT profile_json FROM user_profiles')) {
+              const userId = Number(params[0]);
+              const json = storedProfiles.get(userId);
+              return [json ? [{ profile_json: json }] : []];
+            }
+            if (sql.includes('UPDATE user_profiles SET profile_json')) {
+              const json = String(params[0]);
+              const userId = Number(params[1]);
+              storedProfiles.set(userId, json);
+              return [{ affectedRows: 1 }];
+            }
+            throw new Error(`Unexpected SQL: ${sql}`);
+          },
+          async commit() {
+            inTx = false;
+          },
+          async rollback() {
+            inTx = false;
+          },
+          release() {
+            // no-op
+          },
+        };
+      },
+    };
+
+    vi.doMock('./db.js', () => ({
+      DatabaseNotConfiguredError: class extends Error {},
+      getPool: async () => fakePool,
+    }));
+
+    try {
+      const { default: profileHandler } = await import('../profile');
+      const cookie = buildSessionCookie(
+        { headers: { host: 'localhost:5173' } } as unknown as IncomingMessage,
+        777,
+        'concurrent@gmail.com'
+      ).split(';')[0];
+
+      const makePostReq = (payload: Record<string, unknown>, ip: string) => {
+        const stream = new EventEmitter() as IncomingMessage;
+        stream.method = 'POST';
+        stream.headers = {
+          host: 'localhost:5173',
+          origin: 'http://localhost:5173',
+          'sec-fetch-site': 'same-origin',
+          cookie,
+          'content-type': 'application/json',
+        };
+        stream.socket = { remoteAddress: ip } as IncomingMessage['socket'];
+        setTimeout(() => {
+          stream.emit('data', Buffer.from(JSON.stringify(payload), 'utf8'));
+          stream.emit('end');
+        }, 0);
+        return stream;
+      };
+
+      const resA = createMockResponse();
+      const resB = createMockResponse();
+
+      await Promise.all([
+        profileHandler(
+          makePostReq(
+            {
+              settings: { themeId: 'dracula-velvet' },
+              achievements: { 'purist-2048': '2026-12-20T01:00:00Z' },
+              extraBests: { '2048_blitz_best_4': 1200 },
+            },
+            '198.51.100.10'
+          ),
+          resA.res
+        ),
+        profileHandler(
+          makePostReq(
+            {
+              achievements: { 'titan-6x6': '2026-12-20T02:00:00Z' },
+              extraBests: { '2048_maze_best_4': 3400 },
+            },
+            '198.51.100.11'
+          ),
+          resB.res
+        ),
+      ]);
+
+      expect(resA.getStatus()).toBe(200);
+      expect(resB.getStatus()).toBe(200);
+
+      const finalStored = JSON.parse(storedProfiles.get(777) || '{}');
+      expect(finalStored.settings).toEqual({ themeId: 'dracula-velvet' });
+      expect(finalStored.achievements).toEqual({
+        'purist-2048': '2026-12-20T01:00:00Z',
+        'titan-6x6': '2026-12-20T02:00:00Z',
+      });
+      expect(finalStored.extraBests).toEqual({
+        '2048_blitz_best_4': 1200,
+        '2048_maze_best_4': 3400,
+      });
+    } finally {
+      vi.doUnmock('./db.js');
+      vi.resetModules();
+    }
+  });
+
+  it('blocks same-site subdomains, Origin:null, missing Host, cross-site Referer, and adds API headers', () => {
+    const sameSiteReq = {
+      headers: {
+        host: 'app.example.com',
+        'sec-fetch-site': 'same-site',
+      },
+    } as unknown as IncomingMessage;
+    const mockSameSite = createMockResponse();
+    expect(verifySameOrigin(sameSiteReq, mockSameSite.res)).toBe(false);
+    expect(mockSameSite.getStatus()).toBe(403);
+    expect(mockSameSite.getHeaders()['x-frame-options']).toBe('DENY');
+    expect(mockSameSite.getHeaders()['x-content-type-options']).toBe('nosniff');
+
+    const missingHostReq = {
+      headers: {
+        origin: 'https://app.example.com',
+      },
+    } as unknown as IncomingMessage;
+    const mockMissingHost = createMockResponse();
+    expect(verifySameOrigin(missingHostReq, mockMissingHost.res)).toBe(false);
+    expect(mockMissingHost.getStatus()).toBe(403);
+
+    const nullOriginReq = {
+      headers: {
+        host: 'app.example.com',
+        origin: 'null',
+      },
+    } as unknown as IncomingMessage;
+    const mockNullOrigin = createMockResponse();
+    expect(verifySameOrigin(nullOriginReq, mockNullOrigin.res)).toBe(false);
+    expect(mockNullOrigin.getStatus()).toBe(403);
+
+    const badRefererReq = {
+      headers: {
+        host: 'app.example.com',
+        referer: 'https://evil.example/csrf.html',
+      },
+    } as unknown as IncomingMessage;
+    const mockReferer = createMockResponse();
+    expect(verifySameOrigin(badRefererReq, mockReferer.res)).toBe(false);
+    expect(mockReferer.getStatus()).toBe(403);
+  });
+
+  it('strips Unicode bidi/RLO & C1 chars and rejects oversized Cookie headers', () => {
+    const bidiName = sanitizeDisplayName('Admin\u202e\u200b\u0085User');
+    expect(bidiName).toBe('AdminUser');
+
+    const hugeCookieReq = {
+      headers: { cookie: `game2048_session=${'a'.repeat(5000)}` },
+    } as unknown as IncomingMessage;
+    expect(getSessionFromRequest(hugeCookieReq)).toBeNull();
+  });
+
+  it('rejects forged score/stats consistency bypasses, unknown profile keys, and login email floods', async () => {
+    const { vi } = await import('vitest');
+    const cookie = buildSessionCookie(
+      { headers: { host: 'localhost:5173' } } as unknown as IncomingMessage,
+      555,
+      'hardcore@gmail.com'
+    ).split(';')[0];
+
+    const { default: scoresHandler } = await import('../scores');
+    const { default: statsHandler } = await import('../stats');
+
+    const postJson = (payload: unknown, ip: string, withAuth = true) => {
+      const stream = new EventEmitter() as IncomingMessage;
+      stream.method = 'POST';
+      stream.headers = {
+        host: 'localhost:5173',
+        origin: 'http://localhost:5173',
+        'sec-fetch-site': 'same-origin',
+        'content-type': 'application/json',
+        ...(withAuth ? { cookie } : {}),
+      };
+      stream.socket = { remoteAddress: ip } as IncomingMessage['socket'];
+      setTimeout(() => {
+        stream.emit('data', Buffer.from(JSON.stringify(payload), 'utf8'));
+        stream.emit('end');
+      }, 0);
+      return stream;
+    };
+
+    // 1. Score > 0 with biggestTile < 4 or score < biggestTile (when >= 8) rejected cleanly with 400
+    const fakeScoreRes1 = createMockResponse();
+    await scoresHandler(
+      postJson({ gridSize: 4, mode: 'progressive', score: 999999, biggestTile: 2, moves: 20 }, '198.51.100.51'),
+      fakeScoreRes1.res
+    );
+    expect(fakeScoreRes1.getStatus()).toBe(400);
+
+    const fakeScoreRes2 = createMockResponse();
+    await scoresHandler(
+      postJson({ gridSize: 4, mode: 'classic', score: 100, biggestTile: 2048, moves: 10 }, '198.51.100.52'),
+      fakeScoreRes2.res
+    );
+    expect(fakeScoreRes2.getStatus()).toBe(400);
+
+    const badDailyDateRes = createMockResponse();
+    await scoresHandler(
+      postJson(
+        { gridSize: 4, mode: 'daily', dailyDate: '2026-99-99', score: 500, biggestTile: 64, moves: 30 },
+        '198.51.100.53'
+      ),
+      badDailyDateRes.res
+    );
+    expect(badDailyDateRes.getStatus()).toBe(400);
+
+    // 2. Stats claiming fastestWinSeconds without any 2048 win or win without >=2048 tile rejected with 400
+    const badStats1 = createMockResponse();
+    await statsHandler(
+      postJson(
+        {
+          gridSize: 4,
+          gamesPlayed: 5,
+          wins2048: 0,
+          fastestWinSeconds: 25,
+          totalScore: 500,
+          totalMoves: 50,
+          bestScore: 500,
+          biggestTile: 128,
+        },
+        '198.51.100.54'
+      ),
+      badStats1.res
+    );
+    expect(badStats1.getStatus()).toBe(400);
+
+    const badStats2 = createMockResponse();
+    await statsHandler(
+      postJson(
+        {
+          gridSize: 4,
+          gamesPlayed: 5,
+          wins2048: 2,
+          fastestWinSeconds: 100,
+          totalScore: 500,
+          totalMoves: 50,
+          bestScore: 500,
+          biggestTile: 64,
+        },
+        '198.51.100.55'
+      ),
+      badStats2.res
+    );
+    expect(badStats2.getStatus()).toBe(400);
+
+    // 3. Profile endpoint strips unknown settings/extraBests & dangerous keys before saving,
+    // and login endpoint enforces per-email rate limit cleanly across rotating IPs
+    vi.resetModules();
+    let capturedProfile = '';
+    class MockDbNotConfigured extends Error {}
+    vi.doMock('./db.js', () => ({
+      DatabaseNotConfiguredError: MockDbNotConfigured,
+      getPool: async () => ({
+        async getConnection() {
+          return {
+            async beginTransaction() {},
+            async execute(sql: string, params: unknown[]) {
+              if (sql.includes('SELECT profile_json')) return [[{ profile_json: '{}' }]];
+              if (sql.includes('UPDATE user_profiles')) capturedProfile = String(params[0]);
+              return [{ affectedRows: 1 }];
+            },
+            async commit() {},
+            async rollback() {},
+            release() {},
+          };
+        },
+      }),
+    }));
+    try {
+      const { default: profileHandler } = await import('../profile');
+      const profileRes = createMockResponse();
+      await profileHandler(
+        postJson(
+          JSON.parse(
+            '{"settings":{"__proto__":"evil","injectedKey":"bad","themeId":"sakura-blossom","soundVolume":75},"extraBests":{"__proto__":999,"arbitrary_bad_key":999,"2048_blitz_best_4":2100}}'
+          ),
+          '198.51.100.56'
+        ),
+        profileRes.res
+      );
+      expect(profileRes.getStatus()).toBe(200);
+      const saved = JSON.parse(capturedProfile);
+      expect(saved.settings).toEqual({ themeId: 'sakura-blossom', soundVolume: 75 });
+      expect(saved.extraBests).toEqual({ '2048_blitz_best_4': 2100 });
+      expect(Object.hasOwn(saved.settings, 'injectedKey')).toBe(false);
+      expect(Object.hasOwn(saved.extraBests, 'arbitrary_bad_key')).toBe(false);
+
+      // Mock DB not configured for login flood check so zero real DB writes happen
+      vi.resetModules();
+      vi.doMock('./db.js', () => ({
+        DatabaseNotConfiguredError: MockDbNotConfigured,
+        getPool: async () => {
+          throw new MockDbNotConfigured();
+        },
+      }));
+      const { default: loginHandler } = await import('../auth/login');
+      for (let i = 0; i < 12; i++) {
+        const r = createMockResponse();
+        await loginHandler(
+          postJson({ email: 'floodtarget@gmail.com', displayName: 'Tester' }, `198.51.101.${i + 1}`, false),
+          r.res
+        );
+      }
+      const loginRes = createMockResponse();
+      await loginHandler(
+        postJson({ email: 'floodtarget@gmail.com', displayName: 'Tester' }, '198.51.101.99', false),
+        loginRes.res
+      );
+      expect(loginRes.getStatus()).toBe(429);
+    } finally {
+      vi.doUnmock('./db.js');
+      vi.resetModules();
+    }
+  });
+
+  it('accepts Fibonacci tile values in /api/stats and prunes oldest daily keys at 40 in /api/profile', async () => {
+    const { vi } = await import('vitest');
+    const cookie = buildSessionCookie(
+      { headers: { host: 'localhost:5173' } } as unknown as IncomingMessage,
+      888,
+      'fibprofile@gmail.com'
+    ).split(';')[0];
+
+    const postJson = (payload: unknown, ip: string) => {
+      const stream = new EventEmitter() as IncomingMessage;
+      stream.method = 'POST';
+      stream.headers = {
+        host: 'localhost:5173',
+        origin: 'http://localhost:5173',
+        'sec-fetch-site': 'same-origin',
+        'content-type': 'application/json',
+        cookie,
+      };
+      stream.socket = { remoteAddress: ip } as IncomingMessage['socket'];
+      setTimeout(() => {
+        stream.emit('data', Buffer.from(JSON.stringify(payload), 'utf8'));
+        stream.emit('end');
+      }, 0);
+      return stream;
+    };
+
+    const getReq = (ip: string) =>
+      ({
+        method: 'GET',
+        headers: { host: 'localhost:5173', cookie },
+        socket: { remoteAddress: ip },
+      }) as unknown as IncomingMessage;
+
+    vi.resetModules();
+    const storedProfiles = new Map<number, string>();
+    const statsUpserts: unknown[][] = [];
+
+    class MockDbNotConfigured extends Error {}
+    vi.doMock('./db.js', () => ({
+      DatabaseNotConfiguredError: MockDbNotConfigured,
+      getPool: async () => ({
+        async execute(sql: string, params: unknown[]) {
+          if (sql.includes('INSERT INTO player_stats')) {
+            statsUpserts.push(params);
+            return [{ affectedRows: 1 }];
+          }
+          if (sql.includes('SELECT profile_json FROM user_profiles')) {
+            const json = storedProfiles.get(Number(params[0]));
+            return [json ? [{ profile_json: json }] : []];
+          }
+          throw new Error(`Unexpected pool SQL: ${sql}`);
+        },
+        async getConnection() {
+          return {
+            async beginTransaction() {},
+            async execute(sql: string, params: unknown[]) {
+              if (sql.includes('INSERT IGNORE INTO user_profiles')) {
+                const uid = Number(params[0]);
+                if (!storedProfiles.has(uid)) storedProfiles.set(uid, '{}');
+                return [{ affectedRows: 1 }];
+              }
+              if (sql.includes('SELECT profile_json')) {
+                const json = storedProfiles.get(Number(params[0]));
+                return [json ? [{ profile_json: json }] : []];
+              }
+              if (sql.includes('UPDATE user_profiles')) {
+                storedProfiles.set(Number(params[1]), String(params[0]));
+                return [{ affectedRows: 1 }];
+              }
+              return [{ affectedRows: 1 }];
+            },
+            async commit() {},
+            async rollback() {},
+            release() {},
+          };
+        },
+      }),
+    }));
+
+    try {
+      const { default: statsHandler } = await import('../stats');
+      const { default: profileHandler } = await import('../profile');
+
+      // 1. Fibonacci tiles (e.g., 377 and 2584 win) must sync cleanly without blocking subsequent stats updates
+      const fibLossRes = createMockResponse();
+      await statsHandler(
+        postJson(
+          {
+            gridSize: 4,
+            gamesPlayed: 1,
+            wins2048: 0,
+            fastestWinSeconds: null,
+            totalScore: 2200,
+            totalMoves: 120,
+            bestScore: 2200,
+            biggestTile: 377,
+          },
+          '198.51.102.10'
+        ),
+        fibLossRes.res
+      );
+      expect(fibLossRes.getStatus()).toBe(200);
+
+      const fibWinRes = createMockResponse();
+      await statsHandler(
+        postJson(
+          {
+            gridSize: 4,
+            gamesPlayed: 2,
+            wins2048: 1,
+            fastestWinSeconds: 95,
+            totalScore: 15000,
+            totalMoves: 410,
+            bestScore: 12800,
+            biggestTile: 2584,
+          },
+          '198.51.102.11'
+        ),
+        fibWinRes.res
+      );
+      expect(fibWinRes.getStatus()).toBe(200);
+      expect(statsUpserts).toHaveLength(2);
+
+      // Invalid non-power-of-two, non-Fibonacci tile still rejected cleanly with 400
+      const invalidTileRes = createMockResponse();
+      await statsHandler(
+        postJson(
+          {
+            gridSize: 4,
+            gamesPlayed: 3,
+            wins2048: 1,
+            fastestWinSeconds: 95,
+            totalScore: 15500,
+            totalMoves: 430,
+            bestScore: 12800,
+            biggestTile: 2000,
+          },
+          '198.51.102.12'
+        ),
+        invalidTileRes.res
+      );
+      expect(invalidTileRes.getStatus()).toBe(400);
+
+      // 2. Profile extraBests keeps permanent keys + newest daily keys at a consistent 40-key cap across POST and GET
+      const olderDaily: Record<string, number> = {};
+      for (let day = 1; day <= 30; day++) {
+        const dd = String(day).padStart(2, '0');
+        olderDaily[`2048_daily_best_2026-01-${dd}`] = 100 + day;
+      }
+      // Put newer daily & permanent keys AFTER older keys to ensure pruning is chronological, not insertion-order
+      for (let day = 1; day <= 15; day++) {
+        const dd = String(day).padStart(2, '0');
+        olderDaily[`2048_daily_best_2026-02-${dd}`] = 200 + day;
+      }
+      olderDaily['2048_blitz_best_4'] = 9500;
+
+      const post1 = createMockResponse();
+      await profileHandler(postJson({ extraBests: olderDaily }, '198.51.102.20'), post1.res);
+      expect(post1.getStatus()).toBe(200);
+      const post1Keys = Object.keys(post1.getJson().profile.extraBests);
+      expect(post1Keys).toHaveLength(40);
+      expect(post1.getJson().profile.extraBests['2048_blitz_best_4']).toBe(9500);
+      expect(post1.getJson().profile.extraBests['2048_daily_best_2026-02-15']).toBe(215);
+      expect(post1.getJson().profile.extraBests['2048_daily_best_2026-01-01']).toBeUndefined();
+
+      // Merging additional newer daily keys via a second POST keeps total <= 40 consistently between POST and GET
+      const post2 = createMockResponse();
+      await profileHandler(
+        postJson(
+          {
+            extraBests: {
+              '2048_daily_best_2026-03-01': 800,
+              '2048_daily_best_2026-03-02': 900,
+              '2048_maze_best_6': 7200,
+            },
+          },
+          '198.51.102.21'
+        ),
+        post2.res
+      );
+      expect(post2.getStatus()).toBe(200);
+      const post2Extra = post2.getJson().profile.extraBests;
+      expect(Object.keys(post2Extra)).toHaveLength(40);
+      expect(post2Extra['2048_daily_best_2026-03-02']).toBe(900);
+      expect(post2Extra['2048_maze_best_6']).toBe(7200);
+
+      const getRes = createMockResponse();
+      await profileHandler(getReq('198.51.102.22'), getRes.res);
+      expect(getRes.getStatus()).toBe(200);
+      expect(getRes.getJson().profile.extraBests).toEqual(post2Extra);
+    } finally {
+      vi.doUnmock('./db.js');
+      vi.resetModules();
+    }
+  });
 });

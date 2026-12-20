@@ -174,9 +174,12 @@ export default async function handler(
 
     const gridSize = parseGridSize(body.gridSize);
     const mode = parseMode(body.mode);
+    const hasExplicitDailyDate = body.dailyDate !== undefined && body.dailyDate !== null;
     const dailyDate =
       mode === 'daily'
-        ? parseDateKey(body.dailyDate) ?? new Date().toISOString().slice(0, 10)
+        ? hasExplicitDailyDate
+          ? parseDateKey(body.dailyDate)
+          : new Date().toISOString().slice(0, 10)
         : null;
     const score = typeof body.score === 'number' ? Math.floor(body.score) : NaN;
     const biggestTile = typeof body.biggestTile === 'number' ? Math.floor(body.biggestTile) : NaN;
@@ -190,6 +193,8 @@ export default async function handler(
       score < 0 ||
       score > 100_000_000 ||
       (score > 0 && moves <= 0) ||
+      (score > 0 && biggestTile < 4) ||
+      (biggestTile >= 8 && score < biggestTile) ||
       !Number.isFinite(biggestTile) ||
       biggestTile > 134_217_728 ||
       !isPowerOfTwo(biggestTile) ||

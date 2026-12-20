@@ -2,11 +2,13 @@ import { useState, useEffect, useCallback } from 'react';
 import type {
   AnimationSpeed,
   AppSettings,
+  AutoPlaySpeed,
   SwipeSensitivity,
   ThemeDefinition,
   ThemeId,
   TileFont,
   TileShape,
+  TileSkin,
 } from '../types/settings';
 import {
   applyThemeToDocument,
@@ -40,9 +42,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
   showBiggestBlockCard: true,
   showHighscoresCard: true,
   showKeyboardHint: true,
+  showDPad: false,
   highContrastTiles: false,
   tileShape: 'rounded',
   tileFont: 'sans',
+  tileSkin: 'numbers',
+  autoPlaySpeed: 'normal',
   swipeSensitivity: 'medium',
 };
 
@@ -60,6 +65,14 @@ function isValidTileShape(val: unknown): val is TileShape {
 
 function isValidTileFont(val: unknown): val is TileFont {
   return val === 'sans' || val === 'mono' || val === 'serif';
+}
+
+function isValidTileSkin(val: unknown): val is TileSkin {
+  return val === 'numbers' || val === 'exponents' || val === 'elements' || val === 'cosmic';
+}
+
+function isValidAutoPlaySpeed(val: unknown): val is AutoPlaySpeed {
+  return val === 'normal' || val === 'fast' || val === 'turbo';
 }
 
 function clampVolume(val: unknown, fallback: number): number {
@@ -103,9 +116,14 @@ export function sanitizeSettings(raw: unknown, fallback: AppSettings): AppSettin
     showBiggestBlockCard: bool('showBiggestBlockCard'),
     showHighscoresCard: bool('showHighscoresCard'),
     showKeyboardHint: bool('showKeyboardHint'),
+    showDPad: bool('showDPad'),
     highContrastTiles: bool('highContrastTiles'),
     tileShape: isValidTileShape(parsed.tileShape) ? parsed.tileShape : fallback.tileShape,
     tileFont: isValidTileFont(parsed.tileFont) ? parsed.tileFont : fallback.tileFont,
+    tileSkin: isValidTileSkin(parsed.tileSkin) ? parsed.tileSkin : fallback.tileSkin,
+    autoPlaySpeed: isValidAutoPlaySpeed(parsed.autoPlaySpeed)
+      ? parsed.autoPlaySpeed
+      : fallback.autoPlaySpeed,
     swipeSensitivity: isValidSwipeSensitivity(parsed.swipeSensitivity)
       ? parsed.swipeSensitivity
       : fallback.swipeSensitivity,
@@ -234,10 +252,15 @@ export function useSettings() {
     });
   }, []);
 
+  const applySettingsSnapshot = useCallback((raw: unknown) => {
+    setSettings((prev) => sanitizeSettings(raw, prev));
+  }, []);
+
   return {
     settings,
     activeTheme,
     updateSetting,
+    applySettingsSnapshot,
     setThemeId,
     toggleLightDark,
     toggleSound,

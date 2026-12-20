@@ -1,10 +1,11 @@
-import type { GridSize } from '../types/game';
+import type { GridSize, SpawnMode } from '../types/game';
 import type { ThemeId, TileFont, TilePalette, TileShape, TileSwatch } from '../types/settings';
 import {
   DEFAULT_DARK_THEME_ID,
   DEFAULT_LIGHT_THEME_ID,
   getThemeById,
 } from './themes';
+import { getPaletteValueForTile } from './tileSkins';
 
 export function getTileShapeClass(shape: TileShape = 'rounded', gridSize: GridSize = 4): string {
   if (shape === 'sharp') return gridSize === 6 ? 'rounded-xs' : 'rounded-sm';
@@ -134,8 +135,11 @@ export function getTileStyle(
   isDark: boolean,
   gridSize: GridSize = 4,
   themeId?: ThemeId,
-  highContrast: boolean = false
+  highContrast: boolean = false,
+  spawnMode: SpawnMode = 'progressive'
 ): TileStyle {
+  const mappedValue = getPaletteValueForTile(value, spawnMode);
+
   let fontSize: string;
   if (gridSize === 6) {
     fontSize = 'text-xl sm:text-3xl font-extrabold';
@@ -149,6 +153,19 @@ export function getTileStyle(
       fontSize = 'text-[10px] sm:text-xs font-bold tracking-tighter';
     } else if (value >= 1000000) {
       fontSize = 'text-[8px] sm:text-[10px] font-bold tracking-tighter';
+    }
+  } else if (gridSize === 5) {
+    fontSize = 'text-2xl sm:text-4xl font-extrabold';
+    if (value >= 100 && value < 1000) {
+      fontSize = 'text-xl sm:text-3xl font-extrabold';
+    } else if (value >= 1000 && value < 10000) {
+      fontSize = 'text-base sm:text-2xl font-bold tracking-tight';
+    } else if (value >= 10000 && value < 100000) {
+      fontSize = 'text-sm sm:text-lg font-bold tracking-tighter';
+    } else if (value >= 100000 && value < 1000000) {
+      fontSize = 'text-xs sm:text-sm font-bold tracking-tighter';
+    } else if (value >= 1000000) {
+      fontSize = 'text-[10px] sm:text-xs font-bold tracking-tighter';
     }
   } else {
     fontSize = 'text-4xl sm:text-5xl font-extrabold';
@@ -169,9 +186,9 @@ export function getTileStyle(
     themeId ?? (isDark ? DEFAULT_DARK_THEME_ID : DEFAULT_LIGHT_THEME_ID);
   const theme = getThemeById(effectiveThemeId);
 
-  const swatch = PALETTE_KEYS.has(value)
-    ? theme.palette[value as Exclude<keyof TilePalette, 'default'>]
-    : (getHighTierSwatch(value) ?? theme.palette.default);
+  const swatch = PALETTE_KEYS.has(mappedValue)
+    ? theme.palette[mappedValue as Exclude<keyof TilePalette, 'default'>]
+    : (getHighTierSwatch(mappedValue) ?? theme.palette.default);
 
   return {
     background: swatch.background,

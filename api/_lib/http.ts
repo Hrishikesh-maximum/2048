@@ -11,6 +11,8 @@ export function sendJson(
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   for (const [key, value] of Object.entries(extraHeaders)) {
     res.setHeader(key, value);
   }
@@ -37,24 +39,36 @@ export function getQueryParam(req: IncomingMessage, key: string): string | null 
 
 export function verifySameOrigin(req: IncomingMessage, res: ServerResponse): boolean {
   const secFetchSite = req.headers['sec-fetch-site'];
-  if (typeof secFetchSite === 'string' && secFetchSite === 'cross-site') {
+  if (
+    typeof secFetchSite === 'string' &&
+    secFetchSite !== 'same-origin' &&
+    secFetchSite !== 'none'
+  ) {
     sendJson(res, 403, { ok: false, error: 'Cross-site requests are not allowed.' });
     return false;
   }
 
-  const origin = req.headers.origin;
-  if (typeof origin === 'string' && origin.trim() !== '') {
-    const trustedProxy = process.env.VERCEL === '1' || process.env.TRUST_PROXY === 'true';
-    const forwardedHost = trustedProxy ? req.headers['x-forwarded-host'] : undefined;
-    const hostHeader =
-      req.headers.host ||
-      (typeof forwardedHost === 'string' && forwardedHost.trim()
-        ? forwardedHost.split(',')[0].trim()
-        : undefined);
+  const trustedProxy = process.env.VERCEL === '1' || process.env.TRUST_PROXY === 'true';
+  const rawHost = req.headers.host;
+  const forwardedHost = trustedProxy ? req.headers['x-forwarded-host'] : undefined;
+  const rawHostCandidate =
+    (typeof rawHost === 'string' && rawHost.trim()) ||
+    (typeof forwardedHost === 'string' && forwardedHost.trim()
+      ? forwardedHost.split(',')[0].trim()
+      : '');
+  const hostHeader =
+    rawHostCandidate && !/[\s,/\\]/.test(rawHostCandidate)
+      ? rawHostCandidate.toLowerCase()
+      : '';
 
+  const checkOriginUrl = (candidate: string): boolean => {
+    if (!hostHeader) {
+      sendJson(res, 403, { ok: false, error: 'Missing Host header.' });
+      return false;
+    }
     try {
-      const parsedOrigin = new URL(origin);
-      if (parsedOrigin.protocol !== 'https:' && parsedOrigin.protocol !== 'http:') {
+      const parsed = new URL(candidate);
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
         sendJson(res, 403, { ok: false, error: 'Unsupported Origin scheme.' });
         return false;
       }
@@ -63,22 +77,33 @@ export function verifySameOrigin(req: IncomingMessage, res: ServerResponse): boo
       if (typeof forwardedProto === 'string') {
         const expectedProto = forwardedProto.split(',')[0].trim().toLowerCase();
         if (
-          (expectedProto === 'https' && parsedOrigin.protocol !== 'https:') ||
-          (expectedProto === 'http' && parsedOrigin.protocol !== 'http:')
+          (expectedProto === 'https' && parsed.protocol !== 'https:') ||
+          (expectedProto === 'http' && parsed.protocol !== 'http:')
         ) {
           sendJson(res, 403, { ok: false, error: 'Origin protocol mismatch.' });
           return false;
         }
       }
 
-      if (hostHeader && parsedOrigin.host !== hostHeader) {
+      if (parsed.host.toLowerCase() !== hostHeader) {
         sendJson(res, 403, { ok: false, error: 'Origin mismatch.' });
         return false;
       }
+      return true;
     } catch {
       sendJson(res, 403, { ok: false, error: 'Invalid Origin header.' });
       return false;
     }
+  };
+
+  const origin = req.headers.origin;
+  if (typeof origin === 'string' && origin.trim() !== '') {
+    return checkOriginUrl(origin);
+  }
+
+  const referer = req.headers.referer;
+  if (typeof referer === 'string' && referer.trim() !== '') {
+    return checkOriginUrl(referer);
   }
 
   return true;

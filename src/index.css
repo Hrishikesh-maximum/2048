@@ -5,25 +5,44 @@
 @layer base {
   :root {
     --bg-page: #faf8ef;
+    --surface-card: #ffffff;
+    --surface-raised: #f0ece1;
+    --surface-subtle: #fcfaf4;
+    --border-hairline: rgba(51, 44, 38, 0.11);
     --text-primary: #332c26;
+    --text-secondary: #5c5249;
+    --text-muted: #786d62;
     --board-bg: #bbada0;
-    --cell-bg: rgba(238, 228, 218, 0.35);
+    --cell-bg: rgba(205, 193, 180, 0.65);
     --ambient-glow: rgba(251, 191, 36, 0.14);
+    --accent: #b45309;
     --accent-from: #f59e0b;
     --accent-to: #f97316;
     --celebrate-glow: rgba(237, 194, 46, 0.75);
+    --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+    --modal-shadow: 0 12px 32px rgba(0, 0, 0, 0.12);
+    --ease-ui: cubic-bezier(0.22, 1, 0.36, 1);
     --tile-slide-duration: 150ms;
   }
 
   .dark {
     --bg-page: #090e1a;
+    --surface-card: #131926;
+    --surface-raised: #1b2333;
+    --surface-subtle: #161d2b;
+    --border-hairline: rgba(226, 232, 240, 0.1);
     --text-primary: #e2e8f0;
+    --text-secondary: #9aa7b8;
+    --text-muted: #7d8b9e;
     --board-bg: #1e293b;
     --cell-bg: rgba(51, 65, 85, 0.45);
     --ambient-glow: rgba(245, 158, 11, 0.1);
+    --accent: #f59e0b;
     --accent-from: #f59e0b;
     --accent-to: #ea580c;
     --celebrate-glow: rgba(251, 191, 36, 0.85);
+    --card-shadow: none;
+    --modal-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
   }
 }
 
@@ -34,6 +53,12 @@
   touch-action: manipulation;
 }
 
+input,
+textarea {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
 body {
   margin: 0;
   padding: 0;
@@ -42,18 +67,47 @@ body {
   color: var(--text-primary);
   min-height: 100vh;
   overflow-x: hidden;
-  transition: background-color 0.3s ease, color 0.3s ease;
+  transition: background-color 220ms var(--ease-ui), color 220ms var(--ease-ui);
 }
 
-/* Animations for tile pop, spawn, score float, and modals */
+/* Tactile ceramic surface utilities */
+.surface-card {
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--card-shadow);
+}
+
+.surface-raised {
+  background-color: var(--surface-raised);
+  border: 1px solid var(--border-hairline);
+}
+
+.surface-subtle {
+  background-color: var(--surface-subtle);
+  border: 1px solid var(--border-hairline);
+}
+
+.keycap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  background-color: var(--surface-card);
+  color: var(--text-primary);
+  border: 1px solid var(--border-hairline);
+  box-shadow: 0 1px 0 var(--border-hairline);
+}
+
+/* Single-curve tactile animations for spawn, merge, score popup, and dialogs */
 @keyframes tile-spawn {
   0% {
     opacity: 0;
-    transform: scale(0);
-  }
-  70% {
-    opacity: 1;
-    transform: scale(1.08);
+    transform: scale(0.84);
   }
   100% {
     opacity: 1;
@@ -66,7 +120,7 @@ body {
     transform: scale(1);
   }
   45% {
-    transform: scale(1.18);
+    transform: scale(1.07);
   }
   100% {
     transform: scale(1);
@@ -76,22 +130,11 @@ body {
 @keyframes score-float {
   0% {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(0);
   }
   100% {
     opacity: 0;
-    transform: translateY(-34px) scale(1.12);
-  }
-}
-
-@keyframes celebrate-pulse {
-  0%, 100% {
-    transform: scale(1);
-    box-shadow: 0 0 24px var(--celebrate-glow);
-  }
-  50% {
-    transform: scale(1.04);
-    box-shadow: 0 0 40px var(--celebrate-glow);
+    transform: translateY(-24px);
   }
 }
 
@@ -107,48 +150,47 @@ body {
 @keyframes modal-card-in {
   from {
     opacity: 0;
-    transform: scale(0.94) translateY(8px);
+    transform: translateY(8px) scale(0.98);
   }
   to {
     opacity: 1;
-    transform: scale(1) translateY(0);
+    transform: translateY(0) scale(1);
   }
 }
 
 .animate-tile-spawn {
-  animation: tile-spawn 190ms cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+  animation: tile-spawn 150ms var(--ease-ui) forwards;
 }
 
 .animate-tile-merge {
-  animation: tile-merge 230ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: tile-merge 170ms var(--ease-ui) forwards;
 }
 
 .animate-score-float {
-  animation: score-float 800ms ease-out forwards;
+  animation: score-float 700ms var(--ease-ui) forwards;
 }
 
 .animate-celebrate {
-  animation: celebrate-pulse 2s infinite ease-in-out;
+  box-shadow: 0 0 28px var(--celebrate-glow);
 }
 
 .animate-modal-backdrop {
-  animation: modal-backdrop-in 180ms ease-out forwards;
+  animation: modal-backdrop-in 160ms var(--ease-ui) forwards;
 }
 
 .animate-modal-card {
-  animation: modal-card-in 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: modal-card-in 200ms var(--ease-ui) forwards;
 }
 
 .tile-slide-transition {
-  transition-property: left, top;
+  transition-property: transform;
   transition-duration: var(--tile-slide-duration, 150ms);
-  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  transition-timing-function: var(--ease-ui);
 }
 
 .reduce-motion .animate-tile-spawn,
 .reduce-motion .animate-tile-merge,
 .reduce-motion .animate-score-float,
-.reduce-motion .animate-celebrate,
 .reduce-motion .animate-modal-backdrop,
 .reduce-motion .animate-modal-card {
   animation: none !important;

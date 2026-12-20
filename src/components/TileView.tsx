@@ -1,21 +1,29 @@
 import React from 'react';
-import type { GridSize, Tile } from '../types/game';
-import type { ThemeId, TileFont, TileShape } from '../types/settings';
+import { Snowflake } from 'lucide-react';
+import type { GridSize, SpawnMode, Tile } from '../types/game';
+import type { ThemeId, TileFont, TileShape, TileSkin } from '../types/settings';
 import {
   getTileFontClass,
   getTileShapeClass,
   getTileStyle,
 } from '../utils/tileColors';
+import { formatTileDisplay } from '../utils/tileSkins';
 
 interface TileViewProps {
   tile: Tile;
   isDark: boolean;
   gridSize: GridSize;
+  spawnMode?: SpawnMode;
   themeId?: ThemeId;
   highContrast?: boolean;
+  ambientGlow?: boolean;
   tileShape?: TileShape;
   tileFont?: TileFont;
+  tileSkin?: TileSkin;
   animationsEnabled?: boolean;
+  isTargeting?: boolean;
+  isSwapSelected?: boolean;
+  onTileClick?: (tileId: string) => void;
 }
 
 export const TileView: React.FC<TileViewProps> = React.memo(
@@ -23,20 +31,36 @@ export const TileView: React.FC<TileViewProps> = React.memo(
     tile,
     isDark,
     gridSize,
+    spawnMode = 'progressive',
     themeId,
     highContrast = false,
+    ambientGlow = true,
     tileShape = 'rounded',
     tileFont = 'sans',
+    tileSkin = 'numbers',
     animationsEnabled = true,
+    isTargeting = false,
+    isSwapSelected = false,
+    onTileClick,
   }) => {
-    const styleInfo = getTileStyle(tile.value, isDark, gridSize, themeId, highContrast);
+    const paletteMode = spawnMode === 'fibonacci' ? 'fibonacci' : 'progressive';
+    const styleInfo = getTileStyle(
+      tile.value,
+      isDark,
+      gridSize,
+      themeId,
+      highContrast,
+      paletteMode
+    );
+    const display = formatTileDisplay(tile.value, tileSkin, spawnMode);
 
     const gapPercent = gridSize === 6 ? 2 : 2.5;
     const cellPercent = (100 - (gridSize - 1) * gapPercent) / gridSize;
     const stepPercent = cellPercent + gapPercent;
 
-    const leftPercent = tile.col * stepPercent;
-    const topPercent = tile.row * stepPercent;
+    // Express coordinates relative to tile size so sliding runs purely on GPU transform
+    const translateXPercent = (tile.col * stepPercent * 100) / cellPercent;
+    const translateYPercent = (tile.row * stepPercent * 100) / cellPercent;
 
     let animationClass = '';
     if (animationsEnabled) {
@@ -47,28 +71,110 @@ export const TileView: React.FC<TileViewProps> = React.memo(
       }
     }
 
-    const celebrationClass = animationsEnabled && styleInfo.isGoldenGlow ? 'animate-celebrate' : '';
+    const celebrationClass =
+      ambientGlow && styleInfo.isGoldenGlow ? 'animate-celebrate' : '';
     const radiusClass = getTileShapeClass(tileShape, gridSize);
     const fontClass = getTileFontClass(tileFont);
 
+    let effectiveFontSize = styleInfo.fontSize;
+    if (tileSkin === 'cosmic' && display.main.length >= 5) {
+      effectiveFontSize =
+        gridSize === 6
+          ? 'text-[9px] sm:text-xs font-semibold tracking-normal'
+          : 'text-xs sm:text-base font-semibold tracking-normal';
+    } else if (tileSkin === 'elements') {
+      effectiveFontSize =
+        gridSize === 6
+          ? 'text-base sm:text-xl font-bold'
+          : 'text-2xl sm:text-4xl font-bold';
+    }
+
+    const targetingClasses = isTargeting
+      ? isSwapSelected
+        ? 'cursor-pointer ring-2 ring-[var(--text-primary)] scale-[0.96]'
+        : 'cursor-pointer hover:ring-2 hover:ring-[var(--text-primary)]/50'
+      : '';
+
+    const frozenStyle = tile.frozen
+      ? 'inset 0 0 0 2px rgba(56, 189, 248, 0.9)'
+      : undefined;
+
+    const tileShadow = tile.frozen
+      ? frozenStyle
+      : ambientGlow && styleInfo.isGoldenGlow
+      ? styleInfo.boxShadow
+      : isDark
+      ? '0 1px 2px rgba(0, 0, 0, 0.35)'
+      : '0 1px 2px rgba(0, 0, 0, 0.08)';
+
     return (
       <div
-        className={`absolute flex items-center justify-center ${radiusClass} ${fontClass} font-bold select-none tile-slide-transition will-change-[left,top,transform] ${animationClass} ${celebrationClass}`}
+        className={`absolute left-0 top-0 select-none tile-slide-transition will-change-transform ${
+          isSwapSelected ? 'z-20' : ''
+        }`}
         style={{
-          left: `${leftPercent}%`,
-          top: `${topPercent}%`,
           width: `${cellPercent}%`,
           height: `${cellPercent}%`,
-          background: styleInfo.background,
-          color: styleInfo.color,
-          boxShadow: styleInfo.boxShadow,
-          border: styleInfo.border,
+          transform: `translate3d(${translateXPercent}%, ${translateYPercent}%, 0)`,
         }}
       >
-        <span className={`${styleInfo.fontSize} leading-none drop-shadow-sm`}>
-          {tile.value}
-        </span>
+        <div
+          role={isTargeting ? 'button' : undefined}
+          tabIndex={isTargeting ? 0 : undefined}
+          onClick={isTargeting && onTileClick ? () => onTileClick(tile.id) : undefined}
+          onKeyDown={
+            isTargeting && onTileClick
+              ? (e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onTileClick(tile.id);
+                  }
+                }
+              : undefined
+          }
+          className={`relative w-full h-full flex flex-col items-center justify-center ${radiusClass} ${fontClass} font-bold transition-transform duration-150 ${animationClass} ${celebrationClass} ${targetingClasses}`}
+          style={{
+            background: styleInfo.background,
+            color: styleInfo.color,
+            boxShadow: tileShadow,
+            border: styleInfo.border,
+          }}
+        >
+          <span className={`${effectiveFontSize} leading-none tabular-nums`}>
+            {display.main}
+          </span>
+
+          {display.sub && (
+            <span
+              className={`${
+                gridSize === 6 ? 'text-[9px]' : 'text-[10px]'
+              } font-medium opacity-80 leading-none mt-0.5 tabular-nums`}
+            >
+              {display.sub}
+            </span>
+          )}
+
+          {tile.frozen && (
+            <span
+              title="Frozen tile — merge adjacent to thaw or use Hammer"
+              className="absolute top-1 right-1 w-4 h-4 rounded-sm bg-sky-600 text-white flex items-center justify-center"
+            >
+              <Snowflake size={10} strokeWidth={1.75} />
+            </span>
+          )}
+
+          {tile.multiplier === 2 && !tile.frozen && (
+            <span
+              title="2× Score Multiplier — next merge gives double points"
+              className="absolute top-1 left-1 px-1 py-0.5 rounded-sm bg-amber-300 text-stone-950 text-[9px] font-bold leading-none tabular-nums"
+            >
+              2×
+            </span>
+          )}
+        </div>
       </div>
     );
   }
 );
+
+TileView.displayName = 'TileView';
