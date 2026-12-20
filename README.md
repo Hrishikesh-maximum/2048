@@ -1,4 +1,4 @@
-## 🎮 Features
+## Features
 
 ### 1. Game Mechanics
 - **4×4, 5×5 & 6×6 Grid Modes**: Switch seamlessly between the classic **4×4** board, the balanced **5×5** board, and the extended **6×6** board. Each grid starts with 2 initial randomly spawned tiles and saves its own progress, stats, and best score independently.
@@ -60,7 +60,7 @@
 
 ---
 
-## 🛠️ Tech Stack
+## Tech Stack
 
 - **Frontend**: React 19 + TypeScript + Tailwind CSS v4 + Lucide React (`lucide-react`) + `canvas-confetti` + PWA (`manifest.webmanifest` / `sw.js`)
 - **Backend / Serverless API**: Vercel Node Serverless Functions (`/api/*`) + Vite local API dev middleware
@@ -70,7 +70,7 @@
 
 ---
 
-## 🚀 Getting Started
+## Getting Started
 
 ### 1. Install Dependencies
 ```bash
@@ -117,7 +117,7 @@ When deploying to Vercel:
 http://2048-game-soulbeast.vercel.app
 
 ---
-## 📁 Project Structure
+## Project Structure
 
 ```
 2048/
