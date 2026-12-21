@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   Calendar,
+  ChevronDown,
   Grid2x2,
   Layers,
   Sigma,
@@ -9,8 +10,7 @@ import {
   X,
   Timer,
   BrickWall,
-  Clock,
-  Footprints,
+  Check,
 } from 'lucide-react';
 import type {
   DuelChallenge,
@@ -24,17 +24,14 @@ import { getWinTarget } from '../utils/gameLogic';
 interface HeaderProps {
   score: number;
   bestScore: number;
-  moves: number;
-  timer: number;
-  blitzBonusSec?: number | null;
   scorePopups: ScorePopup[];
   gridSize: GridSize;
   spawnMode: SpawnMode;
   playMode: PlayMode;
   dailyDate: string;
   duel: DuelChallenge | null;
-  showTimer?: boolean;
   showScorePopups?: boolean;
+  onModeMenuOpenChange?: (isOpen: boolean) => void;
   onChangeGridSize: (size: GridSize) => void;
   onChangeSpawnMode: (mode: SpawnMode) => void;
   onToggleDaily: () => void;
@@ -42,54 +39,113 @@ interface HeaderProps {
   onExitDuel?: () => void;
 }
 
+const MODE_OPTIONS: Array<{
+  id: SpawnMode;
+  label: string;
+  hint: string;
+  Icon: React.FC<{
+    size?: number;
+    strokeWidth?: number;
+    className?: string;
+    style?: React.CSSProperties;
+  }>;
+}> = [
+  { id: 'progressive', label: 'Modern', hint: 'Milestone spawns', Icon: Grid2x2 },
+  { id: 'classic', label: 'Classic', hint: '2 & 4 spawns only', Icon: Layers },
+  { id: 'fibonacci', label: 'Fibonacci', hint: 'Sum pairs to 2584', Icon: Sigma },
+  { id: 'arcade', label: 'Arcade', hint: 'Power-ups & ice', Icon: Zap },
+  { id: 'blitz', label: 'Blitz', hint: '2:00 time attack', Icon: Timer },
+  { id: 'maze', label: 'Maze', hint: 'Stone wall blockers', Icon: BrickWall },
+];
+
 export const Header: React.FC<HeaderProps> = ({
   score,
   bestScore,
-  moves,
-  timer,
-  blitzBonusSec = null,
   scorePopups,
   gridSize,
   spawnMode,
   playMode,
   dailyDate,
   duel,
-  showTimer = true,
   showScorePopups = true,
+  onModeMenuOpenChange,
   onChangeGridSize,
   onChangeSpawnMode,
   onToggleDaily,
   onChallengeFriend,
   onExitDuel,
 }) => {
-  const formatTime = (seconds: number): string => {
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
-  };
+  const [isModeMenuOpen, setIsModeMenuOpen] = useState(false);
+  const modeButtonRef = useRef<HTMLButtonElement>(null);
+  const modePanelRef = useRef<HTMLDivElement>(null);
+
+  const openModeMenu = useCallback(() => {
+    setIsModeMenuOpen(true);
+    onModeMenuOpenChange?.(true);
+  }, [onModeMenuOpenChange]);
+
+  const closeModeMenu = useCallback(
+    (restoreFocus = true) => {
+      setIsModeMenuOpen(false);
+      onModeMenuOpenChange?.(false);
+      if (restoreFocus) {
+        modeButtonRef.current?.focus();
+      }
+    },
+    [onModeMenuOpenChange]
+  );
+
+  useEffect(() => {
+    if (!isModeMenuOpen) return;
+
+    const initialTarget =
+      modePanelRef.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]:not([disabled])') ??
+      modePanelRef.current?.querySelector<HTMLButtonElement>('[role="group"] button:not([disabled])');
+    initialTarget?.focus();
+
+    const handlePointerDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      const inButton = modeButtonRef.current?.contains(target);
+      const inPanel = modePanelRef.current?.contains(target);
+      if (!inButton && !inPanel) {
+        closeModeMenu(true);
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closeModeMenu(true);
+      }
+    };
+
+    document.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown, true);
+    };
+  }, [isModeMenuOpen, closeModeMenu]);
 
   const isNewBest = score > 0 && score >= bestScore;
   const isDaily = playMode === 'daily';
   const isDuel = playMode === 'duel' && Boolean(duel);
-  const isBlitz = spawnMode === 'blitz';
-  const isBlitzDanger = isBlitz && timer <= 15 && timer > 0;
   const winTarget = getWinTarget(spawnMode);
 
   const modeLabel = isDaily
-    ? 'Daily challenge'
+    ? `Daily ${dailyDate.slice(5)}`
     : isDuel
-    ? 'Friend duel'
-    : spawnMode === 'classic'
-    ? 'Classic'
-    : spawnMode === 'fibonacci'
-    ? 'Fibonacci'
-    : spawnMode === 'arcade'
-    ? 'Arcade'
+    ? 'Duel'
+    : MODE_OPTIONS.find((m) => m.id === spawnMode)?.label ?? 'Modern';
+
+  const activeDescription = isDaily
+    ? `Daily seed ${dailyDate} · Target ${winTarget}`
+    : isDuel && duel
+    ? `Seed ${duel.seed}${duel.challengerName ? ` vs ${duel.challengerName}` : ''}`
     : spawnMode === 'blitz'
-    ? 'Blitz'
-    : spawnMode === 'maze'
-    ? 'Maze'
-    : 'Modern';
+    ? 'Countdown · 64+ merges add seconds'
+    : `Join matching tiles to reach ${winTarget}`;
 
   const duelDelta = duel ? score - duel.targetScore : 0;
   const duelProgress =
@@ -98,43 +154,286 @@ export const Header: React.FC<HeaderProps> = ({
       : 0;
 
   return (
-    <header className="w-full mb-3 space-y-2.5">
-      {/* Title + Score Counters */}
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex items-baseline gap-2.5">
+    <header className="w-full mb-2.5 space-y-2">
+      {/* Primary Row: Title + Unified Mode/Grid Selector (Left) & Score Boxes (Right) */}
+      <div className="flex items-start justify-between gap-3">
+        <div className="relative min-w-0 flex flex-col items-start">
+          <div className="flex items-center gap-2.5 flex-wrap">
             <h1
-              className="text-3xl sm:text-4xl font-semibold tracking-tight leading-none select-none"
+              className="text-3xl sm:text-[38px] font-bold tracking-tight leading-none select-none"
               style={{ color: 'var(--text-primary)' }}
             >
               2048
             </h1>
-            <span
-              className="text-xs font-medium truncate"
-              style={{ color: 'var(--text-muted)' }}
+
+            {/* Single Mode & Grid Size Dropdown Trigger */}
+            <button
+              ref={modeButtonRef}
+              type="button"
+              onClick={() => (isModeMenuOpen ? closeModeMenu(true) : openModeMenu())}
+              aria-haspopup="dialog"
+              aria-expanded={isModeMenuOpen}
+              aria-label="Choose board size and game mode"
+              className="surface-raised inline-flex items-center gap-1.5 h-9 sm:h-7 px-3 sm:px-2.5 rounded-lg text-xs font-medium hover:opacity-90 transition-opacity cursor-pointer"
+              style={{ color: 'var(--text-primary)' }}
             >
-              {gridSize}×{gridSize} {modeLabel}
-            </span>
+              <span className="tabular-nums font-semibold" style={{ color: 'var(--accent)' }}>
+                {gridSize}×{gridSize}
+              </span>
+              <span style={{ color: 'var(--text-muted)' }}>·</span>
+              <span>{modeLabel}</span>
+              <ChevronDown
+                size={13}
+                strokeWidth={1.75}
+                className={`transition-transform duration-150 ${
+                  isModeMenuOpen ? 'rotate-180' : ''
+                }`}
+                style={{ color: 'var(--text-muted)' }}
+              />
+            </button>
           </div>
-          <p className="text-xs mt-1 truncate" style={{ color: 'var(--text-secondary)' }}>
-            {isDaily
-              ? `Daily seed ${dailyDate} · Target ${winTarget}`
-              : isDuel && duel
-              ? `Seed ${duel.seed}${duel.challengerName ? ` vs ${duel.challengerName}` : ''}`
-              : isBlitz
-              ? 'Countdown · 64+ merges add seconds'
-              : `Join matching tiles to reach ${winTarget}`}
+
+          {isModeMenuOpen && (
+            <>
+              <div
+                onClick={() => closeModeMenu(true)}
+                className="fixed inset-0 z-40 bg-black/40 sm:hidden animate-modal-backdrop"
+                aria-hidden="true"
+              />
+              <div
+                ref={modePanelRef}
+                role="dialog"
+                aria-label="Board size and mode selector"
+                className="surface-card fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] sm:inset-x-auto sm:bottom-auto sm:absolute sm:left-0 sm:top-full sm:mt-2 z-50 sm:w-[336px] rounded-2xl p-4 sm:p-3.5 animate-modal-card max-h-[82dvh] overflow-y-auto"
+                style={{ boxShadow: 'var(--modal-shadow)' }}
+              >
+                <div className="flex items-center justify-between gap-2 mb-3 sm:hidden">
+                  <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+                    Choose grid &amp; mode
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => closeModeMenu(true)}
+                    className="w-9 h-9 inline-flex items-center justify-center rounded-lg hover:bg-[var(--surface-raised)] cursor-pointer"
+                    style={{ color: 'var(--text-muted)' }}
+                    aria-label="Close board selector"
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+
+                {/* Board Size Segmented Switcher */}
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+                    Board size
+                  </span>
+                  <div
+                    className="surface-raised inline-flex items-center p-0.5 rounded-lg"
+                    role="group"
+                    aria-label="Board size"
+                  >
+                    {([4, 5, 6] as GridSize[]).map((size) => {
+                      const isActive = gridSize === size && !isDaily;
+                      const disabled = isDaily && size !== 4;
+                      return (
+                        <button
+                          key={size}
+                          type="button"
+                          disabled={disabled}
+                          onClick={() => {
+                            onChangeGridSize(size);
+                            closeModeMenu(true);
+                          }}
+                          className={`px-3 sm:px-2.5 h-9 sm:h-7 rounded-md text-xs font-medium tabular-nums transition-colors duration-150 ${
+                            disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
+                          }`}
+                          style={
+                            isActive
+                              ? {
+                                  backgroundColor: 'var(--text-primary)',
+                                  color: 'var(--bg-page)',
+                                }
+                              : { color: 'var(--text-secondary)' }
+                          }
+                          aria-pressed={isActive}
+                          title={disabled ? 'Daily Challenge uses 4×4' : `Switch to ${size}×${size} grid`}
+                        >
+                          {size}×{size}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                  {/* Game Mode Grid */}
+                  <p className="text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+                    Game mode
+                  </p>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {MODE_OPTIONS.map(({ id, label, hint, Icon }) => {
+                      const active = !isDaily && !isDuel && spawnMode === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => {
+                            onChangeSpawnMode(id);
+                            closeModeMenu(true);
+                          }}
+                          className="flex items-start gap-2 p-2.5 sm:p-2 rounded-xl text-left transition-colors duration-150 cursor-pointer hover:bg-[var(--surface-raised)]"
+                          style={
+                            active
+                              ? {
+                                  backgroundColor: 'var(--surface-raised)',
+                                  border: '1px solid var(--accent)',
+                                }
+                              : {
+                                  backgroundColor: 'var(--surface-subtle)',
+                                  border: '1px solid var(--border-hairline)',
+                                }
+                          }
+                        >
+                          <Icon
+                            size={15}
+                            strokeWidth={1.6}
+                            className="shrink-0 mt-0.5"
+                            style={{ color: active ? 'var(--accent)' : 'var(--text-muted)' }}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-1">
+                              <span
+                                className="text-xs font-semibold truncate"
+                                style={{ color: 'var(--text-primary)' }}
+                              >
+                                {label}
+                              </span>
+                              {active && (
+                                <Check
+                                  size={12}
+                                  strokeWidth={2}
+                                  style={{ color: 'var(--accent)' }}
+                                />
+                              )}
+                            </div>
+                            <p
+                              className="text-[11px] leading-tight truncate"
+                              style={{ color: 'var(--text-muted)' }}
+                            >
+                              {hint}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    })}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onToggleDaily();
+                        closeModeMenu(true);
+                      }}
+                      className="flex items-start gap-2 p-2.5 sm:p-2 rounded-xl text-left transition-colors duration-150 cursor-pointer hover:bg-[var(--surface-raised)]"
+                      style={
+                        isDaily
+                          ? {
+                              backgroundColor: 'var(--surface-raised)',
+                              border: '1px solid var(--accent)',
+                            }
+                          : {
+                              backgroundColor: 'var(--surface-subtle)',
+                              border: '1px solid var(--border-hairline)',
+                            }
+                      }
+                    >
+                      <Calendar
+                        size={15}
+                        strokeWidth={1.6}
+                        className="shrink-0 mt-0.5"
+                        style={{ color: isDaily ? 'var(--accent)' : 'var(--text-muted)' }}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-1">
+                          <span
+                            className="text-xs font-semibold truncate"
+                            style={{ color: 'var(--text-primary)' }}
+                          >
+                            Daily
+                          </span>
+                          {isDaily && (
+                            <Check size={12} strokeWidth={2} style={{ color: 'var(--accent)' }} />
+                          )}
+                        </div>
+                        <p className="text-[11px] leading-tight truncate" style={{ color: 'var(--text-muted)' }}>
+                          Today's 4×4 seed
+                        </p>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onChallengeFriend();
+                        closeModeMenu(true);
+                      }}
+                      className="flex items-start gap-2 p-2.5 sm:p-2 rounded-xl text-left transition-colors duration-150 cursor-pointer hover:bg-[var(--surface-raised)]"
+                      style={
+                        isDuel
+                          ? {
+                              backgroundColor: 'var(--surface-raised)',
+                              border: '1px solid var(--accent)',
+                            }
+                          : {
+                              backgroundColor: 'var(--surface-subtle)',
+                              border: '1px solid var(--border-hairline)',
+                            }
+                      }
+                    >
+                      <Swords
+                        size={15}
+                        strokeWidth={1.6}
+                        className="shrink-0 mt-0.5"
+                        style={{ color: isDuel ? 'var(--accent)' : 'var(--text-muted)' }}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-1">
+                          <span
+                            className="text-xs font-semibold truncate"
+                            style={{ color: 'var(--text-primary)' }}
+                          >
+                            Friend Duel
+                          </span>
+                          {isDuel && (
+                            <Check size={12} strokeWidth={2} style={{ color: 'var(--accent)' }} />
+                          )}
+                        </div>
+                        <p className="text-[11px] leading-tight truncate" style={{ color: 'var(--text-muted)' }}>
+                          Share race link
+                        </p>
+                      </div>
+                    </button>
+                  </div>
+              </div>
+            </>
+          )}
+
+          <p
+            className={`text-xs mt-1.5 truncate max-w-full ${
+              isDaily || isDuel || spawnMode === 'blitz' ? 'block' : 'hidden sm:block'
+            }`}
+            style={{ color: 'var(--text-muted)' }}
+          >
+            {activeDescription}
           </p>
         </div>
 
-        {/* Score Boxes */}
+        {/* Score & Best Counters */}
         <div className="flex items-center gap-2 shrink-0">
-          <div className="surface-card relative flex flex-col items-end justify-center min-w-[84px] sm:min-w-[96px] px-3 py-2 rounded-xl">
-            <span className="text-xs leading-none" style={{ color: 'var(--text-muted)' }}>
+          <div className="surface-card relative flex flex-col items-end justify-center min-w-[78px] sm:min-w-[92px] px-3 py-1.5 rounded-xl">
+            <span className="text-[11px] leading-none" style={{ color: 'var(--text-muted)' }}>
               Score
             </span>
             <span
-              className="text-lg sm:text-xl font-semibold tabular-nums leading-tight mt-0.5"
+              className="text-base sm:text-lg font-semibold tabular-nums leading-tight mt-0.5"
               style={{ color: 'var(--text-primary)' }}
             >
               {score.toLocaleString()}
@@ -144,7 +443,7 @@ export const Header: React.FC<HeaderProps> = ({
               scorePopups.map((popup) => (
                 <span
                   key={popup.id}
-                  className="absolute top-1.5 left-2.5 text-xs font-semibold tabular-nums pointer-events-none animate-score-float"
+                  className="absolute top-1 left-2 text-xs font-semibold tabular-nums pointer-events-none animate-score-float"
                   style={{ color: 'var(--accent)' }}
                 >
                   +{popup.value}
@@ -153,18 +452,18 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
 
           <div
-            className="surface-card relative flex flex-col items-end justify-center min-w-[84px] sm:min-w-[96px] px-3 py-2 rounded-xl"
+            className="surface-card relative flex flex-col items-end justify-center min-w-[78px] sm:min-w-[92px] px-3 py-1.5 rounded-xl"
             style={isNewBest ? { borderColor: 'var(--accent)' } : undefined}
             title="Best score for current mode"
           >
             <span
-              className="text-xs leading-none"
+              className="text-[11px] leading-none"
               style={{ color: isNewBest ? 'var(--accent)' : 'var(--text-muted)' }}
             >
               Best
             </span>
             <span
-              className="text-lg sm:text-xl font-semibold tabular-nums leading-tight mt-0.5"
+              className="text-base sm:text-lg font-semibold tabular-nums leading-tight mt-0.5"
               style={{ color: 'var(--text-primary)' }}
             >
               {bestScore.toLocaleString()}
@@ -173,11 +472,14 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
       </div>
 
-      {/* Live Friend Ghost Duel Strip */}
+      {/* Live Friend Ghost Duel Strip (only shown during Duel mode) */}
       {isDuel && duel && (
         <div className="surface-card px-3 py-2 rounded-xl text-xs">
           <div className="flex items-center justify-between gap-2 mb-1.5">
-            <span className="inline-flex items-center gap-1.5 font-medium" style={{ color: 'var(--text-primary)' }}>
+            <span
+              className="inline-flex items-center gap-1.5 font-medium"
+              style={{ color: 'var(--text-primary)' }}
+            >
               <Swords size={14} strokeWidth={1.6} style={{ color: 'var(--text-muted)' }} />
               Ghost target:{' '}
               <span className="tabular-nums font-semibold">
@@ -204,6 +506,7 @@ export const Header: React.FC<HeaderProps> = ({
                   className="p-0.5 rounded hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
                   style={{ color: 'var(--text-muted)' }}
                   title="Exit Duel Mode"
+                  aria-label="Exit Duel Mode"
                 >
                   <X size={13} />
                 </button>
@@ -211,7 +514,10 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
           </div>
           {duel.targetScore > 0 && (
-            <div className="w-full h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--surface-raised)' }}>
+            <div
+              className="w-full h-1.5 rounded-full overflow-hidden"
+              style={{ backgroundColor: 'var(--surface-raised)' }}
+            >
               <div
                 className="h-full rounded-full transition-[width] duration-300"
                 style={{
@@ -223,191 +529,6 @@ export const Header: React.FC<HeaderProps> = ({
           )}
         </div>
       )}
-
-      {/* Telemetry & Grid Size Row */}
-      <div className="surface-card flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl text-xs sm:text-sm">
-        <div className="flex items-center gap-1.5" style={{ color: 'var(--text-secondary)' }}>
-          <Footprints size={14} strokeWidth={1.6} style={{ color: 'var(--text-muted)' }} />
-          <span className="hidden sm:inline">Moves</span>
-          <span className="font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>
-            {moves}
-          </span>
-        </div>
-
-        {/* Grid Size Selector (4x4 / 5x5 / 6x6) */}
-        <div
-          className="surface-raised inline-flex items-center p-0.5 rounded-lg"
-          role="group"
-          aria-label="Board size"
-        >
-          {([4, 5, 6] as GridSize[]).map((size) => {
-            const isActive = gridSize === size && !isDaily;
-            const disabled = isDaily && size !== 4;
-            return (
-              <button
-                key={size}
-                type="button"
-                disabled={disabled}
-                onClick={() => onChangeGridSize(size)}
-                className={`px-2.5 py-1 rounded-md text-xs font-medium tabular-nums transition-colors duration-150 ${
-                  disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
-                }`}
-                style={
-                  isActive
-                    ? {
-                        backgroundColor: 'var(--text-primary)',
-                        color: 'var(--bg-page)',
-                      }
-                    : { color: 'var(--text-secondary)' }
-                }
-                aria-pressed={isActive}
-                title={disabled ? 'Daily Challenge uses 4×4' : `Switch to ${size}×${size} grid`}
-              >
-                {size}×{size}
-              </button>
-            );
-          })}
-        </div>
-
-        {showTimer || isBlitz ? (
-          <div className="relative flex items-center gap-1.5" style={{ color: 'var(--text-secondary)' }}>
-            <Clock
-              size={14}
-              strokeWidth={1.6}
-              style={{
-                color: isBlitzDanger ? '#e5484d' : 'var(--text-muted)',
-              }}
-            />
-            <span className="hidden sm:inline">{isBlitz ? 'Left' : 'Time'}</span>
-            <span
-              className="font-mono font-medium tabular-nums"
-              style={{
-                color: isBlitzDanger ? '#e5484d' : 'var(--text-primary)',
-              }}
-            >
-              {formatTime(timer)}
-            </span>
-            {blitzBonusSec !== null && (
-              <span className="absolute -top-4 right-0 text-xs font-semibold tabular-nums text-emerald-600 dark:text-emerald-400 animate-score-float pointer-events-none">
-                +{blitzBonusSec}s
-              </span>
-            )}
-          </div>
-        ) : (
-          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
-            Timer off
-          </span>
-        )}
-      </div>
-
-      {/* Mode Selector Strip */}
-      <div className="surface-raised grid grid-cols-4 gap-1 p-1 rounded-xl">
-        {(
-          [
-            {
-              id: 'progressive' as const,
-              label: 'Modern',
-              Icon: Grid2x2,
-              title: 'Progressive spawns (128→+8, 256→+16...)',
-            },
-            {
-              id: 'classic' as const,
-              label: 'Classic',
-              Icon: Layers,
-              title: 'Classic 2048 rules: only 2 & 4 spawn',
-            },
-            {
-              id: 'fibonacci' as const,
-              label: 'Fib',
-              Icon: Sigma,
-              title: 'Fibonacci Mode: merge adjacent Fibonacci numbers toward 2584',
-            },
-            {
-              id: 'arcade' as const,
-              label: 'Arcade',
-              Icon: Zap,
-              title: 'Arcade Mode: Hammer/Swap/Freeze power-ups, 2× tiles & Frost hazards',
-            },
-            {
-              id: 'blitz' as const,
-              label: 'Blitz',
-              Icon: Timer,
-              title: 'Blitz Mode: 2:00 countdown where 64+ merges add seconds',
-            },
-            {
-              id: 'maze' as const,
-              label: 'Maze',
-              Icon: BrickWall,
-              title: 'Maze Mode: Navigate permanent stone wall obstacles inside the grid',
-            },
-          ] as const
-        ).map(({ id, label, Icon, title }) => {
-          const active = !isDaily && !isDuel && spawnMode === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => onChangeSpawnMode(id)}
-              className="flex items-center justify-center gap-1.5 h-8 px-1.5 rounded-lg text-xs font-medium transition-colors duration-150 cursor-pointer"
-              style={
-                active
-                  ? {
-                      backgroundColor: 'var(--surface-card)',
-                      color: 'var(--text-primary)',
-                      boxShadow: 'var(--card-shadow)',
-                      border: '1px solid var(--border-hairline)',
-                    }
-                  : { color: 'var(--text-secondary)' }
-              }
-              title={title}
-            >
-              <Icon
-                size={13}
-                strokeWidth={1.6}
-                className="shrink-0"
-                style={active ? { color: 'var(--accent)' } : { color: 'var(--text-muted)' }}
-              />
-              <span className="truncate">{label}</span>
-            </button>
-          );
-        })}
-
-        <button
-          type="button"
-          onClick={onToggleDaily}
-          className="flex items-center justify-center gap-1.5 h-8 px-1.5 rounded-lg text-xs font-medium transition-colors duration-150 cursor-pointer"
-          style={
-            isDaily
-              ? {
-                  backgroundColor: 'var(--text-primary)',
-                  color: 'var(--bg-page)',
-                }
-              : { color: 'var(--text-secondary)' }
-          }
-          title="Play today's seeded Daily Challenge board"
-        >
-          <Calendar size={13} strokeWidth={1.6} className="shrink-0" />
-          <span className="truncate">Daily</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={onChallengeFriend}
-          className="flex items-center justify-center gap-1.5 h-8 px-1.5 rounded-lg text-xs font-medium transition-colors duration-150 cursor-pointer"
-          style={
-            isDuel
-              ? {
-                  backgroundColor: 'var(--text-primary)',
-                  color: 'var(--bg-page)',
-                }
-              : { color: 'var(--text-secondary)' }
-          }
-          title="Start or copy a seeded Friend Ghost Duel URL"
-        >
-          <Swords size={13} strokeWidth={1.6} className="shrink-0" />
-          <span className="truncate">Duel</span>
-        </button>
-      </div>
     </header>
   );
 };

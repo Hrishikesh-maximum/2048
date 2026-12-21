@@ -28,12 +28,12 @@ export const HighscoresSideCard: React.FC<HighscoresSideCardProps> = ({
   return (
     <section
       aria-label="Top highscores"
-      className="surface-card w-full rounded-2xl p-4"
+      className="surface-card w-full rounded-2xl p-3.5"
     >
-      <div className="flex items-center justify-between gap-2 mb-3">
-        <div className="flex items-center gap-2">
-          <Trophy size={15} strokeWidth={1.6} style={{ color: 'var(--text-muted)' }} />
-          <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+      <div className="flex items-center justify-between gap-2 mb-2.5">
+        <div className="flex items-center gap-1.5">
+          <Trophy size={14} strokeWidth={1.6} style={{ color: 'var(--text-muted)' }} />
+          <span className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
             {title}
           </span>
         </div>

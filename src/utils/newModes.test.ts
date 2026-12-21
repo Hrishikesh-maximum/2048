@@ -294,6 +294,13 @@ describe('Maze Mode, 5x5 Grid, Blitz & Combo Fever Mechanics', () => {
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
     expect(({} as Record<string, unknown>).hacked).toBeUndefined();
 
+    // Non-ISO achievement timestamps are rejected
+    expect(
+      parseValidatedBackupJson(
+        JSON.stringify({ achievements: { 'win-2048': '<script>alert(1)</script>' } })
+      ).ok
+    ).toBe(false);
+
     const validBackup = parseValidatedBackupJson(
       JSON.stringify({
         achievements: { 'purist-2048': '2026-12-20T00:00:00.000Z', 'invalid-id': 'x' },

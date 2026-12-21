@@ -146,11 +146,11 @@ export const Board: React.FC<BoardProps> = ({
   const isFever = comboStreak >= 2;
 
   return (
-    <div className="w-full relative select-none touch-none">
+    <div className="w-full relative select-none">
       {/* Power-Up Target Banner */}
       {activePowerUpTool && (
         <div
-          className="absolute -top-3 left-1/2 -translate-x-1/2 z-30 inline-flex items-center gap-2 px-3 py-1 rounded-lg text-xs font-medium whitespace-nowrap shadow-sm"
+          className="absolute -top-3 left-1/2 -translate-x-1/2 z-30 inline-flex items-center gap-1.5 pl-3 pr-1.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap shadow-sm"
           style={{
             backgroundColor: 'var(--text-primary)',
             color: 'var(--bg-page)',
@@ -159,13 +159,13 @@ export const Board: React.FC<BoardProps> = ({
           {activePowerUpTool === 'hammer' ? (
             <>
               <Hammer size={13} strokeWidth={1.75} />
-              <span>Select tile to smash or thaw</span>
+              <span>Tap tile to smash or thaw</span>
             </>
           ) : (
             <>
               <ArrowLeftRight size={13} strokeWidth={1.75} />
               <span>
-                {swapFirstTileId ? 'Select second tile to swap' : 'Select first tile to swap'}
+                {swapFirstTileId ? 'Tap second tile to swap' : 'Tap first tile to swap'}
               </span>
             </>
           )}
@@ -173,10 +173,10 @@ export const Board: React.FC<BoardProps> = ({
             <button
               type="button"
               onClick={onCancelPowerUp}
-              className="p-0.5 rounded opacity-75 hover:opacity-100 cursor-pointer"
+              className="w-6 h-6 inline-flex items-center justify-center rounded opacity-80 hover:opacity-100 cursor-pointer"
               aria-label="Cancel power-up"
             >
-              <X size={12} />
+              <X size={13} />
             </button>
           )}
         </div>
@@ -218,10 +218,10 @@ export const Board: React.FC<BoardProps> = ({
         </button>
       )}
 
-      {/* Recessed Game Board Tray */}
+      {/* Recessed Game Board Tray (touch-none scoped here so below-board scroll still works) */}
       <div
         ref={boardRef}
-        className={`w-full aspect-square relative ${boardRadiusClass} p-[3%] transition-[border-color] duration-150 ${
+        className={`w-full aspect-square relative touch-none ${boardRadiusClass} p-[3%] transition-[border-color] duration-150 ${
           comboStreak >= 3 ? 'ring-2 ring-[var(--accent)]/60' : ''
         }`}
         style={{
@@ -298,45 +298,45 @@ export const Board: React.FC<BoardProps> = ({
       {showDPad && (
         <div
           aria-label="On-screen directional pad"
-          className="mt-3 mx-auto w-40 grid grid-cols-3 gap-2"
+          className="mt-3 mx-auto w-48 sm:w-40 grid grid-cols-3 gap-2"
         >
           <div />
           <button
             type="button"
             onClick={() => onMove('UP')}
             aria-label="Move Up"
-            className="surface-card h-10 rounded-lg hover:bg-[var(--surface-raised)] active:scale-[0.97] transition-colors duration-150 flex items-center justify-center cursor-pointer"
+            className="surface-card h-12 sm:h-10 rounded-xl sm:rounded-lg hover:bg-[var(--surface-raised)] active:scale-[0.97] transition-colors duration-150 flex items-center justify-center cursor-pointer"
             style={{ color: 'var(--text-primary)' }}
           >
-            <ArrowUp size={18} strokeWidth={1.6} />
+            <ArrowUp size={20} strokeWidth={1.6} />
           </button>
           <div />
           <button
             type="button"
             onClick={() => onMove('LEFT')}
             aria-label="Move Left"
-            className="surface-card h-10 rounded-lg hover:bg-[var(--surface-raised)] active:scale-[0.97] transition-colors duration-150 flex items-center justify-center cursor-pointer"
+            className="surface-card h-12 sm:h-10 rounded-xl sm:rounded-lg hover:bg-[var(--surface-raised)] active:scale-[0.97] transition-colors duration-150 flex items-center justify-center cursor-pointer"
             style={{ color: 'var(--text-primary)' }}
           >
-            <ArrowLeft size={18} strokeWidth={1.6} />
+            <ArrowLeft size={20} strokeWidth={1.6} />
           </button>
           <button
             type="button"
             onClick={() => onMove('DOWN')}
             aria-label="Move Down"
-            className="surface-card h-10 rounded-lg hover:bg-[var(--surface-raised)] active:scale-[0.97] transition-colors duration-150 flex items-center justify-center cursor-pointer"
+            className="surface-card h-12 sm:h-10 rounded-xl sm:rounded-lg hover:bg-[var(--surface-raised)] active:scale-[0.97] transition-colors duration-150 flex items-center justify-center cursor-pointer"
             style={{ color: 'var(--text-primary)' }}
           >
-            <ArrowDown size={18} strokeWidth={1.6} />
+            <ArrowDown size={20} strokeWidth={1.6} />
           </button>
           <button
             type="button"
             onClick={() => onMove('RIGHT')}
             aria-label="Move Right"
-            className="surface-card h-10 rounded-lg hover:bg-[var(--surface-raised)] active:scale-[0.97] transition-colors duration-150 flex items-center justify-center cursor-pointer"
+            className="surface-card h-12 sm:h-10 rounded-xl sm:rounded-lg hover:bg-[var(--surface-raised)] active:scale-[0.97] transition-colors duration-150 flex items-center justify-center cursor-pointer"
             style={{ color: 'var(--text-primary)' }}
           >
-            <ArrowRight size={18} strokeWidth={1.6} />
+            <ArrowRight size={20} strokeWidth={1.6} />
           </button>
         </div>
       )}

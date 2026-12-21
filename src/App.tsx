@@ -1,5 +1,24 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Mail, LogOut, UserCheck, Award, Swords } from 'lucide-react';
+import {
+  Mail,
+  LogOut,
+  UserCheck,
+  Award,
+  Swords,
+  Trophy,
+  Volume2,
+  VolumeX,
+  Settings,
+  MoreHorizontal,
+  Film,
+  Bot,
+  Square,
+  BarChart3,
+  Sun,
+  Moon,
+  HelpCircle,
+  X,
+} from 'lucide-react';
 import { useGame } from './hooks/useGame';
 import { useStats } from './hooks/useStats';
 import { useSettings } from './hooks/useSettings';
@@ -94,6 +113,77 @@ export const App: React.FC = () => {
   const [bestReplay, setBestReplay] = useState<BestReplayRecord | null>(() => loadBestReplay());
   const [achievementToast, setAchievementToast] = useState<AchievementDefinition | null>(null);
   const [duelToast, setDuelToast] = useState<string | null>(null);
+  const [isModeMenuOpen, setIsModeMenuOpen] = useState(false);
+  const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
+  const morePanelRef = useRef<HTMLDivElement>(null);
+
+  const closeMoreMenu = useCallback((restoreFocus = true) => {
+    setIsMoreMenuOpen(false);
+    if (restoreFocus) {
+      moreButtonRef.current?.focus();
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isMoreMenuOpen) return;
+
+    const items = Array.from(
+      morePanelRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not([disabled])') ?? []
+    );
+    items[0]?.focus();
+
+    const handlePointerDown = (e: MouseEvent) => {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
+        closeMoreMenu(true);
+      }
+    };
+    const handleMenuEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeMoreMenu(true);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('keydown', handleMenuEsc);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('keydown', handleMenuEsc);
+    };
+  }, [isMoreMenuOpen, closeMoreMenu]);
+
+  const handleMoreMenuKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLDivElement>) => {
+      const items = Array.from(
+        morePanelRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not([disabled])') ?? []
+      );
+      if (items.length === 0) return;
+
+      const currentIdx = items.indexOf(document.activeElement as HTMLButtonElement);
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        const nextIdx = currentIdx === -1 ? 0 : (currentIdx + 1) % items.length;
+        items[nextIdx].focus();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        const prevIdx =
+          currentIdx === -1 ? items.length - 1 : (currentIdx - 1 + items.length) % items.length;
+        items[prevIdx].focus();
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        items[0].focus();
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        items[items.length - 1].focus();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closeMoreMenu(true);
+      }
+    },
+    [closeMoreMenu]
+  );
 
   const [isConfirmRestartOpen, setIsConfirmRestartOpen] = useState(false);
   const [isHowToPlayOpen, setIsHowToPlayOpen] = useState(false);
@@ -438,6 +528,7 @@ export const App: React.FC = () => {
   const handleSwitchToLogin = useCallback(async () => {
     activeLoginSeqRef.current += 1;
     stopAutoPlay();
+    setIsMoreMenuOpen(false);
     setHydratedUserId(null);
     if (user) {
       await logoutSession();
@@ -468,6 +559,10 @@ export const App: React.FC = () => {
           setIsReplayOpen(false);
           setIsBestReplayOpen(false);
         }
+        return;
+      }
+
+      if (isModeMenuOpen || isMoreMenuOpen) {
         return;
       }
 
@@ -577,6 +672,8 @@ export const App: React.FC = () => {
     showLoginPage,
     isSettingsOpen,
     isAnyOverlayOpen,
+    isModeMenuOpen,
+    isMoreMenuOpen,
     settings.wasdEnabled,
     settings.hintsEnabled,
     spawnMode,
@@ -590,14 +687,6 @@ export const App: React.FC = () => {
     toggleLightDark,
     canUndo,
   ]);
-
-  const handleRestartClick = useCallback(() => {
-    if (settings.confirmRestart && (gameState.score > 0 || gameState.moves > 0)) {
-      setIsConfirmRestartOpen(true);
-    } else {
-      resetGame();
-    }
-  }, [settings.confirmRestart, gameState.score, gameState.moves, resetGame]);
 
   const handleNewGameClick = useCallback(() => {
     if (settings.confirmRestart && (gameState.score > 0 || gameState.moves > 0)) {
@@ -743,6 +832,7 @@ export const App: React.FC = () => {
     return (
       <GmailLoginPage
         isDarkTheme={activeTheme.isDark}
+        themeId={activeTheme.id}
         onToggleTheme={toggleLightDark}
         onOpenSettings={() => setIsSettingsOpen(true)}
         onLoginSuccess={handleLoginSuccess}
@@ -756,12 +846,13 @@ export const App: React.FC = () => {
     spawnMode === 'fibonacci' ? 1 : 2
   );
   const hasSidebarCards =
-    settings.showBiggestBlockCard || settings.showHighscoresCard || settings.showKeyboardHint;
+    settings.showBiggestBlockCard || settings.showHighscoresCard;
   const unlockedBadgeCount = Object.keys(unlockedAchievements).length;
+  const autoPlayBlocked = playMode === 'daily' || playMode === 'duel';
 
   return (
     <div
-      className="relative min-h-screen flex flex-col items-center justify-between p-4 sm:p-6 transition-colors duration-200 overflow-x-hidden"
+      className="relative min-h-dvh flex flex-col items-center px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-5 transition-colors duration-200 overflow-x-hidden"
       style={{ background: 'var(--bg-page)', color: 'var(--text-primary)' }}
     >
       {/* Achievement & Duel Toasts */}
@@ -796,69 +887,306 @@ export const App: React.FC = () => {
         )}
       </div>
 
-      {/* Main Centered Game + Side Rail Layout */}
+      {/* Quiet Top Utility Strip (separate from the game board so the grid stays the focal point) */}
+      <nav
+        aria-label="Workspace utilities"
+        className={`relative z-30 w-full mx-auto mb-2.5 pb-2 flex items-center justify-between gap-2 text-xs ${
+          hasSidebarCards ? 'max-w-[500px] md:max-w-[780px]' : 'max-w-[500px]'
+        }`}
+        style={{ borderBottom: '1px solid var(--border-hairline)' }}
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          {user ? (
+            <div className="flex items-center gap-1.5 min-w-0">
+              <UserCheck size={14} strokeWidth={1.6} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span className="font-medium truncate" style={{ color: 'var(--text-primary)' }}>
+                {user.displayName}
+              </span>
+              <span className="hidden sm:inline truncate" style={{ color: 'var(--text-muted)' }}>
+                {user.email}
+              </span>
+            </div>
+          ) : (
+            <div className="flex items-center gap-1.5" style={{ color: 'var(--text-muted)' }}>
+              <Mail size={13} strokeWidth={1.6} />
+              <span>Guest mode</span>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={handleSwitchToLogin}
+            className="inline-flex items-center gap-1 text-xs font-medium hover:underline transition-opacity shrink-0 cursor-pointer"
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            {user ? (
+              <>
+                <LogOut size={12} strokeWidth={1.6} />
+                <span>Sign out</span>
+              </>
+            ) : (
+              <span>Sign in</span>
+            )}
+          </button>
+        </div>
+
+        <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsLeaderboardOpen(true)}
+            className="inline-flex items-center justify-center w-10 h-10 sm:w-8 sm:h-8 rounded-lg hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
+            style={{ color: 'var(--text-secondary)' }}
+            title="Global Highscores"
+            aria-label="Global Highscores"
+          >
+            <Trophy size={16} strokeWidth={1.6} />
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleSound}
+            className="inline-flex items-center justify-center w-10 h-10 sm:w-8 sm:h-8 rounded-lg hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
+            style={{ color: settings.soundEnabled ? 'var(--text-secondary)' : '#e5484d' }}
+            title={settings.soundEnabled ? 'Mute sound (M)' : 'Enable sound (M)'}
+            aria-label={settings.soundEnabled ? 'Mute sound' : 'Enable sound'}
+          >
+            {settings.soundEnabled ? (
+              <Volume2 size={16} strokeWidth={1.6} />
+            ) : (
+              <VolumeX size={16} strokeWidth={1.6} />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsSettingsOpen(true)}
+            className="inline-flex items-center justify-center w-10 h-10 sm:w-8 sm:h-8 rounded-lg hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
+            style={{ color: 'var(--text-secondary)' }}
+            title="Settings & 18 Themes"
+            aria-label="Open Settings"
+          >
+            <Settings size={16} strokeWidth={1.6} />
+          </button>
+
+          <div ref={moreMenuRef} className="relative">
+            <button
+              ref={moreButtonRef}
+              type="button"
+              onClick={() => (isMoreMenuOpen ? closeMoreMenu(true) : setIsMoreMenuOpen(true))}
+              aria-haspopup="menu"
+              aria-expanded={isMoreMenuOpen}
+              aria-label="More options"
+              title="Stats, Achievements, Replay, AI & Help"
+              className="relative inline-flex items-center justify-center w-10 h-10 sm:w-8 sm:h-8 rounded-lg hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
+              style={{
+                backgroundColor: isMoreMenuOpen ? 'var(--surface-raised)' : undefined,
+                color: 'var(--text-primary)',
+              }}
+            >
+              <MoreHorizontal size={16} strokeWidth={1.6} />
+              {(isAutoPlaying || unlockedBadgeCount > 0) && (
+                <span
+                  className="absolute top-2 right-2 sm:top-1.5 sm:right-1.5 w-1.5 h-1.5 rounded-full"
+                  style={{ backgroundColor: 'var(--accent)' }}
+                />
+              )}
+            </button>
+
+            {isMoreMenuOpen && (
+              <>
+                <div
+                  onClick={() => closeMoreMenu(true)}
+                  className="fixed inset-0 z-40 bg-black/40 sm:hidden animate-modal-backdrop"
+                  aria-hidden="true"
+                />
+                <div
+                  ref={morePanelRef}
+                  role="menu"
+                  aria-label="Game menu"
+                  onKeyDown={handleMoreMenuKeyDown}
+                  className="surface-card fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] sm:inset-x-auto sm:bottom-auto sm:absolute sm:right-0 sm:top-full sm:mt-1.5 z-50 sm:w-56 rounded-2xl p-2 sm:p-1.5 animate-modal-card max-h-[80dvh] overflow-y-auto"
+                  style={{ boxShadow: 'var(--modal-shadow)' }}
+                >
+                  <div className="flex items-center justify-between gap-2 px-2 pb-1.5 mb-1 sm:hidden" style={{ borderBottom: '1px solid var(--border-hairline)' }}>
+                    <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+                      Menu
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => closeMoreMenu(true)}
+                      className="w-8 h-8 inline-flex items-center justify-center rounded-lg hover:bg-[var(--surface-raised)] cursor-pointer"
+                      style={{ color: 'var(--text-muted)' }}
+                      aria-label="Close menu"
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      closeMoreMenu(false);
+                      setIsReplayOpen(true);
+                    }}
+                    className="w-full flex items-center justify-between gap-2 h-11 sm:h-9 px-3 sm:px-2.5 rounded-xl text-sm sm:text-xs font-medium hover:bg-[var(--surface-raised)] focus:bg-[var(--surface-raised)] focus:outline-none transition-colors cursor-pointer"
+                    style={{ color: 'var(--text-primary)' }}
+                  >
+                    <span className="inline-flex items-center gap-2.5 sm:gap-2">
+                      <Film size={15} strokeWidth={1.6} style={{ color: 'var(--text-secondary)' }} />
+                      <span>Run Replay &amp; Mistakes</span>
+                    </span>
+                    <kbd className="keycap hidden sm:inline-flex">R</kbd>
+                  </button>
+
+                  {settings.hintsEnabled && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={autoPlayBlocked}
+                      onClick={() => {
+                        closeMoreMenu(true);
+                        toggleAutoPlay();
+                      }}
+                      className={`w-full flex items-center justify-between gap-2 h-11 sm:h-9 px-3 sm:px-2.5 rounded-xl text-sm sm:text-xs font-medium focus:bg-[var(--surface-raised)] focus:outline-none transition-colors ${
+                        autoPlayBlocked
+                          ? 'opacity-45 cursor-not-allowed'
+                          : 'hover:bg-[var(--surface-raised)] cursor-pointer'
+                      }`}
+                      style={{ color: 'var(--text-primary)' }}
+                    >
+                      <span className="inline-flex items-center gap-2.5 sm:gap-2">
+                        {isAutoPlaying ? (
+                          <Square size={14} strokeWidth={1.75} style={{ color: 'var(--accent)' }} />
+                        ) : (
+                          <Bot size={15} strokeWidth={1.6} style={{ color: 'var(--text-secondary)' }} />
+                        )}
+                        <span>{isAutoPlaying ? 'Stop AI Auto-Pilot' : 'AI Auto-Pilot'}</span>
+                      </span>
+                      <kbd className="keycap hidden sm:inline-flex">Space</kbd>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      closeMoreMenu(false);
+                      setIsStatsOpen(true);
+                    }}
+                    className="w-full flex items-center justify-between gap-2 h-11 sm:h-9 px-3 sm:px-2.5 rounded-xl text-sm sm:text-xs font-medium hover:bg-[var(--surface-raised)] focus:bg-[var(--surface-raised)] focus:outline-none transition-colors cursor-pointer"
+                    style={{ color: 'var(--text-primary)' }}
+                  >
+                    <span className="inline-flex items-center gap-2.5 sm:gap-2">
+                      <BarChart3 size={15} strokeWidth={1.6} style={{ color: 'var(--text-secondary)' }} />
+                      <span>Player Statistics</span>
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      closeMoreMenu(false);
+                      setIsAchievementsOpen(true);
+                    }}
+                    className="w-full flex items-center justify-between gap-2 h-11 sm:h-9 px-3 sm:px-2.5 rounded-xl text-sm sm:text-xs font-medium hover:bg-[var(--surface-raised)] focus:bg-[var(--surface-raised)] focus:outline-none transition-colors cursor-pointer"
+                    style={{ color: 'var(--text-primary)' }}
+                  >
+                    <span className="inline-flex items-center gap-2.5 sm:gap-2">
+                      <Award size={15} strokeWidth={1.6} style={{ color: 'var(--text-secondary)' }} />
+                      <span>Achievements</span>
+                    </span>
+                    <span className="font-mono text-xs sm:text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                      {unlockedBadgeCount}/12
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      closeMoreMenu(true);
+                      handleChallengeFriend();
+                    }}
+                    className="w-full flex items-center justify-between gap-2 h-11 sm:h-9 px-3 sm:px-2.5 rounded-xl text-sm sm:text-xs font-medium hover:bg-[var(--surface-raised)] focus:bg-[var(--surface-raised)] focus:outline-none transition-colors cursor-pointer"
+                    style={{ color: 'var(--text-primary)' }}
+                  >
+                    <span className="inline-flex items-center gap-2.5 sm:gap-2">
+                      <Swords size={15} strokeWidth={1.6} style={{ color: 'var(--text-secondary)' }} />
+                      <span>Challenge Friend (Duel)</span>
+                    </span>
+                  </button>
+
+                  <div className="my-1" style={{ borderTop: '1px solid var(--border-hairline)' }} />
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      closeMoreMenu(true);
+                      toggleLightDark();
+                    }}
+                    className="w-full flex items-center justify-between gap-2 h-11 sm:h-9 px-3 sm:px-2.5 rounded-xl text-sm sm:text-xs font-medium hover:bg-[var(--surface-raised)] focus:bg-[var(--surface-raised)] focus:outline-none transition-colors cursor-pointer"
+                    style={{ color: 'var(--text-primary)' }}
+                  >
+                    <span className="inline-flex items-center gap-2.5 sm:gap-2">
+                      {activeTheme.isDark ? (
+                        <Sun size={15} strokeWidth={1.6} style={{ color: 'var(--text-secondary)' }} />
+                      ) : (
+                        <Moon size={15} strokeWidth={1.6} style={{ color: 'var(--text-secondary)' }} />
+                      )}
+                      <span>{activeTheme.isDark ? 'Switch to Light' : 'Switch to Dark'}</span>
+                    </span>
+                    <kbd className="keycap hidden sm:inline-flex">T</kbd>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      closeMoreMenu(false);
+                      setIsHowToPlayOpen(true);
+                    }}
+                    className="w-full flex items-center justify-between gap-2 h-11 sm:h-9 px-3 sm:px-2.5 rounded-xl text-sm sm:text-xs font-medium hover:bg-[var(--surface-raised)] focus:bg-[var(--surface-raised)] focus:outline-none transition-colors cursor-pointer"
+                    style={{ color: 'var(--text-primary)' }}
+                  >
+                    <span className="inline-flex items-center gap-2.5 sm:gap-2">
+                      <HelpCircle size={15} strokeWidth={1.6} style={{ color: 'var(--text-secondary)' }} />
+                      <span>How to Play</span>
+                    </span>
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </nav>
+
+      {/* Main Centered Game Board + Optional Side Rail Layout */}
       <main
         className={`relative z-10 w-full mx-auto my-auto grid grid-cols-1 gap-4 items-start ${
           hasSidebarCards
-            ? 'max-w-[480px] md:max-w-[772px] md:grid-cols-[minmax(0,480px)_268px] md:gap-x-6 md:gap-y-0'
-            : 'max-w-[480px]'
+            ? 'max-w-[500px] md:max-w-[780px] md:grid-cols-[minmax(0,500px)_252px] md:gap-x-7 md:gap-y-0'
+            : 'max-w-[500px]'
         }`}
       >
-        {/* Row 1, Col 1: Account Strip + Header + Controls */}
+        {/* Row 1, Col 1: Header (Title, Mode Pill, Score/Best) + Play Bar (Moves/Time, Hint/Undo/New) */}
         <div className="w-full">
-          {/* Quiet Account Line */}
-          <div
-            className="mb-3 pb-2 flex items-center justify-between gap-2 text-xs"
-            style={{ borderBottom: '1px solid var(--border-hairline)' }}
-          >
-            {user ? (
-              <div className="flex items-center gap-2 min-w-0">
-                <UserCheck size={14} strokeWidth={1.6} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <span className="font-medium truncate" style={{ color: 'var(--text-primary)' }}>
-                  {user.displayName}
-                </span>
-                <span className="hidden sm:inline truncate" style={{ color: 'var(--text-muted)' }}>
-                  {user.email}
-                </span>
-              </div>
-            ) : (
-              <div className="flex items-center gap-1.5" style={{ color: 'var(--text-muted)' }}>
-                <Mail size={13} strokeWidth={1.6} />
-                <span>Guest mode · Local storage</span>
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={handleSwitchToLogin}
-              className="inline-flex items-center gap-1 text-xs font-medium hover:underline transition-opacity shrink-0 cursor-pointer"
-              style={{ color: 'var(--text-secondary)' }}
-            >
-              {user ? (
-                <>
-                  <LogOut size={12} strokeWidth={1.6} />
-                  <span>Sign out</span>
-                </>
-              ) : (
-                <span>Sign in with Gmail</span>
-              )}
-            </button>
-          </div>
-
           <Header
             score={gameState.score}
             bestScore={bestScore}
-            moves={gameState.moves}
-            timer={gameState.timer}
-            blitzBonusSec={blitzBonusSec}
             scorePopups={scorePopups}
             gridSize={gridSize}
             spawnMode={spawnMode}
             playMode={playMode}
             dailyDate={dailyDate}
             duel={duel}
-            showTimer={settings.showTimer}
             showScorePopups={settings.showScorePopups}
+            onModeMenuOpenChange={(open) => {
+              setIsModeMenuOpen(open);
+              if (open) setIsMoreMenuOpen(false);
+            }}
             onChangeGridSize={changeGridSize}
             onChangeSpawnMode={changeSpawnMode}
             onToggleDaily={toggleDailyChallenge}
@@ -867,8 +1195,11 @@ export const App: React.FC = () => {
           />
 
           <Controls
+            moves={gameState.moves}
+            timer={gameState.timer}
+            blitzBonusSec={blitzBonusSec}
+            showTimer={settings.showTimer}
             onNewGame={handleNewGameClick}
-            onRestartClick={handleRestartClick}
             onUndo={undoLastMove}
             canUndo={canUndo}
             undoCount={undoCount}
@@ -879,19 +1210,6 @@ export const App: React.FC = () => {
             onHint={requestHint}
             isAutoPlaying={isAutoPlaying}
             onToggleAutoPlay={toggleAutoPlay}
-            onOpenStats={() => setIsStatsOpen(true)}
-            onOpenAchievements={() => setIsAchievementsOpen(true)}
-            achievementCount={unlockedBadgeCount}
-            onChallengeFriend={handleChallengeFriend}
-            onOpenHowToPlay={() => setIsHowToPlayOpen(true)}
-            onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
-            onOpenReplay={() => setIsReplayOpen(true)}
-            onOpenSettings={() => setIsSettingsOpen(true)}
-            soundEnabled={settings.soundEnabled}
-            onToggleSound={toggleSound}
-            isDarkTheme={activeTheme.isDark}
-            themeName={activeTheme.name}
-            onToggleTheme={toggleLightDark}
             powerUps={gameState.powerUps}
             freezeActive={gameState.freezeActive}
             activePowerUpTool={activePowerUpTool}
@@ -899,10 +1217,10 @@ export const App: React.FC = () => {
           />
         </div>
 
-        {/* Row 1, Col 2 Spacer on desktop */}
+        {/* Row 1, Col 2 Spacer on desktop so Side Rail aligns cleanly with the top of the Grid */}
         {hasSidebarCards && <div className="hidden md:block" aria-hidden="true" />}
 
-        {/* Row 2, Col 1: 2048 Game Board */}
+        {/* Row 2, Col 1: Primary 2048 Game Board */}
         <div className="w-full">
           <Board
             tiles={gameState.tiles}
@@ -933,9 +1251,45 @@ export const App: React.FC = () => {
               if (activePowerUpTool) activatePowerUp(activePowerUpTool);
             }}
           />
+
+          {settings.showKeyboardHint && (
+            <>
+              <p
+                className="sm:hidden mt-2 text-center text-xs"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                {spawnMode === 'arcade'
+                  ? 'Swipe tiles to move · Tap Hammer or Swap above to target'
+                  : 'Swipe anywhere on the board to slide tiles'}
+              </p>
+
+              <p
+                className="hidden sm:flex mt-2.5 text-center text-xs flex-wrap items-center justify-center gap-x-2 gap-y-1"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                <span className="inline-flex items-center gap-1">
+                  <kbd className="keycap">{settings.wasdEnabled ? 'Arrows / WASD' : 'Arrows'}</kbd>
+                </span>
+                {settings.hintsEnabled && (
+                  <span className="inline-flex items-center gap-1">
+                    <kbd className="keycap">H</kbd>
+                    <span>Hint</span>
+                  </span>
+                )}
+                <span className="inline-flex items-center gap-1">
+                  <kbd className="keycap">Ctrl+Z</kbd>
+                  <span>Undo</span>
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <kbd className="keycap">R</kbd>
+                  <span>Replay</span>
+                </span>
+              </p>
+            </>
+          )}
         </div>
 
-        {/* Row 2, Col 2: Side Rail (Peak Tile, Top Highscores, Shortcuts Keycaps) */}
+        {/* Row 2, Col 2: Compact Secondary Side Rail */}
         {hasSidebarCards && (
           <aside className="w-full flex flex-col gap-3">
             {settings.showBiggestBlockCard && (
@@ -963,56 +1317,7 @@ export const App: React.FC = () => {
                 onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
               />
             )}
-
-            {settings.showKeyboardHint && (
-              <section
-                aria-label="Keyboard shortcuts"
-                className="surface-card hidden md:block w-full rounded-2xl p-4"
-              >
-                <p className="text-sm font-medium mb-2.5" style={{ color: 'var(--text-primary)' }}>
-                  Shortcuts
-                </p>
-                <div className="space-y-2 text-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <span style={{ color: 'var(--text-secondary)' }}>Slide tiles</span>
-                    <kbd className="keycap">
-                      {settings.wasdEnabled ? 'Arrows / WASD' : 'Arrows'}
-                    </kbd>
-                  </div>
-                  {settings.hintsEnabled && (
-                    <div className="flex items-center justify-between gap-2">
-                      <span style={{ color: 'var(--text-secondary)' }}>Hint · AI</span>
-                      <span className="flex items-center gap-1">
-                        <kbd className="keycap">H</kbd>
-                        <kbd className="keycap">Space</kbd>
-                      </span>
-                    </div>
-                  )}
-                  <div className="flex items-center justify-between gap-2">
-                    <span style={{ color: 'var(--text-secondary)' }}>Replay · Mute · Theme</span>
-                    <span className="flex items-center gap-1">
-                      <kbd className="keycap">R</kbd>
-                      <kbd className="keycap">M</kbd>
-                      <kbd className="keycap">T</kbd>
-                    </span>
-                  </div>
-                </div>
-              </section>
-            )}
           </aside>
-        )}
-
-        {/* Mobile Keyboard & Swipe Note below board */}
-        {settings.showKeyboardHint && (
-          <p
-            className="md:hidden mt-1 text-center text-xs flex flex-wrap items-center justify-center gap-1.5"
-            style={{ color: 'var(--text-muted)' }}
-          >
-            <span>Swipe or</span>
-            <kbd className="keycap">{settings.wasdEnabled ? 'Arrows / WASD' : 'Arrows'}</kbd>
-            {settings.hintsEnabled && <kbd className="keycap">H Hint</kbd>}
-            <kbd className="keycap">R Replay</kbd>
-          </p>
         )}
       </main>
 

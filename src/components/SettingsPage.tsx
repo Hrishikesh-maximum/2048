@@ -60,6 +60,7 @@ import {
 } from '../utils/tileColors';
 import { formatTileDisplay } from '../utils/tileSkins';
 import { soundManager } from '../utils/audio';
+import { MAX_BACKUP_SERIALIZED_CHARS } from '../utils/backup';
 
 interface SettingsPageProps {
   settings: AppSettings;
@@ -292,6 +293,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     e.target.value = '';
     if (!file || !onImportBackup) return;
     setErrorMessage(null);
+    if (file.size > MAX_BACKUP_SERIALIZED_CHARS) {
+      setErrorMessage('Backup file exceeds 512 KB size limit.');
+      return;
+    }
     try {
       const text = await file.text();
       const result = onImportBackup(text);
@@ -323,7 +328,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
   return (
     <div
-      className="relative min-h-screen flex flex-col items-center p-4 sm:p-6 transition-colors duration-200 overflow-x-hidden"
+      className="relative min-h-dvh flex flex-col items-center px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-6 transition-colors duration-200 overflow-x-hidden"
       style={{ background: 'var(--bg-page)', color: 'var(--text-primary)' }}
     >
       <div className="relative z-10 w-full max-w-[840px] flex flex-col gap-4 my-auto">
@@ -533,7 +538,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 role="tab"
                 aria-selected={isActive}
                 onClick={() => setActiveTab(id)}
-                className="flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg text-xs sm:text-sm font-medium transition-colors duration-150 cursor-pointer"
+                className="flex items-center justify-center gap-1.5 h-10 sm:h-9 px-3 rounded-lg text-xs sm:text-sm font-medium transition-colors duration-150 cursor-pointer"
                 style={
                   isActive
                     ? {
@@ -598,7 +603,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                     onChange={(e) => setThemeSearch(e.target.value)}
                     placeholder="Search themes"
                     aria-label="Search themes"
-                    className="surface-raised w-full sm:w-44 h-9 pl-8 pr-2.5 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/40"
+                    className="surface-raised w-full sm:w-44 h-10 sm:h-9 pl-8 pr-2.5 rounded-lg text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/40"
                     style={{ color: 'var(--text-primary)' }}
                   />
                 </div>

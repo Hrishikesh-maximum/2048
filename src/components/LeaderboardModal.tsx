@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Trophy, X, Crown, Mail } from 'lucide-react';
 import type { GridSize } from '../types/game';
 import type { AuthUser, LeaderboardEntry, LeaderboardMode } from '../types/auth';
@@ -33,6 +33,13 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
     entries: [],
     offline: false,
   });
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      dialogRef.current?.focus();
+    }
+  }, [isOpen]);
 
   const dailyDate = getTodayDateKey();
   const effectiveGrid: GridSize = selectedMode === 'daily' ? 4 : selectedGrid;
@@ -66,8 +73,12 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 animate-modal-backdrop"
     >
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className="surface-card w-full max-w-md rounded-2xl p-6 animate-modal-card max-h-[85vh] flex flex-col"
+        className="surface-card w-full max-w-md rounded-2xl p-4 sm:p-6 animate-modal-card max-h-[88dvh] flex flex-col focus:outline-none"
         style={{ boxShadow: 'var(--modal-shadow)' }}
       >
         <div
@@ -99,7 +110,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
+            className="w-9 h-9 inline-flex items-center justify-center rounded-lg hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
             style={{ color: 'var(--text-muted)' }}
             aria-label="Close highscores"
           >

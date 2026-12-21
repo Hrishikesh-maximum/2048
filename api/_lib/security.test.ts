@@ -915,4 +915,150 @@ describe('Defensive Security Hardening', () => {
       vi.resetModules();
     }
   });
+
+  it('rejects weak/placeholder secrets, duplicate session cookies, userinfo Host spoofs, invalid IPs & impossible move scores', async () => {
+    const { vi } = await import('vitest');
+    const crypto = await import('node:crypto');
+    const prevSecret = process.env.SESSION_SECRET;
+    const prevTrustProxy = process.env.TRUST_PROXY;
+
+    try {
+      // 1. Weak placeholder SESSION_SECRET must not be accepted to forge cookies
+      process.env.SESSION_SECRET = 'replace_with_a_long_random_secret_string';
+      vi.resetModules();
+      const { buildSessionCookie: buildWeakCookie, getSessionFromRequest: parseSession } =
+        await import('./auth');
+
+      const encodedPayload = Buffer.from(
+        JSON.stringify({
+          userId: 1,
+          email: 'victim@gmail.com',
+          exp: Math.floor(Date.now() / 1000) + 3600,
+        })
+      ).toString('base64url');
+      const forgedSig = crypto
+        .createHmac('sha256', 'replace_with_a_long_random_secret_string')
+        .update(encodedPayload)
+        .digest('base64url');
+
+      expect(
+        parseSession({
+          headers: { cookie: `game2048_session=${encodedPayload}.${forgedSig}` },
+        } as unknown as IncomingMessage)
+      ).toBeNull();
+
+      // 2. Duplicate game2048_session cookies rejected cleanly
+      const legitimateCookie = buildWeakCookie(
+        { headers: { host: 'localhost:5173' } } as unknown as IncomingMessage,
+        42,
+        'player@gmail.com'
+      ).split(';')[0];
+      expect(
+        parseSession({
+          headers: { cookie: `${legitimateCookie}; game2048_session=${encodedPayload}.${forgedSig}` },
+        } as unknown as IncomingMessage)
+      ).toBeNull();
+
+      // 3. Rejects @ userinfo in Host and negative Content-Length
+      const spoofedHostReq = {
+        headers: {
+          host: 'evil.example@2048-game-soulbeast.vercel.app',
+          origin: 'https://2048-game-soulbeast.vercel.app',
+        },
+      } as unknown as IncomingMessage;
+      const hostRes = createMockResponse();
+      expect(verifySameOrigin(spoofedHostReq, hostRes.res)).toBe(false);
+      expect(hostRes.getStatus()).toBe(403);
+
+      const negLenStream = Object.assign(new EventEmitter(), {
+        headers: { 'content-length': '-10' },
+      }) as unknown as IncomingMessage;
+      await expect(readJsonBody(negLenStream)).rejects.toThrow('INVALID_JSON');
+
+      // 4. Rejects non-IP junk strings in forwarding headers
+      process.env.TRUST_PROXY = 'true';
+      expect(
+        getClientIp({
+          headers: { 'x-forwarded-for': 'not-an-ip/subnet, ---junk---' },
+          socket: { remoteAddress: '127.0.0.1' },
+        } as unknown as IncomingMessage)
+      ).toBe('127.0.0.1');
+
+      // 5. Rejects mathematically impossible move/score submissions on /api/scores
+      const { default: scoresHandler } = await import('../scores');
+      const postScore = (payload: unknown, ip: string) => {
+        const stream = new EventEmitter() as IncomingMessage;
+        stream.method = 'POST';
+        stream.headers = {
+          host: 'localhost:5173',
+          origin: 'http://localhost:5173',
+          'sec-fetch-site': 'same-origin',
+          'content-type': 'application/json',
+          cookie: legitimateCookie,
+        };
+        stream.socket = { remoteAddress: ip } as IncomingMessage['socket'];
+        setTimeout(() => {
+          stream.emit('data', Buffer.from(JSON.stringify(payload), 'utf8'));
+          stream.emit('end');
+        }, 0);
+        return stream;
+      };
+
+      const forged1Move2048 = createMockResponse();
+      await scoresHandler(
+        postScore(
+          { gridSize: 4, mode: 'classic', score: 25000, biggestTile: 2048, moves: 1 },
+          '198.51.103.1'
+        ),
+        forged1Move2048.res
+      );
+      expect(forged1Move2048.getStatus()).toBe(400);
+
+      const forged1MoveScore = createMockResponse();
+      await scoresHandler(
+        postScore(
+          { gridSize: 4, mode: 'progressive', score: 500000, biggestTile: 4, moves: 1 },
+          '198.51.103.2'
+        ),
+        forged1MoveScore.res
+      );
+      expect(forged1MoveScore.getStatus()).toBe(400);
+
+      // 6. Existing short non-placeholder SESSION_SECRET stays consistent across isolated module loads
+      process.env.SESSION_SECRET = 'short-shared-prod-key';
+      vi.resetModules();
+      const authWorkerA = await import('./auth');
+      const shortCookie = authWorkerA
+        .buildSessionCookie(
+          { headers: { host: 'localhost:5173' } } as unknown as IncomingMessage,
+          77,
+          'shared@gmail.com'
+        )
+        .split(';')[0];
+
+      // Clear process-local ephemeral state to simulate a separate serverless worker verifying the same secret
+      delete (globalThis as { __game2048EphemeralSecret?: string }).__game2048EphemeralSecret;
+      vi.resetModules();
+      const authWorkerB = await import('./auth');
+      expect(
+        authWorkerB.getSessionFromRequest({ headers: { cookie: shortCookie } } as unknown as IncomingMessage)
+          ?.userId
+      ).toBe(77);
+
+      // 7. Retains hexadecimal IPv4-mapped IPv6 addresses (e.g. ::ffff:c000:201) from proxy headers & loopback sockets
+      process.env.TRUST_PROXY = 'true';
+      expect(
+        getClientIp({
+          headers: { 'x-forwarded-for': '::ffff:c000:201' },
+          socket: { remoteAddress: '::ffff:7f00:1' },
+        } as unknown as IncomingMessage)
+      ).toBe('::ffff:c000:201');
+    } finally {
+      if (prevSecret === undefined) delete process.env.SESSION_SECRET;
+      else process.env.SESSION_SECRET = prevSecret;
+      if (prevTrustProxy === undefined) delete process.env.TRUST_PROXY;
+      else process.env.TRUST_PROXY = prevTrustProxy;
+      vi.resetModules();
+    }
+  });
 });

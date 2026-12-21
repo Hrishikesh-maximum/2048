@@ -66,41 +66,49 @@ body {
   background-color: var(--bg-page);
   color: var(--text-primary);
   min-height: 100vh;
+  min-height: 100dvh;
   overflow-x: hidden;
+  overscroll-behavior-y: contain;
   transition: background-color 220ms var(--ease-ui), color 220ms var(--ease-ui);
 }
 
-/* Tactile ceramic surface utilities */
-.surface-card {
-  background-color: var(--surface-card);
-  border: 1px solid var(--border-hairline);
-  box-shadow: var(--card-shadow);
+html {
+  overscroll-behavior-y: contain;
 }
 
-.surface-raised {
-  background-color: var(--surface-raised);
-  border: 1px solid var(--border-hairline);
-}
+/* Tactile ceramic surface utilities (inside components layer so utility classes like hidden override cleanly) */
+@layer components {
+  .surface-card {
+    background-color: var(--surface-card);
+    border: 1px solid var(--border-hairline);
+    box-shadow: var(--card-shadow);
+  }
 
-.surface-subtle {
-  background-color: var(--surface-subtle);
-  border: 1px solid var(--border-hairline);
-}
+  .surface-raised {
+    background-color: var(--surface-raised);
+    border: 1px solid var(--border-hairline);
+  }
 
-.keycap {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 1px 6px;
-  border-radius: 5px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1.4;
-  background-color: var(--surface-card);
-  color: var(--text-primary);
-  border: 1px solid var(--border-hairline);
-  box-shadow: 0 1px 0 var(--border-hairline);
+  .surface-subtle {
+    background-color: var(--surface-subtle);
+    border: 1px solid var(--border-hairline);
+  }
+
+  .keycap {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1px 6px;
+    border-radius: 5px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.4;
+    background-color: var(--surface-card);
+    color: var(--text-primary);
+    border: 1px solid var(--border-hairline);
+    box-shadow: 0 1px 0 var(--border-hairline);
+  }
 }
 
 /* Single-curve tactile animations for spawn, merge, score popup, and dialogs */

@@ -56,8 +56,16 @@ export function verifySameOrigin(req: IncomingMessage, res: ServerResponse): boo
     (typeof forwardedHost === 'string' && forwardedHost.trim()
       ? forwardedHost.split(',')[0].trim()
       : '');
+  const hasInvalidHostChar = (val: string): boolean => {
+    if (/[\s,/\\@?#]/.test(val)) return true;
+    for (let i = 0; i < val.length; i++) {
+      const code = val.charCodeAt(i);
+      if (code <= 31 || code === 127) return true;
+    }
+    return false;
+  };
   const hostHeader =
-    rawHostCandidate && !/[\s,/\\]/.test(rawHostCandidate)
+    rawHostCandidate && !hasInvalidHostChar(rawHostCandidate)
       ? rawHostCandidate.toLowerCase()
       : '';
 
@@ -209,8 +217,13 @@ export async function readJsonBody<T = Record<string, unknown>>(
   const contentLengthHeader = req.headers?.['content-length'];
   if (typeof contentLengthHeader === 'string') {
     const declaredLen = Number.parseInt(contentLengthHeader, 10);
-    if (Number.isFinite(declaredLen) && declaredLen > maxBytes) {
-      throw new Error('PAYLOAD_TOO_LARGE');
+    if (Number.isFinite(declaredLen)) {
+      if (declaredLen < 0) {
+        throw new Error('INVALID_JSON');
+      }
+      if (declaredLen > maxBytes) {
+        throw new Error('PAYLOAD_TOO_LARGE');
+      }
     }
   }
 
@@ -237,6 +250,7 @@ export async function readJsonBody<T = Record<string, unknown>>(
       if (size > maxBytes) {
         tooLarge = true;
         chunks.length = 0;
+        finish(() => reject(new Error('PAYLOAD_TOO_LARGE')));
         return;
       }
       chunks.push(chunk);

@@ -79,25 +79,25 @@ export const BiggestBlockSign: React.FC<BiggestBlockSignProps> = ({
   return (
     <section
       aria-label="Peak tile showcase"
-      className="surface-card w-full rounded-2xl p-4"
+      className="surface-card w-full rounded-2xl p-3.5"
     >
       {/* Header */}
-      <div className="flex items-center justify-between gap-2 mb-3">
-        <div className="flex items-center gap-2">
-          <Crown size={15} strokeWidth={1.6} style={{ color: 'var(--text-muted)' }} />
-          <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+      <div className="flex items-center justify-between gap-2 mb-2.5">
+        <div className="flex items-center gap-1.5">
+          <Crown size={14} strokeWidth={1.6} style={{ color: 'var(--text-muted)' }} />
+          <span className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
             Peak tile
           </span>
         </div>
-        <span className="font-mono text-xs tabular-nums" style={{ color: 'var(--text-muted)' }}>
+        <span className="font-mono text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
           {playMode === 'daily' ? 'Daily' : playMode === 'duel' ? 'Duel' : `${gridSize}×${gridSize}`}
         </span>
       </div>
 
       {/* Tile Showcase + Goal Bar */}
-      <div className="flex items-center gap-3 mb-3">
+      <div className="flex items-center gap-2.5 mb-2.5">
         <div
-          className="shrink-0 p-1.5 rounded-xl"
+          className="shrink-0 p-1 rounded-xl"
           style={{
             backgroundColor: 'var(--board-bg)',
             border: '1px solid var(--border-hairline)',
@@ -105,7 +105,7 @@ export const BiggestBlockSign: React.FC<BiggestBlockSignProps> = ({
         >
           <div
             key={biggestValue}
-            className={`w-14 h-14 ${tileRadius} ${fontClass} flex flex-col items-center justify-center select-none ${
+            className={`w-12 h-12 ${tileRadius} ${fontClass} flex flex-col items-center justify-center select-none ${
               animationsEnabled ? 'animate-tile-merge' : ''
             }`}
             style={{
@@ -120,11 +120,11 @@ export const BiggestBlockSign: React.FC<BiggestBlockSignProps> = ({
           </div>
         </div>
 
-        <div className="flex-1 min-w-0 flex flex-col gap-1.5">
+        <div className="flex-1 min-w-0 flex flex-col gap-1">
           <div className="flex items-center justify-between text-xs">
-            <span style={{ color: 'var(--text-secondary)' }}>Goal</span>
-            <span className="font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>
-              {winTarget}
+            <span style={{ color: 'var(--text-secondary)' }}>Goal {winTarget}</span>
+            <span className="font-mono tabular-nums font-medium" style={{ color: 'var(--text-primary)' }}>
+              {isVictoryReached ? 'Endless' : `${progressPercent}%`}
             </span>
           </div>
 
@@ -140,24 +140,15 @@ export const BiggestBlockSign: React.FC<BiggestBlockSignProps> = ({
               }}
             />
           </div>
-
-          <div className="flex items-center justify-between text-xs">
-            <span style={{ color: 'var(--text-muted)' }}>
-              {isVictoryReached ? 'Endless' : `To ${winTarget}`}
-            </span>
-            <span className="font-mono tabular-nums" style={{ color: 'var(--text-secondary)' }}>
-              {progressPercent}%
-            </span>
-          </div>
         </div>
       </div>
 
       {/* Spawning Pool */}
-      <div className="pt-3" style={{ borderTop: '1px solid var(--border-hairline)' }}>
-        <div className="flex items-center justify-between gap-2 mb-2 text-xs">
+      <div className="pt-2.5" style={{ borderTop: '1px solid var(--border-hairline)' }}>
+        <div className="flex items-center justify-between gap-2 mb-1.5 text-[11px]">
           <span style={{ color: 'var(--text-secondary)' }}>Spawns</span>
           <span
-            className="inline-flex items-center gap-1 font-mono tabular-nums"
+            className="inline-flex items-center gap-0.5 font-mono tabular-nums"
             style={{ color: 'var(--text-muted)' }}
           >
             {spawnMode === 'classic' ? (
@@ -166,7 +157,7 @@ export const BiggestBlockSign: React.FC<BiggestBlockSignProps> = ({
               '1, 2 only'
             ) : (
               <>
-                <ArrowUpRight size={12} strokeWidth={1.6} />
+                <ArrowUpRight size={11} strokeWidth={1.6} />
                 {nextUnlockTarget} → +{nextUnlockTile}
               </>
             )}

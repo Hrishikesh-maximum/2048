@@ -59,6 +59,21 @@ function isPowerOfTwo(n: number): boolean {
   return Number.isSafeInteger(n) && n >= 2 && Number.isInteger(Math.log2(n));
 }
 
+function getMinimumMovesForTile(tile: number): number {
+  if (tile >= 128) return 30;
+  if (tile >= 64) return 14;
+  if (tile >= 32) return 6;
+  if (tile >= 16) return 2;
+  if (tile >= 8) return 1;
+  return 0;
+}
+
+function getMaxClassicScoreForMoves(moves: number): number {
+  const totalSpawnedValue = 4 * (moves + 2);
+  // Strict upper bound accounting for worst-case 4-spawns and 1.5x Combo Fever multiplier
+  return Math.ceil(1.5 * totalSpawnedValue * Math.log2(Math.max(4, totalSpawnedValue)));
+}
+
 export default async function handler(
   req: IncomingMessage,
   res: ServerResponse
@@ -200,7 +215,9 @@ export default async function handler(
       !isPowerOfTwo(biggestTile) ||
       !Number.isFinite(moves) ||
       moves < 0 ||
-      moves > 1_000_000
+      moves > 1_000_000 ||
+      moves < getMinimumMovesForTile(biggestTile) ||
+      ((mode !== 'progressive' || biggestTile < 128) && score > getMaxClassicScoreForMoves(moves))
     ) {
       sendJson(res, 400, { ok: false, error: 'Invalid score submission data.' });
       return;

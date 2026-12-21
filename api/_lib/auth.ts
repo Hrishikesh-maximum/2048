@@ -12,14 +12,39 @@ export interface SessionPayload {
 
 const globalForSecret = globalThis as typeof globalThis & {
   __game2048EphemeralSecret?: string;
+  __game2048WarnedWeakSecret?: boolean;
 };
+
+const WEAK_PLACEHOLDER_SECRETS = new Set([
+  'replace_with_a_long_random_secret_string',
+  'changeme',
+  'secret',
+  'default',
+  'password',
+  'session_secret',
+]);
 
 function getSessionSecret(): string {
   const configured = process.env.SESSION_SECRET?.trim();
-  if (configured) return configured;
+  if (configured && !WEAK_PLACEHOLDER_SECRETS.has(configured.toLowerCase())) {
+    if (configured.length < 32 && !globalForSecret.__game2048WarnedWeakSecret) {
+      globalForSecret.__game2048WarnedWeakSecret = true;
+      console.warn(
+        'SESSION_SECRET is shorter than 32 characters; consider rotating to a longer random secret.'
+      );
+    }
+    return configured;
+  }
+
+  if (configured && !globalForSecret.__game2048WarnedWeakSecret) {
+    globalForSecret.__game2048WarnedWeakSecret = true;
+    console.warn(
+      'SESSION_SECRET uses an example placeholder; falling back to an ephemeral 256-bit secret.'
+    );
+  }
 
   if (!globalForSecret.__game2048EphemeralSecret) {
-    // Fallback ephemeral secret if env var is omitted (sessions reset on cold start)
+    // Fallback ephemeral secret if env var is omitted or placeholder (sessions reset on cold start)
     globalForSecret.__game2048EphemeralSecret = crypto.randomBytes(32).toString('hex');
   }
   return globalForSecret.__game2048EphemeralSecret;
@@ -131,9 +156,9 @@ function verifyToken(token: string): SessionPayload | null {
 function isHttpsRequest(req: IncomingMessage): boolean {
   const proto = req.headers['x-forwarded-proto'];
   if (typeof proto === 'string') {
-    return proto.split(',')[0].trim() === 'https';
+    return proto.split(',')[0].trim().toLowerCase() === 'https';
   }
-  return process.env.NODE_ENV === 'production';
+  return process.env.NODE_ENV === 'production' || process.env.VERCEL === '1';
 }
 
 export function buildSessionCookie(req: IncomingMessage, userId: number, email: string): string {
@@ -170,15 +195,19 @@ export function getSessionFromRequest(req: IncomingMessage): SessionPayload | nu
   const cookieHeader = req.headers.cookie;
   if (!cookieHeader || cookieHeader.length > 4096) return null;
 
+  let matchedValue: string | null = null;
   const cookies = cookieHeader.split(';');
   for (const cookie of cookies) {
     const idx = cookie.indexOf('=');
     if (idx === -1) continue;
     const name = cookie.slice(0, idx).trim();
     if (name === COOKIE_NAME) {
-      const value = cookie.slice(idx + 1).trim();
-      return verifyToken(value);
+      if (matchedValue !== null) {
+        // Reject ambiguous duplicate session cookies
+        return null;
+      }
+      matchedValue = cookie.slice(idx + 1).trim();
     }
   }
-  return null;
+  return matchedValue ? verifyToken(matchedValue) : null;
 }

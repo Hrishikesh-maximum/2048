@@ -370,7 +370,13 @@ export function parseValidatedBackupJson(
   if (root.achievements && typeof root.achievements === 'object' && !Array.isArray(root.achievements)) {
     const cleanAch: UnlockedAchievementsMap = {};
     for (const [k, v] of Object.entries(root.achievements as Record<string, unknown>)) {
-      if (VALID_ACHIEVEMENT_IDS.has(k) && typeof v === 'string' && v.length <= 40) {
+      if (
+        VALID_ACHIEVEMENT_IDS.has(k) &&
+        typeof v === 'string' &&
+        v.length <= 40 &&
+        /^\d{4}-\d{2}-\d{2}T/.test(v) &&
+        !Number.isNaN(Date.parse(v))
+      ) {
         cleanAch[k] = v;
       }
     }

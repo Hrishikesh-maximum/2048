@@ -2,30 +2,22 @@ import React from 'react';
 import {
   RotateCcw,
   Plus,
-  HelpCircle,
-  Volume2,
-  VolumeX,
-  Sun,
-  Moon,
-  RefreshCw,
-  Trophy,
   Lightbulb,
-  BarChart3,
-  Settings,
-  Bot,
-  Award,
-  Swords,
   Hammer,
   ArrowLeftRight,
   Snowflake,
   Square,
-  Film,
+  Clock,
+  Footprints,
 } from 'lucide-react';
 import type { ActivePowerUpTool, PowerUpCharges, SpawnMode } from '../types/game';
 
 interface ControlsProps {
+  moves: number;
+  timer: number;
+  blitzBonusSec?: number | null;
+  showTimer?: boolean;
   onNewGame: () => void;
-  onRestartClick: () => void;
   onUndo: () => void;
   canUndo: boolean;
   undoCount: number;
@@ -36,19 +28,6 @@ interface ControlsProps {
   onHint: () => void;
   isAutoPlaying: boolean;
   onToggleAutoPlay: () => void;
-  onOpenStats: () => void;
-  onOpenAchievements: () => void;
-  achievementCount: number;
-  onChallengeFriend: () => void;
-  onOpenHowToPlay: () => void;
-  onOpenLeaderboard: () => void;
-  onOpenSettings: () => void;
-  onOpenReplay: () => void;
-  soundEnabled: boolean;
-  onToggleSound: () => void;
-  isDarkTheme: boolean;
-  themeName: string;
-  onToggleTheme: () => void;
   powerUps: PowerUpCharges;
   freezeActive: boolean;
   activePowerUpTool: ActivePowerUpTool;
@@ -56,8 +35,11 @@ interface ControlsProps {
 }
 
 export const Controls: React.FC<ControlsProps> = ({
+  moves,
+  timer,
+  blitzBonusSec = null,
+  showTimer = true,
   onNewGame,
-  onRestartClick,
   onUndo,
   canUndo,
   undoCount,
@@ -68,260 +50,148 @@ export const Controls: React.FC<ControlsProps> = ({
   onHint,
   isAutoPlaying,
   onToggleAutoPlay,
-  onOpenStats,
-  onOpenAchievements,
-  achievementCount,
-  onChallengeFriend,
-  onOpenHowToPlay,
-  onOpenLeaderboard,
-  onOpenSettings,
-  onOpenReplay,
-  soundEnabled,
-  onToggleSound,
-  isDarkTheme,
-  themeName,
-  onToggleTheme,
   powerUps,
   freezeActive,
   activePowerUpTool,
   onActivatePowerUp,
 }) => {
+  const formatTime = (seconds: number): string => {
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+  };
+
+  const isBlitz = spawnMode === 'blitz';
+  const isBlitzDanger = isBlitz && timer <= 15 && timer > 0;
   const autoPlayBlocked = isDaily || isDuel;
 
   return (
-    <div className="w-full mb-3 space-y-2">
-      {/* Row 1: Play Actions (left) + Assist & Duel (right) */}
+    <div className="w-full mb-2.5 space-y-2">
+      {/* Compact Inline Telemetry + Core Play Actions Bar */}
       <div className="w-full flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={onNewGame}
-            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg font-medium text-xs sm:text-sm hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] duration-150 cursor-pointer"
-            style={{
-              backgroundColor: 'var(--text-primary)',
-              color: 'var(--bg-page)',
-            }}
-            title="Start a new game"
-          >
-            <Plus size={15} strokeWidth={1.75} />
-            <span>New</span>
-          </button>
+        {/* Quiet Inline Moves & Timer */}
+        <div
+          className="flex items-center gap-3 text-xs sm:text-sm min-w-0"
+          style={{ color: 'var(--text-secondary)' }}
+        >
+          <div className="flex items-center gap-1.5" title="Moves played">
+            <Footprints size={14} strokeWidth={1.6} style={{ color: 'var(--text-muted)' }} />
+            <span className="font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>
+              {moves}
+            </span>
+            <span className="hidden sm:inline text-xs" style={{ color: 'var(--text-muted)' }}>
+              {moves === 1 ? 'move' : 'moves'}
+            </span>
+          </div>
 
-          <button
-            type="button"
-            onClick={onRestartClick}
-            className="surface-card inline-flex items-center justify-center w-9 h-9 rounded-lg hover:bg-[var(--surface-raised)] active:scale-[0.98] transition-colors duration-150 cursor-pointer"
-            style={{ color: 'var(--text-secondary)' }}
-            title="Restart with confirmation"
-            aria-label="Restart game"
-          >
-            <RefreshCw size={15} strokeWidth={1.6} />
-          </button>
+          {(showTimer || isBlitz) && (
+            <div className="relative flex items-center gap-1.5" title={isBlitz ? 'Time left' : 'Elapsed time'}>
+              <Clock
+                size={14}
+                strokeWidth={1.6}
+                style={{
+                  color: isBlitzDanger ? '#e5484d' : 'var(--text-muted)',
+                }}
+              />
+              <span
+                className="font-mono text-xs sm:text-sm font-medium tabular-nums"
+                style={{
+                  color: isBlitzDanger ? '#e5484d' : 'var(--text-primary)',
+                }}
+              >
+                {formatTime(timer)}
+              </span>
+              {blitzBonusSec !== null && (
+                <span className="absolute -top-4 right-0 text-xs font-semibold tabular-nums text-emerald-600 dark:text-emerald-400 animate-score-float pointer-events-none">
+                  +{blitzBonusSec}s
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Minimal Play Action Buttons (Undo, Hint/Stop AI, New Game) */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {hintsEnabled && isAutoPlaying && !autoPlayBlocked && (
+            <button
+              type="button"
+              onClick={onToggleAutoPlay}
+              className="inline-flex items-center gap-1.5 h-10 sm:h-8 px-3 sm:px-2.5 rounded-lg text-xs font-medium hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] duration-150 cursor-pointer"
+              style={{
+                backgroundColor: 'var(--accent)',
+                color: '#ffffff',
+              }}
+              title="Stop AI Auto-Pilot Solver (Space)"
+            >
+              <Square size={12} strokeWidth={1.75} />
+              <span>Stop AI</span>
+            </button>
+          )}
+
+          {hintsEnabled && (!isAutoPlaying || autoPlayBlocked) && (
+            <button
+              type="button"
+              onClick={onHint}
+              className="surface-card inline-flex items-center justify-center w-10 h-10 sm:w-8 sm:h-8 rounded-lg hover:bg-[var(--surface-raised)] active:scale-[0.98] transition-colors duration-150 cursor-pointer"
+              style={{ color: 'var(--text-secondary)' }}
+              title="Hint (H)"
+              aria-label="Hint"
+            >
+              <Lightbulb size={16} strokeWidth={1.6} />
+            </button>
+          )}
 
           <button
             type="button"
             onClick={onUndo}
             disabled={!canUndo}
-            className={`surface-card inline-flex items-center gap-1 h-9 px-2.5 rounded-lg text-xs font-medium transition-colors duration-150 ${
+            className={`surface-card inline-flex items-center gap-1 h-10 sm:h-8 px-3 sm:px-2.5 rounded-lg text-xs font-medium transition-colors duration-150 ${
               canUndo
                 ? 'hover:bg-[var(--surface-raised)] active:scale-[0.98] cursor-pointer'
-                : 'opacity-45 cursor-not-allowed'
+                : 'opacity-40 cursor-not-allowed'
             }`}
             style={{ color: canUndo ? 'var(--text-primary)' : 'var(--text-muted)' }}
             title={
               isDaily || isDuel
                 ? 'Undo is disabled in Daily & Duel challenges'
                 : canUndo
-                ? `Undo last move (${undoCount} available · Ctrl+Z)`
+                ? `Undo last move (${undoCount} left · Ctrl+Z)`
                 : 'No moves to undo'
             }
           >
             <RotateCcw size={14} strokeWidth={1.6} />
-            <span className="hidden sm:inline">Undo</span>
+            <span>Undo</span>
             {canUndo && (
-              <span className="font-mono text-xs tabular-nums" style={{ color: 'var(--text-muted)' }}>
+              <span className="font-mono text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
                 {undoCount}
               </span>
             )}
           </button>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          {hintsEnabled && (
-            <button
-              type="button"
-              onClick={onHint}
-              className="surface-card inline-flex items-center justify-center w-9 h-9 rounded-lg hover:bg-[var(--surface-raised)] active:scale-[0.98] transition-colors duration-150 cursor-pointer"
-              style={{ color: 'var(--text-secondary)' }}
-              title="Suggest best move (H)"
-              aria-label="Hint"
-            >
-              <Lightbulb size={15} strokeWidth={1.6} />
-            </button>
-          )}
-
-          {hintsEnabled && (
-            <button
-              type="button"
-              onClick={onToggleAutoPlay}
-              disabled={autoPlayBlocked}
-              className={`surface-card inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg text-xs font-medium transition-colors duration-150 ${
-                autoPlayBlocked
-                  ? 'opacity-45 cursor-not-allowed'
-                  : 'hover:bg-[var(--surface-raised)] active:scale-[0.98] cursor-pointer'
-              }`}
-              style={
-                isAutoPlaying && !autoPlayBlocked
-                  ? {
-                      backgroundColor: 'var(--text-primary)',
-                      color: 'var(--bg-page)',
-                    }
-                  : { color: 'var(--text-primary)' }
-              }
-              title={
-                autoPlayBlocked
-                  ? 'AI Auto-Play is disabled in Daily & Duel Challenges'
-                  : isAutoPlaying
-                  ? 'Stop AI Auto-Pilot'
-                  : 'Start AI Auto-Pilot Solver (Space)'
-              }
-            >
-              {isAutoPlaying ? (
-                <Square size={13} strokeWidth={1.75} />
-              ) : (
-                <Bot size={15} strokeWidth={1.6} style={{ color: 'var(--text-muted)' }} />
-              )}
-              <span>{isAutoPlaying ? 'Stop' : 'AI'}</span>
-            </button>
-          )}
 
           <button
             type="button"
-            onClick={onChallengeFriend}
-            className="surface-card inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg hover:bg-[var(--surface-raised)] active:scale-[0.98] text-xs font-medium transition-colors duration-150 cursor-pointer"
-            style={{ color: 'var(--text-primary)' }}
-            title="Challenge Friend (Seeded Ghost Duel)"
-            aria-label="Challenge Friend"
+            onClick={onNewGame}
+            className="inline-flex items-center gap-1 h-10 sm:h-8 px-3.5 sm:px-3 rounded-lg font-medium text-xs hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] duration-150 cursor-pointer"
+            style={{
+              backgroundColor: 'var(--text-primary)',
+              color: 'var(--bg-page)',
+            }}
+            title="Start a new game"
           >
-            <Swords size={14} strokeWidth={1.6} style={{ color: 'var(--text-muted)' }} />
-            <span className="hidden sm:inline">Duel</span>
+            <Plus size={14} strokeWidth={1.8} />
+            <span>New</span>
           </button>
         </div>
       </div>
 
-      {/* Row 2: Full-Width Utility Bar aligned with board edges */}
-      <div className="w-full grid grid-cols-8 gap-1.5">
-        <button
-          type="button"
-          onClick={onOpenAchievements}
-          className="surface-card relative inline-flex items-center justify-center h-9 rounded-lg hover:bg-[var(--surface-raised)] active:scale-[0.98] transition-colors duration-150 cursor-pointer"
-          style={{ color: 'var(--text-secondary)' }}
-          title={`Achievements (${achievementCount}/12)`}
-          aria-label="Achievements"
-        >
-          <Award size={15} strokeWidth={1.6} />
-          {achievementCount > 0 && (
-            <span
-              className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full"
-              style={{ backgroundColor: 'var(--accent)' }}
-            />
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={onOpenStats}
-          className="surface-card inline-flex items-center justify-center h-9 rounded-lg hover:bg-[var(--surface-raised)] active:scale-[0.98] transition-colors duration-150 cursor-pointer"
-          style={{ color: 'var(--text-secondary)' }}
-          title="Your Stats"
-          aria-label="Your Stats"
-        >
-          <BarChart3 size={15} strokeWidth={1.6} />
-        </button>
-
-        <button
-          type="button"
-          onClick={onOpenLeaderboard}
-          className="surface-card inline-flex items-center justify-center h-9 rounded-lg hover:bg-[var(--surface-raised)] active:scale-[0.98] transition-colors duration-150 cursor-pointer"
-          style={{ color: 'var(--text-secondary)' }}
-          title="Global Highscores"
-          aria-label="Global Highscores"
-        >
-          <Trophy size={15} strokeWidth={1.6} />
-        </button>
-
-        <button
-          type="button"
-          onClick={onOpenReplay}
-          className="surface-card inline-flex items-center justify-center h-9 rounded-lg hover:bg-[var(--surface-raised)] active:scale-[0.98] transition-colors duration-150 cursor-pointer"
-          style={{ color: 'var(--text-secondary)' }}
-          title="Run Replay & Mistake Review (R)"
-          aria-label="Run Replay & Mistake Review"
-        >
-          <Film size={15} strokeWidth={1.6} />
-        </button>
-
-        <button
-          type="button"
-          onClick={onToggleSound}
-          className="surface-card inline-flex items-center justify-center h-9 rounded-lg hover:bg-[var(--surface-raised)] active:scale-[0.98] transition-colors duration-150 cursor-pointer"
-          style={{ color: soundEnabled ? 'var(--text-secondary)' : '#e5484d' }}
-          title={soundEnabled ? 'Mute sound (M)' : 'Enable sound (M)'}
-          aria-label={soundEnabled ? 'Mute sound' : 'Enable sound'}
-        >
-          {soundEnabled ? (
-            <Volume2 size={15} strokeWidth={1.6} />
-          ) : (
-            <VolumeX size={15} strokeWidth={1.6} />
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={onToggleTheme}
-          className="surface-card inline-flex items-center justify-center h-9 rounded-lg hover:bg-[var(--surface-raised)] active:scale-[0.98] transition-colors duration-150 cursor-pointer"
-          style={{ color: 'var(--text-secondary)' }}
-          title={`${themeName} — Switch to ${isDarkTheme ? 'Light' : 'Dark'} Mode (T)`}
-          aria-label="Toggle theme"
-        >
-          {isDarkTheme ? (
-            <Sun size={15} strokeWidth={1.6} />
-          ) : (
-            <Moon size={15} strokeWidth={1.6} />
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={onOpenSettings}
-          className="surface-card inline-flex items-center justify-center h-9 rounded-lg hover:bg-[var(--surface-raised)] active:scale-[0.98] transition-colors duration-150 cursor-pointer"
-          style={{ color: 'var(--text-secondary)' }}
-          title="Settings & 18 Themes"
-          aria-label="Open Settings"
-        >
-          <Settings size={15} strokeWidth={1.6} />
-        </button>
-
-        <button
-          type="button"
-          onClick={onOpenHowToPlay}
-          className="surface-card inline-flex items-center justify-center h-9 rounded-lg hover:bg-[var(--surface-raised)] active:scale-[0.98] transition-colors duration-150 cursor-pointer"
-          style={{ color: 'var(--text-secondary)' }}
-          title="How to play"
-          aria-label="How to play"
-        >
-          <HelpCircle size={15} strokeWidth={1.6} />
-        </button>
-      </div>
-
-      {/* Tactical Arcade Power-Ups Strip */}
+      {/* Tactical Arcade Power-Ups Strip (only shown in Arcade mode) */}
       {spawnMode === 'arcade' && (
         <div className="surface-raised grid grid-cols-3 gap-1.5 p-1 rounded-xl">
           <button
             type="button"
             disabled={powerUps.hammer <= 0}
             onClick={() => onActivatePowerUp('hammer')}
-            className={`flex items-center justify-center gap-1.5 h-8 px-2 rounded-lg text-xs font-medium tabular-nums transition-colors duration-150 ${
+            className={`flex items-center justify-center gap-1.5 h-10 sm:h-8 px-2 rounded-lg text-xs font-medium tabular-nums transition-colors duration-150 ${
               powerUps.hammer <= 0 ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
             }`}
             style={
@@ -339,7 +209,7 @@ export const Controls: React.FC<ControlsProps> = ({
             type="button"
             disabled={powerUps.swap <= 0}
             onClick={() => onActivatePowerUp('swap')}
-            className={`flex items-center justify-center gap-1.5 h-8 px-2 rounded-lg text-xs font-medium tabular-nums transition-colors duration-150 ${
+            className={`flex items-center justify-center gap-1.5 h-10 sm:h-8 px-2 rounded-lg text-xs font-medium tabular-nums transition-colors duration-150 ${
               powerUps.swap <= 0 ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
             }`}
             style={
@@ -357,14 +227,17 @@ export const Controls: React.FC<ControlsProps> = ({
             type="button"
             disabled={powerUps.freeze <= 0 || freezeActive}
             onClick={() => onActivatePowerUp('freeze')}
-            className={`flex items-center justify-center gap-1.5 h-8 px-2 rounded-lg text-xs font-medium tabular-nums transition-colors duration-150 ${
+            className={`flex items-center justify-center gap-1.5 h-10 sm:h-8 px-2 rounded-lg text-xs font-medium tabular-nums transition-colors duration-150 ${
               powerUps.freeze <= 0 && !freezeActive
                 ? 'opacity-40 cursor-not-allowed'
                 : freezeActive
                 ? 'cursor-default text-sky-600 dark:text-sky-400'
                 : 'cursor-pointer'
             }`}
-            style={{ backgroundColor: 'var(--surface-card)', color: freezeActive ? undefined : 'var(--text-primary)' }}
+            style={{
+              backgroundColor: 'var(--surface-card)',
+              color: freezeActive ? undefined : 'var(--text-primary)',
+            }}
             title="Freeze Spawns (3): Your next move won't spawn a new tile"
           >
             <Snowflake size={13} strokeWidth={1.6} />

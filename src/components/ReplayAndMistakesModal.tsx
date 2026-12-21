@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   X,
   Play,
@@ -65,6 +65,13 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
   const [frameIndex, setFrameIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [speedMultiplier, setSpeedMultiplier] = useState<1 | 2 | 4 | 8>(2);
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      dialogRef.current?.focus();
+    }
+  }, [isOpen]);
 
   const frames = useMemo(() => {
     if (!isOpen) return [];
@@ -181,8 +188,12 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 animate-modal-backdrop"
     >
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className="surface-card w-full max-w-md rounded-2xl p-6 animate-modal-card max-h-[90vh] flex flex-col"
+        className="surface-card w-full max-w-md rounded-2xl p-4 sm:p-6 animate-modal-card max-h-[90dvh] flex flex-col focus:outline-none"
         style={{ boxShadow: 'var(--modal-shadow)' }}
       >
         {/* Header */}
@@ -217,7 +228,7 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
+            className="w-9 h-9 inline-flex items-center justify-center rounded-lg hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
             style={{ color: 'var(--text-muted)' }}
             aria-label="Close modal"
           >
@@ -308,7 +319,7 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
                 />
 
                 {/* Playback Controls */}
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
@@ -317,7 +328,7 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
                         setFrameIndex((p) => Math.max(0, p - 1));
                       }}
                       disabled={safeFrameIndex === 0}
-                      className="surface-raised p-2 rounded-lg disabled:opacity-40 cursor-pointer"
+                      className="surface-raised w-9 h-9 inline-flex items-center justify-center rounded-lg disabled:opacity-40 cursor-pointer"
                       style={{ color: 'var(--text-primary)' }}
                       aria-label="Previous move"
                     >
@@ -350,7 +361,7 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
                         setFrameIndex((p) => Math.min(maxFrameIdx, p + 1));
                       }}
                       disabled={safeFrameIndex >= maxFrameIdx}
-                      className="surface-raised p-2 rounded-lg disabled:opacity-40 cursor-pointer"
+                      className="surface-raised w-9 h-9 inline-flex items-center justify-center rounded-lg disabled:opacity-40 cursor-pointer"
                       style={{ color: 'var(--text-primary)' }}
                       aria-label="Next move"
                     >
@@ -364,7 +375,7 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
                         key={spd}
                         type="button"
                         onClick={() => setSpeedMultiplier(spd)}
-                        className="px-2 py-1 rounded-md text-xs font-medium tabular-nums cursor-pointer"
+                        className="px-2.5 sm:px-2 h-8 sm:h-7 rounded-md text-xs font-medium tabular-nums cursor-pointer"
                         style={
                           speedMultiplier === spd
                             ? { backgroundColor: 'var(--text-primary)', color: 'var(--bg-page)' }

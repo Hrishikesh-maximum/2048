@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { sendJson } from './http.js';
 
@@ -18,14 +19,25 @@ function getBuckets(): Map<string, Bucket> {
 }
 
 function normalizeIpCandidate(raw: string): string | null {
-  const cleaned = raw.replace(/^::ffff:/i, '').trim().toLowerCase();
-  if (!cleaned || cleaned.length > 64) return null;
-  if (/[^a-f0-9.:%_/-]/i.test(cleaned)) return null;
-  return cleaned;
+  const zoneStripped = raw.trim().toLowerCase().split('%')[0];
+  if (!zoneStripped || zoneStripped.length > 64) return null;
+  const dottedMapped = zoneStripped.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/);
+  const candidate = dottedMapped ? dottedMapped[1] : zoneStripped;
+  if (isIP(candidate) === 0) return null;
+  return candidate;
+}
+
+function decodeHexMappedIpv4(ip: string): string | null {
+  const match = ip.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  if (!match) return null;
+  const hi = Number.parseInt(match[1], 16);
+  const lo = Number.parseInt(match[2], 16);
+  return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
 }
 
 function isLoopbackOrPrivateIp(ip: string): boolean {
-  const normalized = normalizeIpCandidate(ip) ?? '';
+  const rawNorm = normalizeIpCandidate(ip) ?? '';
+  const normalized = decodeHexMappedIpv4(rawNorm) ?? rawNorm;
   if (normalized === '127.0.0.1' || normalized === '::1') return true;
   if (normalized.startsWith('10.') || normalized.startsWith('192.168.')) return true;
   if (/^172\.(1[6-9]|2\d|3[0-1])\./.test(normalized)) return true;

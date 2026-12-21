@@ -19,13 +19,21 @@ export interface LeaderboardResponse {
   error?: string;
 }
 
+async function parseApiJson<T extends { ok: boolean }>(res: Response): Promise<T> {
+  const data = (await res.json()) as T;
+  if (!res.ok) {
+    return { ...data, ok: false };
+  }
+  return data;
+}
+
 export async function fetchSession(): Promise<SessionResponse> {
   try {
     const res = await fetch('/api/auth/me', {
       method: 'GET',
       credentials: 'include',
     });
-    return (await res.json()) as SessionResponse;
+    return await parseApiJson<SessionResponse>(res);
   } catch {
     return { ok: false, user: null, offline: true };
   }
@@ -42,7 +50,7 @@ export async function loginWithGmail(
       credentials: 'include',
       body: JSON.stringify({ email, displayName }),
     });
-    return (await res.json()) as SessionResponse;
+    return await parseApiJson<SessionResponse>(res);
   } catch {
     return {
       ok: false,
@@ -81,7 +89,7 @@ export async function fetchLeaderboard(
       method: 'GET',
       credentials: 'include',
     });
-    return (await res.json()) as LeaderboardResponse;
+    return await parseApiJson<LeaderboardResponse>(res);
   } catch {
     return { ok: false, leaderboard: [], offline: true };
   }
@@ -102,11 +110,11 @@ export async function submitHighscore(payload: {
       credentials: 'include',
       body: JSON.stringify(payload),
     });
-    return (await res.json()) as {
+    return await parseApiJson<{
       ok: boolean;
       personalBest?: UserBestScores;
       offline?: boolean;
-    };
+    }>(res);
   } catch {
     return { ok: false, offline: true };
   }
@@ -122,11 +130,11 @@ export async function fetchPlayerStats(): Promise<{
       method: 'GET',
       credentials: 'include',
     });
-    return (await res.json()) as {
+    return await parseApiJson<{
       ok: boolean;
       stats?: PlayerStatsMap;
       offline?: boolean;
-    };
+    }>(res);
   } catch {
     return { ok: false, offline: true };
   }
@@ -149,11 +157,11 @@ export async function fetchCloudProfile(): Promise<{
       method: 'GET',
       credentials: 'include',
     });
-    return (await res.json()) as {
+    return await parseApiJson<{
       ok: boolean;
       profile?: CloudProfileData | null;
       offline?: boolean;
-    };
+    }>(res);
   } catch {
     return { ok: false, offline: true };
   }
@@ -171,11 +179,11 @@ export async function syncCloudProfile(payload: CloudProfileData): Promise<{
       credentials: 'include',
       body: JSON.stringify(payload),
     });
-    return (await res.json()) as {
+    return await parseApiJson<{
       ok: boolean;
       profile?: CloudProfileData;
       offline?: boolean;
-    };
+    }>(res);
   } catch {
     return { ok: false, offline: true };
   }
@@ -192,7 +200,7 @@ export async function syncPlayerStats(
       credentials: 'include',
       body: JSON.stringify({ gridSize, ...stats }),
     });
-    return (await res.json()) as { ok: boolean; offline?: boolean };
+    return await parseApiJson<{ ok: boolean; offline?: boolean }>(res);
   } catch {
     return { ok: false, offline: true };
   }

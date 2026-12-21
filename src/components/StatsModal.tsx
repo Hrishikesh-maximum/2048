@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { BarChart3, X, Trophy, Clock, Crown, Gamepad2, Share2, Check, Film } from 'lucide-react';
 import type { BestReplayRecord, GridSize, PlayerStatsMap } from '../types/game';
 import { createEmptyModeStats } from '../hooks/useStats';
@@ -23,6 +23,13 @@ export const StatsModal: React.FC<StatsModalProps> = ({
 }) => {
   const [selectedGrid, setSelectedGrid] = useState<GridSize>(initialGridSize);
   const [copied, setCopied] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      dialogRef.current?.focus();
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -65,8 +72,12 @@ export const StatsModal: React.FC<StatsModalProps> = ({
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 animate-modal-backdrop"
     >
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className="surface-card w-full max-w-md rounded-2xl p-6 animate-modal-card max-h-[90vh] overflow-y-auto"
+        className="surface-card w-full max-w-md rounded-2xl p-4 sm:p-6 animate-modal-card max-h-[90dvh] overflow-y-auto focus:outline-none"
         style={{ boxShadow: 'var(--modal-shadow)' }}
       >
         <div
@@ -96,7 +107,7 @@ export const StatsModal: React.FC<StatsModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
+            className="w-9 h-9 inline-flex items-center justify-center rounded-lg hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
             style={{ color: 'var(--text-muted)' }}
             aria-label="Close stats"
           >
@@ -113,7 +124,7 @@ export const StatsModal: React.FC<StatsModalProps> = ({
                 key={size}
                 type="button"
                 onClick={() => setSelectedGrid(size)}
-                className="px-3 py-1 rounded-md text-xs font-medium tabular-nums transition-colors duration-150 cursor-pointer"
+                className="px-3.5 sm:px-3 h-8 sm:h-7 rounded-md text-xs font-medium tabular-nums transition-colors duration-150 cursor-pointer"
                 style={
                   active
                     ? { backgroundColor: 'var(--text-primary)', color: 'var(--bg-page)' }
