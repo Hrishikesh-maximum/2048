@@ -1,5 +1,4 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import confetti from 'canvas-confetti';
 import type {
   ActivePowerUpTool,
   BestReplayRecord,
@@ -47,22 +46,43 @@ const STORAGE_KEY_PLAY_MODE = '2048_play_mode';
 const LEGACY_KEY_BEST = '2048_best_score';
 const LEGACY_KEY_STATE = '2048_game_state';
 
-let workerFreeConfetti: ReturnType<typeof confetti.create> | null = null;
+type ConfettiRunner = ((options?: Record<string, unknown>) => unknown) & {
+  create?: (
+    canvas?: HTMLCanvasElement,
+    options?: { resize?: boolean; useWorker?: boolean }
+  ) => (options?: Record<string, unknown>) => unknown;
+};
+
+let cachedConfettiRunner: ((options?: Record<string, unknown>) => unknown) | null = null;
 function launchVictoryConfetti() {
-  try {
-    if (!workerFreeConfetti && typeof confetti.create === 'function') {
-      workerFreeConfetti = confetti.create(undefined, { resize: true, useWorker: false });
+  const options = {
+    particleCount: 120,
+    spread: 80,
+    origin: { y: 0.5 },
+    colors: ['#f59e0b', '#fbbf24', '#fcd34d', '#ea580c', '#38bdf8'],
+  };
+
+  if (cachedConfettiRunner) {
+    try {
+      cachedConfettiRunner(options);
+    } catch {
+      // Ignore canvas errors in headless environments
     }
-    const runner = workerFreeConfetti || confetti;
-    runner({
-      particleCount: 120,
-      spread: 80,
-      origin: { y: 0.5 },
-      colors: ['#f59e0b', '#fbbf24', '#fcd34d', '#ea580c', '#38bdf8'],
-    });
-  } catch {
-    // Ignore canvas errors in headless environments
+    return;
   }
+
+  void import('canvas-confetti')
+    .then((mod) => {
+      const confetti = mod.default as unknown as ConfettiRunner;
+      if (!cachedConfettiRunner && typeof confetti.create === 'function') {
+        cachedConfettiRunner = confetti.create(undefined, { resize: true, useWorker: false });
+      }
+      const runner = cachedConfettiRunner || confetti;
+      runner(options);
+    })
+    .catch(() => {
+      // Ignore canvas errors in headless environments
+    });
 }
 
 function defaultPowerUps(spawnMode: SpawnMode): PowerUpCharges {

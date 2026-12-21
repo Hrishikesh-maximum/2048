@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useCallback, useRef } from 'react';
 import {
   Mail,
   LogOut,
@@ -66,11 +66,16 @@ import { Board } from './components/Board';
 import { BiggestBlockSign } from './components/BiggestBlockSign';
 import { HighscoresSideCard } from './components/HighscoresSideCard';
 import { GmailLoginPage } from './components/GmailLoginPage';
-import { LeaderboardModal } from './components/LeaderboardModal';
 import { StatsModal } from './components/StatsModal';
-import { SettingsPage } from './components/SettingsPage';
 import { AchievementsModal } from './components/AchievementsModal';
 import { ReplayAndMistakesModal } from './components/ReplayAndMistakesModal';
+
+const SettingsPage = lazy(() =>
+  import('./components/SettingsPage').then((m) => ({ default: m.SettingsPage }))
+);
+const LeaderboardModal = lazy(() =>
+  import('./components/LeaderboardModal').then((m) => ({ default: m.LeaderboardModal }))
+);
 import {
   ConfirmRestartModal,
   HowToPlayModal,
@@ -803,28 +808,30 @@ export const App: React.FC = () => {
 
   if (isSettingsOpen) {
     return (
-      <SettingsPage
-        settings={settings}
-        activeTheme={activeTheme}
-        user={user}
-        backLabel={showLoginPage ? 'Back to Sign In' : 'Back to Game'}
-        showGameShortcuts={!showLoginPage}
-        onClose={() => setIsSettingsOpen(false)}
-        onSelectTheme={setThemeId}
-        onToggleLightDark={toggleLightDark}
-        onUpdateSetting={updateSetting}
-        onResetSettings={resetSettings}
-        onClearLocalScores={handleClearLocalScores}
-        onExportBackup={handleExportBackup}
-        onImportBackup={handleImportBackup}
-        onOpenLogin={() => {
-          setIsSettingsOpen(false);
-          handleSwitchToLogin();
-        }}
-        onOpenStats={() => setIsStatsOpen(true)}
-        onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
-        onOpenHowToPlay={() => setIsHowToPlayOpen(true)}
-      />
+      <Suspense fallback={null}>
+        <SettingsPage
+          settings={settings}
+          activeTheme={activeTheme}
+          user={user}
+          backLabel={showLoginPage ? 'Back to Sign In' : 'Back to Game'}
+          showGameShortcuts={!showLoginPage}
+          onClose={() => setIsSettingsOpen(false)}
+          onSelectTheme={setThemeId}
+          onToggleLightDark={toggleLightDark}
+          onUpdateSetting={updateSetting}
+          onResetSettings={resetSettings}
+          onClearLocalScores={handleClearLocalScores}
+          onExportBackup={handleExportBackup}
+          onImportBackup={handleImportBackup}
+          onOpenLogin={() => {
+            setIsSettingsOpen(false);
+            handleSwitchToLogin();
+          }}
+          onOpenStats={() => setIsStatsOpen(true)}
+          onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
+          onOpenHowToPlay={() => setIsHowToPlayOpen(true)}
+        />
+      </Suspense>
     );
   }
 
@@ -1388,14 +1395,16 @@ export const App: React.FC = () => {
       )}
 
       {isLeaderboardOpen && (
-        <LeaderboardModal
-          isOpen={isLeaderboardOpen}
-          onClose={() => setIsLeaderboardOpen(false)}
-          initialGridSize={leaderboardGridSize}
-          initialMode={activeLeaderboardMode}
-          user={user}
-          onOpenLogin={handleSwitchToLogin}
-        />
+        <Suspense fallback={null}>
+          <LeaderboardModal
+            isOpen={isLeaderboardOpen}
+            onClose={() => setIsLeaderboardOpen(false)}
+            initialGridSize={leaderboardGridSize}
+            initialMode={activeLeaderboardMode}
+            user={user}
+            onOpenLogin={handleSwitchToLogin}
+          />
+        </Suspense>
       )}
 
       <VictoryModal

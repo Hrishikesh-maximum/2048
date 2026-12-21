@@ -27,3 +27,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Rust Cargo build artifacts (the compiled .wasm is checked into src/wasm/ for zero-Rust deploys)
+rust/engine/target/

@@ -6,6 +6,7 @@ import type {
   SpawnMode,
   Tile,
 } from '../types/game';
+import { tryWasmCanMakeAnyMove, tryWasmMoveBoard } from './wasmEngine';
 
 export const INITIAL_BLITZ_SECONDS = 120;
 
@@ -312,6 +313,18 @@ export function moveBoard(
   spawnMode: SpawnMode = 'progressive',
   blockedCells: GridCell[] = []
 ): MoveResult {
+  const wasmResult = tryWasmMoveBoard(
+    currentTiles,
+    direction,
+    gridSize,
+    spawnMode,
+    blockedCells,
+    generateTileId
+  );
+  if (wasmResult) {
+    return wasmResult;
+  }
+
   const tiles: Tile[] = currentTiles.map((t) => ({
     ...t,
     isNew: false,
@@ -464,6 +477,11 @@ export function canMakeAnyMove(
   spawnMode: SpawnMode = 'progressive',
   blockedCells: GridCell[] = []
 ): boolean {
+  const wasmCanMove = tryWasmCanMakeAnyMove(tiles, gridSize, spawnMode, blockedCells);
+  if (wasmCanMove !== null) {
+    return wasmCanMove;
+  }
+
   const playableCells = gridSize * gridSize - blockedCells.length;
   if (tiles.length < playableCells) {
     return true;

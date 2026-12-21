@@ -5,6 +5,7 @@ import {
   getEmptyPositions,
   moveBoard,
 } from './gameLogic';
+import { isWasmEngineReady, tryWasmScoreCandidateMoves } from './wasmEngine';
 
 const DIRECTIONS: Direction[] = ['UP', 'LEFT', 'DOWN', 'RIGHT'];
 
@@ -149,11 +150,27 @@ export function scoreCandidateMoves(
   depthOverride?: number,
   blockedCells: GridCell[] = []
 ): ScoredMoveCandidate[] {
-  const defaultDepth = gridSize === 4 ? 3 : 2;
+  const wasmReady = isWasmEngineReady();
+  // Deeper Expectimax search runs comfortably in stack-allocated Rust/Wasm
+  const defaultDepth = wasmReady ? (gridSize === 4 ? 4 : 3) : gridSize === 4 ? 3 : 2;
   const depth =
     typeof depthOverride === 'number' && Number.isFinite(depthOverride)
       ? Math.max(1, Math.floor(depthOverride))
       : defaultDepth;
+
+  if (wasmReady) {
+    const wasmScored = tryWasmScoreCandidateMoves(
+      tiles,
+      gridSize,
+      spawnMode,
+      depth,
+      blockedCells
+    );
+    if (wasmScored !== null) {
+      return wasmScored;
+    }
+  }
+
   const candidates: ScoredMoveCandidate[] = [];
 
   for (const dir of DIRECTIONS) {

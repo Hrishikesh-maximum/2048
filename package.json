@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:wasm": "cargo build --manifest-path rust/engine/Cargo.toml --target wasm32-unknown-unknown --release && node -e \"const fs=require('node:fs');fs.mkdirSync('src/wasm',{recursive:true});fs.copyFileSync('rust/engine/target/wasm32-unknown-unknown/release/game2048_engine.wasm','src/wasm/game2048_engine.wasm')\"",
     "lint": "oxlint",
     "test": "vitest run",
     "preview": "vite preview"
@@ -24,11 +25,8 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.2",
-    "autoprefixer": "^10.7.0",
     "jsdom": "^29.1.1",
     "oxlint": "^1.90.0",
-    "playwright": "^1.66.1",
-    "postcss": "^8.5.33",
     "tailwindcss": "^4.3.5",
     "typescript": "~7.0.2",
     "vite": "^8.3.6",
