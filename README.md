@@ -2,7 +2,7 @@
 
 A modern, responsive 2048 puzzle game built with React, TypeScript, and Tailwind CSS, with optional MySQL/TiDB cloud leaderboards and profile sync.
 
-**Live:** http://2048-game-soulbeast.vercel.app
+**Live:** http://2048-online-leaderboard.vercel.app
 
 ## Features
 
