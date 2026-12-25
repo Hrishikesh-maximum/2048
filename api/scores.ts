@@ -59,19 +59,65 @@ function isPowerOfTwo(n: number): boolean {
   return Number.isSafeInteger(n) && n >= 2 && Number.isInteger(Math.log2(n));
 }
 
-function getMinimumMovesForTile(tile: number): number {
-  if (tile >= 128) return 30;
-  if (tile >= 64) return 14;
-  if (tile >= 32) return 6;
-  if (tile >= 16) return 2;
-  if (tile >= 8) return 1;
-  return 0;
+function getMinimumMovesForTile(
+  tile: number,
+  mode: 'progressive' | 'classic' | 'daily'
+): number {
+  if (tile < 8) return 0;
+  if (mode === 'classic') {
+    return Math.max(1, Math.ceil((tile - 8) / 4));
+  }
+  if (tile < 128) {
+    return Math.max(1, Math.ceil((tile - 8) / 4));
+  }
+  const tierStepsAbove128 = Math.max(0, Math.round(Math.log2(tile)) - 7);
+  return 30 + 16 * tierStepsAbove128;
 }
 
 function getMaxClassicScoreForMoves(moves: number): number {
-  const totalSpawnedValue = 4 * (moves + 2);
+  const totalSpawnedValue = 8 + 4 * moves;
   // Strict upper bound accounting for worst-case 4-spawns and 1.5x Combo Fever multiplier
   return Math.ceil(1.5 * totalSpawnedValue * Math.log2(Math.max(4, totalSpawnedValue)));
+}
+
+function getMaxProgressiveSpawnSum(moves: number, biggestTile: number): number {
+  let rem = Math.max(0, moves);
+  let sum = 8;
+
+  const baseSteps = Math.min(rem, 30);
+  sum += baseSteps * 4;
+  rem -= baseSteps;
+
+  if (rem > 0 && biggestTile >= 128) {
+    let tierPeak = 128;
+    let maxSpawn = 8;
+    while (rem > 0 && tierPeak < biggestTile) {
+      const steps = Math.min(rem, 16);
+      sum += steps * maxSpawn;
+      rem -= steps;
+      tierPeak *= 2;
+      maxSpawn *= 2;
+    }
+    const maxPerSpawn = Math.max(4, Math.floor(biggestTile / 16));
+    sum += rem * maxPerSpawn;
+  } else if (rem > 0) {
+    sum += rem * 4;
+  }
+
+  return sum;
+}
+
+function getMaxScoreForSubmission(
+  moves: number,
+  biggestTile: number,
+  mode: 'progressive' | 'classic' | 'daily'
+): number {
+  if (mode === 'classic') {
+    return getMaxClassicScoreForMoves(moves);
+  }
+  const totalSpawnedValue = getMaxProgressiveSpawnSum(moves, biggestTile);
+  const weightBits = Math.log2(Math.max(4, biggestTile, totalSpawnedValue < 128 ? totalSpawnedValue : biggestTile));
+  return Math.ceil(1.5 * totalSpawnedValue * weightBits);
 }
 
 export default async function handler(
@@ -216,8 +262,8 @@ export default async function handler(
       !Number.isFinite(moves) ||
       moves < 0 ||
       moves > 1_000_000 ||
-      moves < getMinimumMovesForTile(biggestTile) ||
-      ((mode !== 'progressive' || biggestTile < 128) && score > getMaxClassicScoreForMoves(moves))
+      moves < getMinimumMovesForTile(biggestTile, mode) ||
+      score > getMaxScoreForSubmission(moves, biggestTile, mode)
     ) {
       sendJson(res, 400, { ok: false, error: 'Invalid score submission data.' });
       return;

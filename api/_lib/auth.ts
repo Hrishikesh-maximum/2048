@@ -154,11 +154,14 @@ function verifyToken(token: string): SessionPayload | null {
 }
 
 function isHttpsRequest(req: IncomingMessage): boolean {
+  if (process.env.VERCEL === '1') {
+    return true;
+  }
   const proto = req.headers['x-forwarded-proto'];
   if (typeof proto === 'string') {
     return proto.split(',')[0].trim().toLowerCase() === 'https';
   }
-  return process.env.NODE_ENV === 'production' || process.env.VERCEL === '1';
+  return process.env.NODE_ENV === 'production';
 }
 
 export function buildSessionCookie(req: IncomingMessage, userId: number, email: string): string {

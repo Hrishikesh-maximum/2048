@@ -1061,4 +1061,245 @@ describe('Defensive Security Hardening', () => {
       vi.resetModules();
     }
   });
+
+  it('closes progressive unbounded score bypass, enforces classic/progressive move ceilings, locks Vercel TLS/cookies, and validates SQLi/CSRF/backup boundaries', async () => {
+    const { vi } = await import('vitest');
+    const prevVercel = process.env.VERCEL;
+
+    try {
+      // 1. VERCEL=1 guarantees Secure cookie flag and rejects http downgrade Origin even with spoofed x-forwarded-proto
+      process.env.VERCEL = '1';
+      vi.resetModules();
+      const { buildSessionCookie: buildVercelCookie } = await import('./auth');
+      const { verifySameOrigin: verifyVercelOrigin } = await import('./http');
+
+      const spoofedHttpReq = {
+        headers: {
+          host: '2048-online-leaderboard.vercel.app',
+          'x-forwarded-proto': 'http',
+          origin: 'http://2048-online-leaderboard.vercel.app',
+        },
+      } as unknown as IncomingMessage;
+
+      const setCookie = buildVercelCookie(spoofedHttpReq, 101, 'vercelsec@gmail.com');
+      expect(setCookie).toContain('HttpOnly');
+      expect(setCookie).toContain('SameSite=Lax');
+      expect(setCookie).toContain('Secure');
+
+      const downgradeRes = createMockResponse();
+      expect(verifyVercelOrigin(spoofedHttpReq, downgradeRes.res)).toBe(false);
+      expect(downgradeRes.getStatus()).toBe(403);
+
+      // 2. Enforce progressive & classic move/score invariants while accepting realistic valid runs
+      delete process.env.VERCEL;
+      vi.resetModules();
+      const cookie = buildSessionCookie(
+        { headers: { host: 'localhost:5173' } } as unknown as IncomingMessage,
+        909,
+        'anticheat@gmail.com'
+      ).split(';')[0];
+
+      const recordedQueries: string[] = [];
+      class MockDbNotConfigured extends Error {}
+      vi.doMock('./db.js', () => ({
+        DatabaseNotConfiguredError: MockDbNotConfigured,
+        getPool: async () => ({
+          async execute(sql: string) {
+            recordedQueries.push(sql);
+            if (sql.includes('SELECT grid_size, best_score')) {
+              return [[{ grid_size: 4, best_score: 26500, biggest_tile: 2048 }]];
+            }
+            return [{ affectedRows: 1 }];
+          },
+        }),
+      }));
+
+      const { default: scoresHandler } = await import('../scores');
+      const { default: logoutHandler } = await import('../auth/logout');
+
+      const postScore = (payload: unknown, ip: string) => {
+        const stream = new EventEmitter() as IncomingMessage;
+        stream.method = 'POST';
+        stream.headers = {
+          host: 'localhost:5173',
+          origin: 'http://localhost:5173',
+          'sec-fetch-site': 'same-origin',
+          'content-type': 'application/json',
+          cookie,
+        };
+        stream.socket = { remoteAddress: ip } as IncomingMessage['socket'];
+        setTimeout(() => {
+          stream.emit('data', Buffer.from(JSON.stringify(payload), 'utf8'));
+          stream.emit('end');
+        }, 0);
+        return stream;
+      };
+
+      // High-severity progressive bypass attempts rejected with 400
+      const prog100MCheat = createMockResponse();
+      await scoresHandler(
+        postScore(
+          { gridSize: 4, mode: 'progressive', score: 100_000_000, biggestTile: 128, moves: 30 },
+          '198.51.104.1'
+        ),
+        prog100MCheat.res
+      );
+      expect(prog100MCheat.getStatus()).toBe(400);
+
+      const progLowMove2048 = createMockResponse();
+      await scoresHandler(
+        postScore(
+          { gridSize: 4, mode: 'progressive', score: 50_000, biggestTile: 2048, moves: 30 },
+          '198.51.104.2'
+        ),
+        progLowMove2048.res
+      );
+      expect(progLowMove2048.getStatus()).toBe(400);
+
+      // Classic impossible 2048 in 44 moves rejected with 400 (minimum mass requires >= 510 moves)
+      const classicLowMove2048 = createMockResponse();
+      await scoresHandler(
+        postScore(
+          { gridSize: 4, mode: 'classic', score: 2048, biggestTile: 2048, moves: 44 },
+          '198.51.104.3'
+        ),
+        classicLowMove2048.res
+      );
+      expect(classicLowMove2048.getStatus()).toBe(400);
+
+      // Out-of-window stale Daily date rejected with 400
+      const staleDaily = createMockResponse();
+      await scoresHandler(
+        postScore(
+          { gridSize: 4, mode: 'daily', dailyDate: '2020-01-01', score: 1200, biggestTile: 128, moves: 45 },
+          '198.51.104.4'
+        ),
+        staleDaily.res
+      );
+      expect(staleDaily.getStatus()).toBe(400);
+
+      // SQLi / invalid table / invalid query parameters on GET /api/scores rejected with 400
+      const sqliGet = createMockResponse();
+      await scoresHandler(
+        {
+          method: 'GET',
+          url: '/api/scores?gridSize=4&mode=users%20UNION%20SELECT%201',
+          headers: { host: 'localhost:5173' },
+          socket: { remoteAddress: '198.51.104.5' },
+        } as unknown as IncomingMessage,
+        sqliGet.res
+      );
+      expect(sqliGet.getStatus()).toBe(400);
+
+      // Zero DB writes should have happened for any rejected cheat attempt
+      expect(recordedQueries).toHaveLength(0);
+
+      // Legitimate Progressive, Classic, and Daily runs succeed cleanly
+      const validProg = createMockResponse();
+      await scoresHandler(
+        postScore(
+          { gridSize: 4, mode: 'progressive', score: 26500, biggestTile: 2048, moves: 450 },
+          '198.51.104.6'
+        ),
+        validProg.res
+      );
+      expect(validProg.getStatus()).toBe(200);
+
+      const validClassic = createMockResponse();
+      await scoresHandler(
+        postScore(
+          { gridSize: 4, mode: 'classic', score: 20400, biggestTile: 2048, moves: 950 },
+          '198.51.104.7'
+        ),
+        validClassic.res
+      );
+      expect(validClassic.getStatus()).toBe(200);
+
+      const validDaily = createMockResponse();
+      await scoresHandler(
+        postScore(
+          {
+            gridSize: 4,
+            mode: 'daily',
+            dailyDate: new Date().toISOString().slice(0, 10),
+            score: 1450,
+            biggestTile: 128,
+            moves: 52,
+          },
+          '198.51.104.8'
+        ),
+        validDaily.res
+      );
+      expect(validDaily.getStatus()).toBe(200);
+
+      // 3. Logout enforces POST + SameOrigin CSRF guard
+      const getLogout = createMockResponse();
+      await logoutHandler(
+        { method: 'GET', headers: { host: 'localhost:5173' } } as unknown as IncomingMessage,
+        getLogout.res
+      );
+      expect(getLogout.getStatus()).toBe(405);
+
+      const csrfLogout = createMockResponse();
+      await logoutHandler(
+        {
+          method: 'POST',
+          headers: { host: 'localhost:5173', origin: 'https://evil.example' },
+          socket: { remoteAddress: '198.51.104.9' },
+        } as unknown as IncomingMessage,
+        csrfLogout.res
+      );
+      expect(csrfLogout.getStatus()).toBe(403);
+
+      // 4. Client URL duel / theme / backup sanitization blocks XSS/bidi/oversized payloads
+      const { parseDuelFromSearch } = await import('../../src/utils/duel');
+      const { normalizeThemeId } = await import('../../src/utils/themes');
+      const { parseValidatedBackupJson } = await import('../../src/utils/backup');
+
+      const duel = parseDuelFromSearch(
+        '?seed=flux-9999%3Cscript%3E&grid=6&mode=progressive&target=5000&by=%3Cimg%20onerror=1%3EAdmin\u202eUser'
+      );
+      expect(duel?.seed).toBe('FLUX-9999SCRIPT');
+      expect(duel?.challengerName).not.toContain('<');
+      expect(duel?.challengerName).not.toContain('>');
+      expect(duel?.challengerName).not.toContain('\u202e');
+
+      expect(normalizeThemeId('expression(alert(1))', false)).toBe('classic-light');
+
+      const poisonedBackup = parseValidatedBackupJson(
+        JSON.stringify({
+          stats: {
+            4: {
+              gamesPlayed: 5,
+              wins2048: 1,
+              fastestWinSeconds: 50,
+              totalScore: 20000,
+              totalMoves: 400,
+              bestScore: 5000,
+              biggestTile: 2048,
+            },
+          },
+          bestReplay: {
+            score: 1000,
+            biggestTile: 64,
+            moves: 10,
+            timerSeconds: 20,
+            gridSize: 4,
+            spawnMode: 'progressive',
+            initialTiles: [{ v: 2, r: 99, c: 0 }],
+            replayEvents: [],
+          },
+        })
+      );
+      expect(poisonedBackup.ok).toBe(true);
+      if (poisonedBackup.ok) {
+        expect(poisonedBackup.data.bestReplay).toBeUndefined();
+      }
+    } finally {
+      if (prevVercel === undefined) delete process.env.VERCEL;
+      else process.env.VERCEL = prevVercel;
+      vi.doUnmock('./db.js');
+      vi.resetModules();
+    }
+  });
 });

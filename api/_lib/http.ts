@@ -82,15 +82,18 @@ export function verifySameOrigin(req: IncomingMessage, res: ServerResponse): boo
       }
 
       const forwardedProto = req.headers['x-forwarded-proto'];
-      if (typeof forwardedProto === 'string') {
-        const expectedProto = forwardedProto.split(',')[0].trim().toLowerCase();
-        if (
-          (expectedProto === 'https' && parsed.protocol !== 'https:') ||
-          (expectedProto === 'http' && parsed.protocol !== 'http:')
-        ) {
-          sendJson(res, 403, { ok: false, error: 'Origin protocol mismatch.' });
-          return false;
-        }
+      const expectedProto =
+        process.env.VERCEL === '1'
+          ? 'https'
+          : typeof forwardedProto === 'string'
+          ? forwardedProto.split(',')[0].trim().toLowerCase()
+          : null;
+      if (
+        (expectedProto === 'https' && parsed.protocol !== 'https:') ||
+        (expectedProto === 'http' && parsed.protocol !== 'http:')
+      ) {
+        sendJson(res, 403, { ok: false, error: 'Origin protocol mismatch.' });
+        return false;
       }
 
       if (parsed.host.toLowerCase() !== hostHeader) {
