@@ -71,6 +71,7 @@ export interface BestReplayRecord {
   initialTiles: CompactTileSnapshot[];
   replayEvents: ReplayEvent[];
   recordedAt: string;
+  ownerUserId?: number;
 }
 
 export interface DuelChallenge {
@@ -150,6 +151,7 @@ export interface GameState {
   initialTiles: CompactTileSnapshot[];
   replayEvents: ReplayEvent[];
   history: SavedGameState[];
+  ownerUserId?: number;
 }
 
 export interface ModeStats {

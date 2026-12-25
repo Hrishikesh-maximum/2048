@@ -118,7 +118,11 @@ export default async function handler(
 
   if (!(await enforceDistributedRateLimitKey(res, `login-email:${email}`, 12, 60_000))) return;
 
-  const displayName = sanitizeDisplayName(body.displayName ?? verifiedNameHint, email);
+  const requestedDisplayName =
+    typeof body.displayName === 'string' && body.displayName.trim().length > 0
+      ? body.displayName
+      : undefined;
+  const displayName = sanitizeDisplayName(requestedDisplayName ?? verifiedNameHint, email);
   if (!displayName) {
     sendJson(res, 400, {
       ok: false,
@@ -130,7 +134,7 @@ export default async function handler(
   try {
     const pool = await getPool();
 
-    if (googleVerified) {
+    if (googleVerified && requestedDisplayName !== undefined) {
       await pool.execute<ResultSetHeader>(
         `INSERT INTO users (email, display_name, last_login_at)
          VALUES (?, ?, CURRENT_TIMESTAMP)

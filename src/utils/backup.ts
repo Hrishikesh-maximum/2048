@@ -201,6 +201,9 @@ function sanitizeReplayRecord(raw: unknown): BestReplayRecord | null {
       typeof rep.recordedAt === 'string' && rep.recordedAt.length <= 40
         ? rep.recordedAt
         : new Date().toISOString(),
+    ...(typeof rep.ownerUserId === 'number' && Number.isInteger(rep.ownerUserId) && rep.ownerUserId > 0
+      ? { ownerUserId: rep.ownerUserId }
+      : {}),
   };
 }
 

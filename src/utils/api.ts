@@ -41,14 +41,20 @@ export async function fetchSession(): Promise<SessionResponse> {
 
 export async function loginWithGmail(
   email: string,
-  displayName: string
+  displayName?: string,
+  idToken?: string
 ): Promise<SessionResponse> {
   try {
+    const trimmedDisplayName = displayName?.trim();
     const res = await fetch('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
-      body: JSON.stringify({ email, displayName }),
+      body: JSON.stringify({
+        email,
+        ...(trimmedDisplayName ? { displayName: trimmedDisplayName } : {}),
+        ...(idToken ? { idToken } : {}),
+      }),
     });
     return await parseApiJson<SessionResponse>(res);
   } catch {

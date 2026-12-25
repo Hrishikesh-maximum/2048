@@ -1,4 +1,11 @@
-export type LeaderboardMode = 'progressive' | 'classic' | 'daily';
+export type LeaderboardMode =
+  | 'progressive'
+  | 'classic'
+  | 'daily'
+  | 'fibonacci'
+  | 'arcade'
+  | 'blitz'
+  | 'maze';
 
 export interface AuthUser {
   id: number;

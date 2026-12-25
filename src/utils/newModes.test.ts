@@ -435,6 +435,11 @@ describe('Maze Mode, 5x5 Grid, Blitz & Combo Fever Mechanics', () => {
     expect(duel?.challengerName).toBe('scriptAdmin');
     expect(duel?.gridSize).toBe(5);
     expect(duel?.spawnMode).toBe('blitz');
+
+    // Unknown or CSS-injection theme strings normalize safely to default theme IDs
+    const { normalizeThemeId } = await import('./themes');
+    expect(normalizeThemeId('expression(alert(1))', true)).toBe('midnight-slate');
+    expect(normalizeThemeId('expression(alert(1))', false)).toBe('classic-light');
   });
 
   it('bounds saved replays and exported backups under 512 KB serialized limit even with 1500 powerup snapshots', async () => {

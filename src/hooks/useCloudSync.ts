@@ -22,7 +22,7 @@ interface UseCloudSyncOptions {
   bestScore: number;
   bestReplay: BestReplayRecord | null;
   gridSize: GridSize;
-  leaderboardGridSize: 4 | 6;
+  leaderboardGridSize: GridSize;
   activeLeaderboardMode: LeaderboardMode;
   dailyDate: string;
   supportsCloudLeaderboard: boolean;
@@ -74,6 +74,8 @@ export function useCloudSync({
   const [dbOffline, setDbOffline] = useState(false);
 
   const activeLoginSeqRef = useRef(0);
+  const reconciledReplayKeysRef = useRef(new Set<string>());
+  const inFlightReplayKeysRef = useRef(new Set<string>());
   const bestReplayRef = useRef(bestReplay);
   useEffect(() => {
     bestReplayRef.current = bestReplay;
@@ -110,30 +112,46 @@ export function useCloudSync({
   }, [leaderboardGridSize, activeLeaderboardMode, dailyDate]);
 
   const reconcileBestReplayOnAuth = useCallback(
-    async (remoteBests: UserBestScores | undefined) => {
+    async (remoteBests: UserBestScores | undefined, loggedInUserId: number, seq: number) => {
       const replay = bestReplayRef.current;
+      if (!replay || replay.score <= 0 || replay.moves <= 0) {
+        return;
+      }
+      if (replay.ownerUserId !== undefined && replay.ownerUserId !== loggedInUserId) {
+        return;
+      }
+
+      const replayKey = `${loggedInUserId}:${replay.spawnMode}:${replay.gridSize}:${replay.score}:${replay.recordedAt}`;
       if (
-        !replay ||
-        replay.score <= 0 ||
-        replay.moves <= 0 ||
-        (replay.gridSize !== 4 && replay.gridSize !== 6) ||
-        (replay.spawnMode !== 'progressive' && replay.spawnMode !== 'classic')
+        reconciledReplayKeysRef.current.has(replayKey) ||
+        inFlightReplayKeysRef.current.has(replayKey)
       ) {
         return;
       }
 
       const remoteFloor = getRemoteBestForReplay(remoteBests, replay);
-      if (replay.score <= remoteFloor) return;
+      if (replay.score <= remoteFloor) {
+        reconciledReplayKeysRef.current.add(replayKey);
+        return;
+      }
 
-      const res = await submitHighscore({
-        gridSize: replay.gridSize,
-        mode: replay.spawnMode,
-        score: replay.score,
-        biggestTile: replay.biggestTile,
-        moves: replay.moves,
-      });
-      if (res.ok) {
-        refreshLeaderboard();
+      inFlightReplayKeysRef.current.add(replayKey);
+      try {
+        const res = await submitHighscore({
+          gridSize: replay.gridSize,
+          mode: replay.spawnMode,
+          score: replay.score,
+          biggestTile: replay.biggestTile,
+          moves: replay.moves,
+        });
+        if (res.ok) {
+          reconciledReplayKeysRef.current.add(replayKey);
+          if (seq === activeLoginSeqRef.current) {
+            refreshLeaderboard();
+          }
+        }
+      } finally {
+        inFlightReplayKeysRef.current.delete(replayKey);
       }
     },
     [refreshLeaderboard]
@@ -164,7 +182,7 @@ export function useCloudSync({
           }
           setHydratedUserId(res.user.id);
         }
-        void reconcileBestReplayOnAuth(res.bestScores);
+        void reconcileBestReplayOnAuth(res.bestScores, res.user.id, seq);
       } else {
         setHydratedUserId(null);
       }
@@ -280,7 +298,7 @@ export function useCloudSync({
         }
         setHydratedUserId(loggedInUser.id);
       }
-      void reconcileBestReplayOnAuth(remoteBests);
+      void reconcileBestReplayOnAuth(remoteBests, loggedInUser.id, seq);
     },
     [
       mergeRemoteBestScores,

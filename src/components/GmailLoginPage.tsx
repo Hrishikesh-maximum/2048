@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Mail,
   Trophy,
@@ -86,6 +86,27 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
   const [loadingBoard, setLoadingBoard] = useState(true);
   const [dbOffline, setDbOffline] = useState(false);
 
+  const googleBtnRef = useRef<HTMLDivElement>(null);
+  const googleClientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() || '';
+  const isMountedRef = useRef(true);
+  const displayNameRef = useRef(displayName);
+  const onLoginSuccessRef = useRef(onLoginSuccess);
+
+  useEffect(() => {
+    displayNameRef.current = displayName;
+  }, [displayName]);
+
+  useEffect(() => {
+    onLoginSuccessRef.current = onLoginSuccess;
+  }, [onLoginSuccess]);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
   useEffect(() => {
     let active = true;
     fetchLeaderboard(previewGrid).then((res) => {
@@ -98,6 +119,103 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
       active = false;
     };
   }, [previewGrid]);
+
+  useEffect(() => {
+    if (!googleClientId) return;
+    let buttonRenderCancelled = false;
+
+    const getGoogleId = () =>
+      (
+        window as unknown as {
+          google?: {
+            accounts?: {
+              id?: {
+                initialize: (cfg: {
+                  client_id: string;
+                  callback: (resp: { credential?: string }) => void;
+                }) => void;
+                renderButton: (el: HTMLElement, opts: Record<string, unknown>) => void;
+              };
+            };
+          };
+        }
+      ).google?.accounts?.id;
+
+    const initGoogleButton = () => {
+      if (buttonRenderCancelled || !googleBtnRef.current) return false;
+      const googleId = getGoogleId();
+      if (!googleId) return false;
+
+      googleId.initialize({
+        client_id: googleClientId,
+        callback: async ({ credential }) => {
+          if (!credential || !isMountedRef.current) return;
+          setError(null);
+          setIsSubmitting(true);
+          const trimmedName = displayNameRef.current.trim();
+          const result = await loginWithGmail('', trimmedName || undefined, credential);
+          if (!isMountedRef.current) return;
+          setIsSubmitting(false);
+          if (!result.ok || !result.user) {
+            setError(result.error || 'Google verification failed. You can continue playing as Guest.');
+            return;
+          }
+          onLoginSuccessRef.current(
+            result.user,
+            result.bestScores || { best4: 0, biggest4: 2, best6: 0, biggest6: 2 }
+          );
+        },
+      });
+      googleBtnRef.current.innerHTML = '';
+      googleId.renderButton(googleBtnRef.current, {
+        theme: isDarkTheme ? 'filled_black' : 'outline',
+        size: 'large',
+        width: 320,
+      });
+      return true;
+    };
+
+    if (initGoogleButton()) {
+      return () => {
+        buttonRenderCancelled = true;
+      };
+    }
+
+    const existing = document.querySelector<HTMLScriptElement>(
+      'script[src="https://accounts.google.com/gsi/client"]'
+    );
+    const script = existing ?? document.createElement('script');
+
+    const handleLoad = () => {
+      if (!buttonRenderCancelled) {
+        initGoogleButton();
+      }
+    };
+
+    const handleError = () => {
+      if (!buttonRenderCancelled && isMountedRef.current) {
+        setError('Google Sign-In failed to load. Please check your connection and try again.');
+      }
+    };
+
+    script.addEventListener('load', handleLoad);
+    script.addEventListener('error', handleError);
+
+    if (!existing) {
+      script.src = 'https://accounts.google.com/gsi/client';
+      script.async = true;
+      script.defer = true;
+      document.head.appendChild(script);
+    } else {
+      initGoogleButton();
+    }
+
+    return () => {
+      buttonRenderCancelled = true;
+      script.removeEventListener('load', handleLoad);
+      script.removeEventListener('error', handleError);
+    };
+  }, [googleClientId, isDarkTheme]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -453,91 +571,110 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
               Sign in with Gmail
             </h1>
             <p className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-              Nickname &amp; profile sync across devices — enter your Gmail handle to save scores to the leaderboard.
+              {googleClientId
+                ? 'Verify your Google account to sync scores, badges, and preferences.'
+                : 'Nickname & profile sync across devices — enter your Gmail handle to save scores to the leaderboard.'}
             </p>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label
-                htmlFor="gmail-input"
-                className="block text-xs font-medium mb-1.5"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                Gmail address
-              </label>
-              <div className="relative">
-                <Mail
-                  size={15}
-                  strokeWidth={1.6}
-                  className="absolute left-3 top-1/2 -translate-y-1/2"
-                  style={{ color: 'var(--text-muted)' }}
-                />
-                <input
-                  id="gmail-input"
-                  type="email"
-                  required
-                  autoComplete="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="player@gmail.com"
-                  className="surface-subtle w-full h-11 sm:h-10 pl-9 pr-3 rounded-lg text-base sm:text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/40"
-                  style={{ color: 'var(--text-primary)' }}
-                />
-              </div>
+          {googleClientId ? (
+            <div className="space-y-3 mb-4">
+              <div ref={googleBtnRef} className="flex justify-center min-h-11" />
+              {error && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-lg bg-red-500/10 border border-red-500/25 text-xs font-medium text-red-600 dark:text-red-400"
+                >
+                  {error}
+                </div>
+              )}
             </div>
-
-            <div>
-              <label
-                htmlFor="name-input"
-                className="block text-xs font-medium mb-1.5"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                Player name <span style={{ color: 'var(--text-muted)' }}>(optional)</span>
-              </label>
-              <div className="relative">
-                <User
-                  size={15}
-                  strokeWidth={1.6}
-                  className="absolute left-3 top-1/2 -translate-y-1/2"
-                  style={{ color: 'var(--text-muted)' }}
-                />
-                <input
-                  id="name-input"
-                  type="text"
-                  maxLength={40}
-                  autoComplete="nickname"
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder="Leaderboard display name"
-                  className="surface-subtle w-full h-11 sm:h-10 pl-9 pr-3 rounded-lg text-base sm:text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/40"
-                  style={{ color: 'var(--text-primary)' }}
-                />
+          ) : (
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div>
+                <label
+                  htmlFor="gmail-input"
+                  className="block text-xs font-medium mb-1.5"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  Gmail address
+                </label>
+                <div className="relative">
+                  <Mail
+                    size={15}
+                    strokeWidth={1.6}
+                    className="absolute left-3 top-1/2 -translate-y-1/2"
+                    style={{ color: 'var(--text-muted)' }}
+                  />
+                  <input
+                    id="gmail-input"
+                    type="email"
+                    required
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="player@gmail.com"
+                    className="surface-subtle w-full h-11 sm:h-10 pl-9 pr-3 rounded-lg text-base sm:text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/40"
+                    style={{ color: 'var(--text-primary)' }}
+                  />
+                </div>
               </div>
-            </div>
 
-            {error && (
-              <div
-                role="alert"
-                className="p-3 rounded-lg bg-red-500/10 border border-red-500/25 text-xs font-medium text-red-600 dark:text-red-400"
-              >
-                {error}
+              <div>
+                <label
+                  htmlFor="name-input"
+                  className="block text-xs font-medium mb-1.5"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  Player name <span style={{ color: 'var(--text-muted)' }}>(optional)</span>
+                </label>
+                <div className="relative">
+                  <User
+                    size={15}
+                    strokeWidth={1.6}
+                    className="absolute left-3 top-1/2 -translate-y-1/2"
+                    style={{ color: 'var(--text-muted)' }}
+                  />
+                  <input
+                    id="name-input"
+                    type="text"
+                    maxLength={40}
+                    autoComplete="nickname"
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    placeholder="Leaderboard display name"
+                    className="surface-subtle w-full h-11 sm:h-10 pl-9 pr-3 rounded-lg text-base sm:text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/40"
+                    style={{ color: 'var(--text-primary)' }}
+                  />
+                </div>
+                <p className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>
+                  First sign-in sets your permanent handle for this Gmail; returning sign-ins keep it unchanged.
+                </p>
               </div>
-            )}
 
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="w-full h-11 sm:h-10 px-4 rounded-lg font-medium text-sm hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] duration-150 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-              style={{
-                backgroundColor: 'var(--text-primary)',
-                color: 'var(--bg-page)',
-              }}
-            >
-              <span>{isSubmitting ? 'Signing in' : 'Sign in and play'}</span>
-              <ArrowRight size={15} strokeWidth={1.75} />
-            </button>
-          </form>
+              {error && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-lg bg-red-500/10 border border-red-500/25 text-xs font-medium text-red-600 dark:text-red-400"
+                >
+                  {error}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="w-full h-11 sm:h-10 px-4 rounded-lg font-medium text-sm hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] duration-150 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                style={{
+                  backgroundColor: 'var(--text-primary)',
+                  color: 'var(--bg-page)',
+                }}
+              >
+                <span>{isSubmitting ? 'Signing in' : 'Sign in and play'}</span>
+                <ArrowRight size={15} strokeWidth={1.75} />
+              </button>
+            </form>
+          )}
 
           <div className="my-4 flex items-center gap-3">
             <div className="flex-1 h-px" style={{ backgroundColor: 'var(--border-hairline)' }} />

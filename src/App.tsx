@@ -16,6 +16,7 @@ import { useCloudSync } from './hooks/useCloudSync';
 import type {
   BestReplayRecord,
   Direction,
+  GridSize,
   UnlockedAchievementsMap,
 } from './types/game';
 import type { AuthUser, LeaderboardMode, UserBestScores } from './types/auth';
@@ -131,8 +132,20 @@ export const App: React.FC = () => {
     }, 3500);
   }, []);
 
+  const currentUserIdRef = useRef<number | undefined>(undefined);
   const handleBestReplayCandidate = useCallback((candidate: BestReplayRecord) => {
-    const updated = maybeSaveBestReplay(candidate);
+    const activeUserId = currentUserIdRef.current;
+    if (
+      candidate.ownerUserId !== undefined &&
+      activeUserId !== undefined &&
+      candidate.ownerUserId !== activeUserId
+    ) {
+      return;
+    }
+    const ownerUserId = candidate.ownerUserId ?? activeUserId;
+    const stampedCandidate: BestReplayRecord =
+      ownerUserId !== undefined ? { ...candidate, ownerUserId } : candidate;
+    const updated = maybeSaveBestReplay(stampedCandidate);
     if (updated) {
       setBestReplay(updated);
     }
@@ -196,6 +209,7 @@ export const App: React.FC = () => {
     confettiEnabled: settings.confettiEnabled,
     autoContinue2048: settings.autoContinue2048,
     isPaused: isAnyOverlayOpen,
+    currentUserIdRef,
     onWin2048: recordWin2048,
     onGameOverOrReset: recordGameCompleted,
     onProgress: updateLivePeaks,
@@ -204,14 +218,11 @@ export const App: React.FC = () => {
   });
 
   const activeLeaderboardMode: LeaderboardMode =
-    playMode === 'daily' ? 'daily' : spawnMode === 'classic' ? 'classic' : 'progressive';
+    playMode === 'daily' ? 'daily' : spawnMode;
 
-  const supportsCloudLeaderboard =
-    (gridSize === 4 || gridSize === 6) &&
-    (playMode === 'daily' ||
-      (playMode === 'standard' && (spawnMode === 'progressive' || spawnMode === 'classic')));
+  const supportsCloudLeaderboard = playMode === 'daily' || playMode === 'standard';
 
-  const leaderboardGridSize: 4 | 6 = gridSize === 6 ? 6 : 4;
+  const leaderboardGridSize: GridSize = playMode === 'daily' ? 4 : gridSize;
 
   const applyCloudProfile = useCallback(
     (profile: CloudProfileData | null | undefined) => {
@@ -262,6 +273,10 @@ export const App: React.FC = () => {
     mergeRemoteStats,
     applyCloudProfile,
   });
+
+  useEffect(() => {
+    currentUserIdRef.current = user?.id;
+  }, [user?.id]);
 
   const handleLoginSuccess = useCallback(
     async (loggedInUser: AuthUser, remoteBests: UserBestScores) => {
@@ -909,19 +924,7 @@ export const App: React.FC = () => {
                   mode={activeLeaderboardMode}
                   offline={dbOffline}
                   isLocalOnlyMode={!supportsCloudLeaderboard}
-                  activeModeLabel={
-                    gridSize === 5
-                      ? '5×5'
-                      : spawnMode === 'fibonacci'
-                      ? 'Fibonacci'
-                      : spawnMode === 'arcade'
-                      ? 'Arcade'
-                      : spawnMode === 'blitz'
-                      ? 'Blitz'
-                      : spawnMode === 'maze'
-                      ? 'Maze'
-                      : undefined
-                  }
+                  activeModeLabel={playMode === 'duel' ? 'Duel' : undefined}
                   onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
                 />
               )}

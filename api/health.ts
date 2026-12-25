@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { DatabaseNotConfiguredError, getPool } from './_lib/db.js';
 import { methodNotAllowed, sendJson } from './_lib/http.js';
-import { enforceRateLimit } from './_lib/rateLimit.js';
+import { enforceDistributedRateLimit } from './_lib/rateLimit.js';
 
 export default async function handler(
   req: IncomingMessage,
@@ -12,7 +12,7 @@ export default async function handler(
     return;
   }
 
-  if (!enforceRateLimit(req, res, 'health-get', 60, 60_000)) return;
+  if (!(await enforceDistributedRateLimit(req, res, 'health-get', 60, 60_000))) return;
 
   try {
     const pool = await getPool();

@@ -1,0 +1,199 @@
+import type { IncomingMessage } from 'node:http';
+import { describe, it, expect, vi } from 'vitest';
+import { buildSessionCookie } from './_lib/auth';
+import { createJsonPostReq, createMockResponse } from './_lib/testHelpers';
+
+describe('/api/scores & /api/stats Security & Validation', () => {
+  it('enforces anti-cheat score/move/tile conservation, daily windows, SQLi guards, and routes 5x5 & extra modes to mode_scores', async () => {
+    const cookie = buildSessionCookie(
+      { headers: { host: 'localhost:5173' } } as unknown as IncomingMessage,
+      909,
+      'anticheat@gmail.com'
+    ).split(';')[0];
+
+    const recordedQueries: Array<{ sql: string; params: unknown[] }> = [];
+    class MockDbNotConfigured extends Error {}
+    vi.resetModules();
+    vi.doMock('./_lib/db.js', () => ({
+      DatabaseNotConfiguredError: MockDbNotConfigured,
+      getPool: async () => ({
+        async execute(sql: string, params: unknown[]) {
+          recordedQueries.push({ sql, params });
+          if (sql.includes('SELECT grid_size, best_score')) {
+            return [[{ grid_size: 4, best_score: 26500, biggest_tile: 2048 }]];
+          }
+          if (sql.includes('FROM player_stats')) {
+            return [
+              [
+                {
+                  grid_size: 5,
+                  games_played: 4,
+                  wins_2048: 1,
+                  fastest_win_seconds: 90,
+                  total_score: 12000,
+                  total_moves: 300,
+                  best_score: 6400,
+                  biggest_tile: 2048,
+                },
+              ],
+            ];
+          }
+          return [{ affectedRows: 1 }];
+        },
+      }),
+    }));
+
+    try {
+      const { default: scoresHandler } = await import('./scores');
+      const { default: statsHandler } = await import('./stats');
+
+      const invalidCases = [
+        { gridSize: 4, mode: 'progressive', score: 999999, biggestTile: 2, moves: 20 },
+        { gridSize: 4, mode: 'classic', score: 100, biggestTile: 2048, moves: 10 },
+        { gridSize: 4, mode: 'daily', dailyDate: '2026-99-99', score: 500, biggestTile: 64, moves: 30 },
+        { gridSize: 4, mode: 'daily', dailyDate: '2020-01-01', score: 1200, biggestTile: 128, moves: 45 },
+        { gridSize: 4, mode: 'classic', score: 25000, biggestTile: 2048, moves: 1 },
+        { gridSize: 4, mode: 'progressive', score: 500000, biggestTile: 4, moves: 1 },
+        { gridSize: 4, mode: 'progressive', score: 100_000_000, biggestTile: 128, moves: 30 },
+        { gridSize: 4, mode: 'progressive', score: 50_000, biggestTile: 2048, moves: 30 },
+        { gridSize: 4, mode: 'classic', score: 2048, biggestTile: 2048, moves: 44 },
+        { gridSize: 4, mode: 'fibonacci', score: 1200, biggestTile: 200, moves: 50 },
+      ];
+
+      for (let i = 0; i < invalidCases.length; i++) {
+        const res = createMockResponse();
+        await scoresHandler(createJsonPostReq(invalidCases[i], `198.51.104.${i + 1}`, cookie), res.res);
+        expect(res.getStatus()).toBe(400);
+      }
+
+      const sqliGet = createMockResponse();
+      await scoresHandler(
+        {
+          method: 'GET',
+          url: '/api/scores?gridSize=4&mode=users%20UNION%20SELECT%201',
+          headers: { host: 'localhost:5173' },
+          socket: { remoteAddress: '198.51.104.99' },
+        } as unknown as IncomingMessage,
+        sqliGet.res
+      );
+      expect(sqliGet.getStatus()).toBe(400);
+
+      // Zero SQL calls reached database for rejected payloads
+      expect(recordedQueries).toHaveLength(0);
+
+      // Valid Progressive, Classic, Daily, 5x5, and Fibonacci submissions pass
+      const validCases = [
+        { gridSize: 4, mode: 'progressive', score: 26500, biggestTile: 2048, moves: 450 },
+        { gridSize: 4, mode: 'classic', score: 20400, biggestTile: 2048, moves: 950 },
+        {
+          gridSize: 4,
+          mode: 'daily',
+          dailyDate: new Date().toISOString().slice(0, 10),
+          score: 1450,
+          biggestTile: 128,
+          moves: 52,
+        },
+        { gridSize: 5, mode: 'progressive', score: 15000, biggestTile: 2048, moves: 300 },
+        { gridSize: 4, mode: 'fibonacci', score: 2500, biggestTile: 377, moves: 210 },
+      ];
+
+      const queriesByModeKey: Record<string, typeof recordedQueries> = {};
+      for (let i = 0; i < validCases.length; i++) {
+        const beforeCount = recordedQueries.length;
+        const res = createMockResponse();
+        await scoresHandler(createJsonPostReq(validCases[i], `198.51.105.${i + 1}`, cookie), res.res);
+        expect(res.getStatus()).toBe(200);
+        queriesByModeKey[`${validCases[i].gridSize}:${validCases[i].mode}`] =
+          recordedQueries.slice(beforeCount);
+      }
+
+      const progressive5Queries = queriesByModeKey['5:progressive'] || [];
+      expect(
+        progressive5Queries.some(
+          (q) =>
+            q.sql.includes('INSERT INTO mode_scores') &&
+            q.params[1] === 'progressive' &&
+            q.params[2] === 5
+        )
+      ).toBe(true);
+
+      const fibonacci4Queries = queriesByModeKey['4:fibonacci'] || [];
+      expect(
+        fibonacci4Queries.some(
+          (q) =>
+            q.sql.includes('INSERT INTO mode_scores') &&
+            q.params[1] === 'fibonacci' &&
+            q.params[2] === 4
+        )
+      ).toBe(true);
+
+      // Stats validation: rejects fastestWin without win, win without 2048 tile, and invalid tile
+      const badStats1 = createMockResponse();
+      await statsHandler(
+        createJsonPostReq(
+          { gridSize: 4, gamesPlayed: 5, wins2048: 0, fastestWinSeconds: 25, totalScore: 500, totalMoves: 50, bestScore: 500, biggestTile: 128 },
+          '198.51.105.50',
+          cookie
+        ),
+        badStats1.res
+      );
+      expect(badStats1.getStatus()).toBe(400);
+
+      const badStats2 = createMockResponse();
+      await statsHandler(
+        createJsonPostReq(
+          { gridSize: 4, gamesPlayed: 5, wins2048: 2, fastestWinSeconds: 100, totalScore: 500, totalMoves: 50, bestScore: 500, biggestTile: 64 },
+          '198.51.105.51',
+          cookie
+        ),
+        badStats2.res
+      );
+      expect(badStats2.getStatus()).toBe(400);
+
+      const badStats3 = createMockResponse();
+      await statsHandler(
+        createJsonPostReq(
+          { gridSize: 4, gamesPlayed: 3, wins2048: 1, fastestWinSeconds: 95, totalScore: 15500, totalMoves: 430, bestScore: 12800, biggestTile: 2000 },
+          '198.51.105.52',
+          cookie
+        ),
+        badStats3.res
+      );
+      expect(badStats3.getStatus()).toBe(400);
+
+      // Native 5x5 & Fibonacci tile stats pass cleanly and GET returns grid 5
+      const okFibStats = createMockResponse();
+      await statsHandler(
+        createJsonPostReq(
+          { gridSize: 4, gamesPlayed: 2, wins2048: 1, fastestWinSeconds: 95, totalScore: 15000, totalMoves: 410, bestScore: 12800, biggestTile: 2584 },
+          '198.51.105.53',
+          cookie
+        ),
+        okFibStats.res
+      );
+      expect(okFibStats.getStatus()).toBe(200);
+
+      const ok5Stats = createMockResponse();
+      await statsHandler(
+        createJsonPostReq(
+          { gridSize: 5, gamesPlayed: 4, wins2048: 1, fastestWinSeconds: 90, totalScore: 12000, totalMoves: 300, bestScore: 6400, biggestTile: 2048 },
+          '198.51.105.54',
+          cookie
+        ),
+        ok5Stats.res
+      );
+      expect(ok5Stats.getStatus()).toBe(200);
+
+      const getStats = createMockResponse();
+      await statsHandler(
+        { method: 'GET', headers: { host: 'localhost:5173', cookie }, socket: { remoteAddress: '198.51.105.55' } } as unknown as IncomingMessage,
+        getStats.res
+      );
+      expect(getStats.getStatus()).toBe(200);
+      expect(getStats.getJson().stats['5'].bestScore).toBe(6400);
+    } finally {
+      vi.doUnmock('./_lib/db.js');
+      vi.resetModules();
+    }
+  });
+});

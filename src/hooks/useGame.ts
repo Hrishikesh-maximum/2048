@@ -1,6 +1,5 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, type RefObject } from 'react';
 import type {
-  ActivePowerUpTool,
   BestReplayRecord,
   Direction,
   DuelChallenge,
@@ -13,12 +12,11 @@ import type {
   Tile,
 } from '../types/game';
 import { useGameTimers } from './useGameTimers';
+import { usePowerUps } from './usePowerUps';
 import type { AnimationSpeed, AutoPlaySpeed } from '../types/settings';
 import type { AchievementCheckContext } from '../utils/achievements';
 import {
   INITIAL_BLITZ_SECONDS,
-  applyHammerPowerUp,
-  applySwapPowerUp,
   canMakeAnyMove,
   getBlitzTimeBonusSec,
   getComboBonusMultiplier,
@@ -94,6 +92,7 @@ interface UseGameOptions {
   confettiEnabled?: boolean;
   autoContinue2048?: boolean;
   isPaused?: boolean;
+  currentUserIdRef?: RefObject<number | undefined>;
   onWin2048?: (gridSize: GridSize, timer: number, score: number, biggestTile: number) => void;
   onGameOverOrReset?: (gridSize: GridSize, score: number, biggestTile: number, moves: number) => void;
   onProgress?: (gridSize: GridSize, score: number, biggestTile: number) => void;
@@ -111,6 +110,7 @@ export function useGame({
   confettiEnabled = true,
   autoContinue2048 = false,
   isPaused = false,
+  currentUserIdRef,
   onWin2048,
   onGameOverOrReset,
   onProgress,
@@ -131,11 +131,10 @@ export function useGame({
   const [blitzBonusSec, setBlitzBonusSec] = useState<number | null>(null);
   const [hintDirection, setHintDirection] = useState<Direction | null>(null);
   const [isAutoPlaying, setIsAutoPlaying] = useState(false);
-  const [activePowerUpTool, setActivePowerUpTool] = useState<ActivePowerUpTool>(null);
-  const [swapFirstTileId, setSwapFirstTileId] = useState<string | null>(null);
   const [slidingTiles, setSlidingTiles] = useState<Tile[] | null>(null);
 
   const isMovingRef = useRef(false);
+  const timeUpHandledRef = useRef(false);
   const moveEpochRef = useRef(0);
   const moveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const queuedDirectionRef = useRef<Direction | null>(null);
@@ -191,6 +190,21 @@ export function useGame({
 
   const effectiveHasContinued = gameState.hasContinued || autoContinue2048;
 
+  const {
+    activePowerUpTool,
+    swapFirstTileId,
+    activatePowerUp,
+    handleTileClick,
+    resetPowerUpSelection,
+  } = usePowerUps({
+    gameState,
+    setGameState,
+    isMovingRef,
+    hapticsEnabled,
+    setIsAutoPlaying,
+    onAchievementCheck,
+  });
+
   const handleMove = useCallback(
     (direction: Direction, fromAutoPlay = false) => {
       if (isMovingRef.current) {
@@ -217,8 +231,7 @@ export function useGame({
       }
 
       setHintDirection(null);
-      setActivePowerUpTool(null);
-      setSwapFirstTileId(null);
+      resetPowerUpSelection();
       isMovingRef.current = true;
       setSlidingTiles(result.tiles);
       const moveEpoch = ++moveEpochRef.current;
@@ -282,6 +295,7 @@ export function useGame({
 
       const newScore = gameState.score + totalTurnScore;
       const newMoves = gameState.moves + 1;
+      const runOwnerUserId = gameState.ownerUserId ?? currentUserIdRef?.current;
       const moveDelayMs = fromAutoPlay
         ? autoPlaySpeed === 'turbo'
           ? 35
@@ -405,6 +419,7 @@ export function useGame({
             initialTiles: gameState.initialTiles,
             replayEvents: updatedEvents,
             recordedAt: new Date().toISOString(),
+            ...(runOwnerUserId !== undefined ? { ownerUserId: runOwnerUserId } : {}),
           });
           if (!autoContinue2048) {
             setIsAutoPlaying(false);
@@ -427,6 +442,7 @@ export function useGame({
             initialTiles: gameState.initialTiles,
             replayEvents: updatedEvents,
             recordedAt: new Date().toISOString(),
+            ...(runOwnerUserId !== undefined ? { ownerUserId: runOwnerUserId } : {}),
           });
         } else if (newScore > gameState.bestScore && newMoves >= 4) {
           onBestReplayCandidate?.({
@@ -440,6 +456,7 @@ export function useGame({
             initialTiles: gameState.initialTiles,
             replayEvents: updatedEvents,
             recordedAt: new Date().toISOString(),
+            ...(runOwnerUserId !== undefined ? { ownerUserId: runOwnerUserId } : {}),
           });
         }
 
@@ -490,6 +507,7 @@ export function useGame({
             freezeActive: false,
             powerUpMilestoneMax: nextMilestoneMax,
             replayEvents: updatedEvents,
+            ownerUserId: prev.ownerUserId ?? runOwnerUserId,
             history:
               prev.playMode === 'daily' || prev.playMode === 'duel'
                 ? []
@@ -509,15 +527,17 @@ export function useGame({
       autoPlaySpeed,
       confettiEnabled,
       autoContinue2048,
+      currentUserIdRef,
       onWin2048,
       onGameOverOrReset,
       onProgress,
       onAchievementCheck,
       onBestReplayCandidate,
+      resetPowerUpSelection,
     ]
   );
 
-  const { timeUpHandledRef } = useGameTimers({
+  useGameTimers({
     gameState,
     setGameState,
     isPaused,
@@ -527,6 +547,7 @@ export function useGame({
     autoPlaySpeed,
     hapticsEnabled,
     isMovingRef,
+    timeUpHandledRef,
     moveEpochRef,
     moveTimeoutRef,
     queuedDirectionRef,
@@ -539,10 +560,75 @@ export function useGame({
     onBestReplayCandidate,
   });
 
-  // Persist game state to localStorage
+  // Persist immediately on gameplay/state mutations, throttle timer-only ticks to every 5s, and flush on hide
+  const lastStructuralPersistRef = useRef<{
+    tiles: Tile[];
+    moves: number;
+    score: number;
+    replayEvents: ReplayEvent[];
+    powerUps: GameState['powerUps'];
+    freezeActive: boolean;
+    hasWon: boolean;
+    hasContinued: boolean;
+    isGameOver: boolean;
+    timeUp: boolean;
+    gridSize: GridSize;
+    spawnMode: SpawnMode;
+    playMode: GameState['playMode'];
+  } | null>(null);
+  const latestSnapshotRef = useRef(gameState);
+
   useEffect(() => {
+    latestSnapshotRef.current = gameState;
+  }, [gameState]);
+
+  useEffect(() => {
+    const prev = lastStructuralPersistRef.current;
+    const structuralChanged =
+      !prev ||
+      prev.tiles !== gameState.tiles ||
+      prev.moves !== gameState.moves ||
+      prev.score !== gameState.score ||
+      prev.replayEvents !== gameState.replayEvents ||
+      prev.powerUps !== gameState.powerUps ||
+      prev.freezeActive !== gameState.freezeActive ||
+      prev.hasWon !== gameState.hasWon ||
+      prev.hasContinued !== gameState.hasContinued ||
+      prev.isGameOver !== gameState.isGameOver ||
+      prev.timeUp !== Boolean(gameState.timeUp) ||
+      prev.gridSize !== gameState.gridSize ||
+      prev.spawnMode !== gameState.spawnMode ||
+      prev.playMode !== gameState.playMode;
+
+    if (!structuralChanged && gameState.elapsedSeconds % 5 !== 0) {
+      return;
+    }
+
+    lastStructuralPersistRef.current = {
+      tiles: gameState.tiles,
+      moves: gameState.moves,
+      score: gameState.score,
+      replayEvents: gameState.replayEvents,
+      powerUps: gameState.powerUps,
+      freezeActive: gameState.freezeActive,
+      hasWon: gameState.hasWon,
+      hasContinued: gameState.hasContinued,
+      isGameOver: gameState.isGameOver,
+      timeUp: Boolean(gameState.timeUp),
+      gridSize: gameState.gridSize,
+      spawnMode: gameState.spawnMode,
+      playMode: gameState.playMode,
+    };
     persistGameSnapshot(gameState, timeUpHandledRef.current);
-  }, [gameState, timeUpHandledRef]);
+  }, [gameState]);
+
+  useEffect(() => {
+    const handleFlush = () => {
+      persistGameSnapshot(latestSnapshotRef.current, timeUpHandledRef.current);
+    };
+    window.addEventListener('pagehide', handleFlush);
+    return () => window.removeEventListener('pagehide', handleFlush);
+  }, []);
 
   const toggleAutoPlay = useCallback(() => {
     if (gameState.playMode === 'daily' || gameState.playMode === 'duel') return;
@@ -554,146 +640,6 @@ export function useGame({
   const stopAutoPlay = useCallback(() => {
     setIsAutoPlaying(false);
   }, []);
-
-  const activatePowerUp = useCallback(
-    (type: 'hammer' | 'swap' | 'freeze') => {
-      if (isMovingRef.current) return;
-      if (gameState.spawnMode !== 'arcade' || gameState.isGameOver || gameState.timeUp) return;
-      if (gameState.powerUps[type] <= 0) return;
-
-      soundManager.playClick();
-      setIsAutoPlaying(false);
-
-      if (type === 'freeze') {
-        if (gameState.freezeActive) return;
-        const nextFreezeEvent: ReplayEvent = {
-          kind: 'powerup',
-          type: 'freeze',
-          tilesAfter: serializeTiles(gameState.tiles),
-          scoreAfter: gameState.score,
-        };
-        setGameState((prev) => ({
-          ...prev,
-          freezeActive: true,
-          powerUps: { ...prev.powerUps, freeze: Math.max(0, prev.powerUps.freeze - 1) },
-          replayEvents: [...prev.replayEvents.slice(-1499), nextFreezeEvent],
-        }));
-        onAchievementCheck?.({
-          biggestTile: gameState.tiles.reduce((m, t) => Math.max(m, t.value), 1),
-          score: gameState.score,
-          gridSize: gameState.gridSize,
-          spawnMode: gameState.spawnMode,
-          playMode: gameState.playMode,
-          timerSeconds: gameState.elapsedSeconds,
-          undosUsed: gameState.undosUsed,
-          hintsUsed: gameState.hintsUsed,
-          hasWon: gameState.hasWon,
-          isGameOver: gameState.isGameOver,
-          powerUpUsed: true,
-        });
-        return;
-      }
-
-      if (activePowerUpTool === type) {
-        setActivePowerUpTool(null);
-        setSwapFirstTileId(null);
-      } else {
-        setActivePowerUpTool(type);
-        setSwapFirstTileId(null);
-      }
-    },
-    [gameState, activePowerUpTool, onAchievementCheck]
-  );
-
-  const handleTileClick = useCallback(
-    (tileId: string) => {
-      if (isMovingRef.current) return;
-      if (gameState.isGameOver || gameState.timeUp) return;
-      if (!activePowerUpTool) return;
-
-      if (activePowerUpTool === 'hammer') {
-        const nextTiles = applyHammerPowerUp(gameState.tiles, tileId);
-        if (!nextTiles) return;
-        soundManager.playMerge(16);
-        if (hapticsEnabled) triggerHaptic('merge');
-
-        const evt: ReplayEvent = {
-          kind: 'powerup',
-          type: 'hammer',
-          tilesAfter: serializeTiles(nextTiles),
-          scoreAfter: gameState.score,
-        };
-        setGameState((prev) => ({
-          ...prev,
-          tiles: nextTiles,
-          powerUps: { ...prev.powerUps, hammer: Math.max(0, prev.powerUps.hammer - 1) },
-          isGameOver: !canMakeAnyMove(nextTiles, prev.gridSize, prev.spawnMode, prev.blockedCells),
-          replayEvents: [...prev.replayEvents.slice(-1499), evt],
-        }));
-        setActivePowerUpTool(null);
-        onAchievementCheck?.({
-          biggestTile: nextTiles.reduce((m, t) => Math.max(m, t.value), 1),
-          score: gameState.score,
-          gridSize: gameState.gridSize,
-          spawnMode: gameState.spawnMode,
-          playMode: gameState.playMode,
-          timerSeconds: gameState.elapsedSeconds,
-          undosUsed: gameState.undosUsed,
-          hintsUsed: gameState.hintsUsed,
-          hasWon: gameState.hasWon,
-          isGameOver: false,
-          powerUpUsed: true,
-        });
-        return;
-      }
-
-      if (activePowerUpTool === 'swap') {
-        if (!swapFirstTileId) {
-          soundManager.playClick();
-          setSwapFirstTileId(tileId);
-          return;
-        }
-        if (swapFirstTileId === tileId) {
-          setSwapFirstTileId(null);
-          return;
-        }
-        const nextTiles = applySwapPowerUp(gameState.tiles, swapFirstTileId, tileId);
-        if (!nextTiles) return;
-        soundManager.playMerge(32);
-        if (hapticsEnabled) triggerHaptic('merge');
-
-        const evt: ReplayEvent = {
-          kind: 'powerup',
-          type: 'swap',
-          tilesAfter: serializeTiles(nextTiles),
-          scoreAfter: gameState.score,
-        };
-        setGameState((prev) => ({
-          ...prev,
-          tiles: nextTiles,
-          powerUps: { ...prev.powerUps, swap: Math.max(0, prev.powerUps.swap - 1) },
-          isGameOver: !canMakeAnyMove(nextTiles, prev.gridSize, prev.spawnMode, prev.blockedCells),
-          replayEvents: [...prev.replayEvents.slice(-1499), evt],
-        }));
-        setActivePowerUpTool(null);
-        setSwapFirstTileId(null);
-        onAchievementCheck?.({
-          biggestTile: nextTiles.reduce((m, t) => Math.max(m, t.value), 1),
-          score: gameState.score,
-          gridSize: gameState.gridSize,
-          spawnMode: gameState.spawnMode,
-          playMode: gameState.playMode,
-          timerSeconds: gameState.elapsedSeconds,
-          undosUsed: gameState.undosUsed,
-          hintsUsed: gameState.hintsUsed,
-          hasWon: gameState.hasWon,
-          isGameOver: false,
-          powerUpUsed: true,
-        });
-      }
-    },
-    [activePowerUpTool, swapFirstTileId, gameState, hapticsEnabled, onAchievementCheck]
-  );
 
   const undoLastMove = useCallback(() => {
     if (
@@ -707,8 +653,7 @@ export function useGame({
     clearPendingMove();
     setIsAutoPlaying(false);
     setHintDirection(null);
-    setActivePowerUpTool(null);
-    setSwapFirstTileId(null);
+    resetPowerUpSelection();
     setBlitzBonusSec(null);
     soundManager.playClick();
 
@@ -743,7 +688,14 @@ export function useGame({
         history: newHistory,
       };
     });
-  }, [gameState.history, gameState.playMode, gameState.spawnMode, gameState.timeUp, clearPendingMove]);
+  }, [
+    gameState.history,
+    gameState.playMode,
+    gameState.spawnMode,
+    gameState.timeUp,
+    clearPendingMove,
+    resetPowerUpSelection,
+  ]);
 
   const resetGame = useCallback(() => {
     clearPendingMove();
@@ -751,8 +703,7 @@ export function useGame({
     setComboStreak(0);
     comboStreakRef.current = 0;
     setHintDirection(null);
-    setActivePowerUpTool(null);
-    setSwapFirstTileId(null);
+    resetPowerUpSelection();
     setBlitzBonusSec(null);
     soundManager.playClick();
 
@@ -795,11 +746,13 @@ export function useGame({
         initialTiles: serializeTiles(fresh.tiles),
         replayEvents: [],
         history: [],
+        ownerUserId: undefined,
       };
     });
     setScorePopups([]);
   }, [
     clearPendingMove,
+    resetPowerUpSelection,
     gameState.isGameOver,
     gameState.moves,
     gameState.tiles,
@@ -818,13 +771,12 @@ export function useGame({
       setComboStreak(0);
       comboStreakRef.current = 0;
       setHintDirection(null);
-      setActivePowerUpTool(null);
-      setSwapFirstTileId(null);
+      resetPowerUpSelection();
       soundManager.playClick();
       setGameState(loadGameState(newSize, gameState.spawnMode, 'standard', null));
       setScorePopups([]);
     },
-    [gameState.gridSize, gameState.spawnMode, gameState.playMode, clearPendingMove]
+    [gameState.gridSize, gameState.spawnMode, gameState.playMode, clearPendingMove, resetPowerUpSelection]
   );
 
   const changeSpawnMode = useCallback(
@@ -835,13 +787,12 @@ export function useGame({
       setComboStreak(0);
       comboStreakRef.current = 0;
       setHintDirection(null);
-      setActivePowerUpTool(null);
-      setSwapFirstTileId(null);
+      resetPowerUpSelection();
       soundManager.playClick();
       setGameState(loadGameState(gameState.gridSize, newSpawnMode, 'standard', null));
       setScorePopups([]);
     },
-    [gameState.gridSize, gameState.spawnMode, gameState.playMode, clearPendingMove]
+    [gameState.gridSize, gameState.spawnMode, gameState.playMode, clearPendingMove, resetPowerUpSelection]
   );
 
   const toggleDailyChallenge = useCallback(() => {
@@ -850,8 +801,7 @@ export function useGame({
     setComboStreak(0);
     comboStreakRef.current = 0;
     setHintDirection(null);
-    setActivePowerUpTool(null);
-    setSwapFirstTileId(null);
+    resetPowerUpSelection();
     soundManager.playClick();
     if (gameState.playMode === 'daily') {
       setGameState(loadGameState(loadInitialGridSize(), loadInitialSpawnMode(), 'standard', null));
@@ -859,7 +809,7 @@ export function useGame({
       setGameState(loadGameState(4, 'progressive', 'daily', null));
     }
     setScorePopups([]);
-  }, [gameState.playMode, clearPendingMove]);
+  }, [gameState.playMode, clearPendingMove, resetPowerUpSelection]);
 
   const startDuel = useCallback(
     (duel: DuelChallenge) => {
@@ -868,13 +818,12 @@ export function useGame({
       setComboStreak(0);
       comboStreakRef.current = 0;
       setHintDirection(null);
-      setActivePowerUpTool(null);
-      setSwapFirstTileId(null);
+      resetPowerUpSelection();
       soundManager.playClick();
       setGameState(loadGameState(duel.gridSize, duel.spawnMode, 'duel', duel));
       setScorePopups([]);
     },
-    [clearPendingMove]
+    [clearPendingMove, resetPowerUpSelection]
   );
 
   const exitDuel = useCallback(() => {
@@ -883,15 +832,14 @@ export function useGame({
     setComboStreak(0);
     comboStreakRef.current = 0;
     setHintDirection(null);
-    setActivePowerUpTool(null);
-    setSwapFirstTileId(null);
+    resetPowerUpSelection();
     soundManager.playClick();
     if (typeof window !== 'undefined' && window.location.search.includes('seed=')) {
       window.history.replaceState({}, '', window.location.pathname);
     }
     setGameState(loadGameState(loadInitialGridSize(), loadInitialSpawnMode(), 'standard', null));
     setScorePopups([]);
-  }, [clearPendingMove]);
+  }, [clearPendingMove, resetPowerUpSelection]);
 
   const requestHint = useCallback(() => {
     if (gameState.isGameOver || (gameState.hasWon && !effectiveHasContinued)) return;
@@ -969,8 +917,7 @@ export function useGame({
     setComboStreak(0);
     comboStreakRef.current = 0;
     setHintDirection(null);
-    setActivePowerUpTool(null);
-    setSwapFirstTileId(null);
+    resetPowerUpSelection();
     clearPersistedGameKeys();
 
     setGameState((prev) => {
@@ -1007,10 +954,11 @@ export function useGame({
         initialTiles: serializeTiles(fresh.tiles),
         replayEvents: [],
         history: [],
+        ownerUserId: undefined,
       };
     });
     setScorePopups([]);
-  }, [clearPendingMove]);
+  }, [clearPendingMove, resetPowerUpSelection]);
 
   useEffect(() => {
     const nextDir = queuedDirectionRef.current;
@@ -1028,10 +976,7 @@ export function useGame({
     handleMove,
   ]);
 
-  const cancelPowerUp = useCallback(() => {
-    setActivePowerUpTool(null);
-    setSwapFirstTileId(null);
-  }, []);
+  const cancelPowerUp = resetPowerUpSelection;
 
   return {
     gameState,

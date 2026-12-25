@@ -53,21 +53,26 @@ DB_SSL=false
 SESSION_SECRET=replace_with_a_long_random_secret_string
 ```
 
-Or pass a single `DATABASE_URL` connection string. Tables are created automatically on first API connection, or manually via [db/schema.sql](db/schema.sql).
+Or pass a single `DATABASE_URL` connection string. Optional variables supported by `.env.example`:
+- `DB_AUTO_MIGRATE=false` — Skip cold-start schema migrations after applying [db/schema.sql](db/schema.sql).
+- `GOOGLE_CLIENT_ID` & `VITE_GOOGLE_CLIENT_ID` — Both variables are required together and must share the exact same Google OAuth Client ID. Setting them enables verified Google Identity sign-in and replaces email/handle sign-in rather than operating alongside it.
+- `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` — Enable shared distributed rate limiting across serverless instances.
 
 ### 3. Scripts
 
 ```bash
-npm run dev         # Start Vite dev server with local /api/* endpoints
-npm run build:wasm  # Recompile rust/engine -> src/wasm/game2048_engine.wasm (only needed after Rust edits)
-npm run test        # Run Vitest unit, Wasm parity, UI, and security tests
-npm run lint        # Run oxlint
-npm run build       # Type-check and build production bundle into dist/
+npm run dev           # Start Vite dev server with local /api/* endpoints
+npm run build:wasm    # Recompile rust/engine -> src/wasm/game2048_engine.wasm (only needed after Rust edits)
+npm run typecheck:api # Strict TypeScript check across api/**/*.ts
+npm run test          # Run Vitest unit, Wasm parity, UI, and API security tests
+npm run lint          # Run oxlint
+npm run build         # Type-check (client + api) and build production bundle into dist/
+npm run test:browser  # Run headless browser smoke checks against dist/
 ```
 
 ### 4. Deploy on Vercel
 
-1. Set `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_SSL=true` (or `DATABASE_URL`), and a strong `SESSION_SECRET` in **Vercel Project Settings → Environment Variables**.
+1. Set `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_SSL=true` (or `DATABASE_URL`), and a strong `SESSION_SECRET` (plus optional `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `DB_AUTO_MIGRATE=false`, or both `GOOGLE_CLIENT_ID` and `VITE_GOOGLE_CLIENT_ID` with the same OAuth Client ID to replace handle sign-in with verified Google Sign-In) in **Vercel Project Settings → Environment Variables**.
 2. Deploy with Vercel (`vercel.json` configures the Vite build, `/api/*` functions, and security headers). If self-hosting behind another reverse proxy, set `TRUST_PROXY=true`.
 
 ## Project Structure
@@ -77,22 +82,26 @@ npm run build       # Type-check and build production bundle into dist/
 ├── api/
 │   ├── _lib/
 │   │   ├── auth.test.ts            # Gmail validation & masking tests
-│   │   ├── auth.ts                 # Signed HttpOnly session cookies & sanitization
+│   │   ├── auth.ts                 # Signed HttpOnly session cookies, OAuth & sanitization
+│   │   ├── authAndLogin.test.ts    # Login, session cookie, handle-lock & OAuth security tests
 │   │   ├── db.ts                   # MySQL/TiDB pool & auto-schema bootstrap
 │   │   ├── http.ts                 # Same-origin CSRF, JSON limits & prototype stripping
-│   │   ├── rateLimit.ts            # Per-IP sliding-window rate limiter
-│   │   ├── scoresService.ts        # Shared leaderboard/best-score queries
-│   │   └── security.test.ts        # SQLi, CSRF, auth & rate-limit security suite
+│   │   ├── httpAndRateLimit.test.ts# CSRF, payload limit & distributed rate-limit tests
+│   │   ├── rateLimit.ts            # Per-IP memory & Upstash Redis rate limiter
+│   │   ├── scoresService.ts        # Shared leaderboard/best-score queries (all grids & modes)
+│   │   └── testHelpers.ts          # Shared mock Req/Res helpers for API tests
 │   ├── auth/
 │   │   ├── login.ts                # POST /api/auth/login
 │   │   ├── logout.ts               # POST /api/auth/logout
 │   │   └── me.ts                   # GET /api/auth/me
 │   ├── health.ts                   # GET /api/health
+│   ├── profile.test.ts             # Profile sync merge, sanitization & concurrency tests
 │   ├── profile.ts                  # GET/POST /api/profile
 │   ├── scores.ts                   # GET/POST /api/scores
+│   ├── scoresAndStats.test.ts      # Score ceiling, SQLi & stats endpoint tests
 │   └── stats.ts                    # GET/POST /api/stats
 ├── db/
-│   └── schema.sql                  # MySQL / TiDB schema definitions
+│   └── schema.sql                  # MySQL / TiDB schema definitions (incl. mode_scores)
 ├── public/
 │   ├── favicon.svg                 # App icon
 │   ├── manifest.webmanifest        # PWA manifest
@@ -103,27 +112,43 @@ npm run build       # Type-check and build production bundle into dist/
 │       ├── Cargo.lock
 │       └── src/
 │           └── lib.rs              # #![no_std] move & Expectimax Wasm engine
+├── scripts/
+│   └── browser-smoke.mjs           # Headless CDP smoke & mobile viewport check
 ├── src/
 │   ├── components/
+│   │   ├── settings/
+│   │   │   ├── DataTab.tsx         # Export/import backup & keyboard shortcut reference
+│   │   │   ├── GameplayTab.tsx     # Input, hints, D-Pad & board behavior toggles
+│   │   │   ├── SettingControls.tsx # Reusable switch & segmented control widgets
+│   │   │   ├── ThemesTab.tsx       # 18-theme gallery & filter tabs
+│   │   │   └── VisualsTab.tsx      # Tile skins, shapes, fonts, audio & high contrast
 │   │   ├── AchievementsModal.tsx   # 12-badge shelf modal
 │   │   ├── BiggestBlockSign.tsx    # Peak tile showcase & live spawn pool
 │   │   ├── Board.tsx               # Touch/pointer grid, status strip & D-Pad
+│   │   ├── CloudAndAuthFlow.test.tsx # Cross-account replay & Gmail handle-lock tests
 │   │   ├── Controls.tsx            # Compact telemetry & Undo/Hint/New + power-ups
 │   │   ├── ErrorBoundary.tsx       # Offline/chunk-load safety boundary
 │   │   ├── GameFocusLayout.test.tsx# Header, More menu, focus & board UI tests
-│   │   ├── GmailLoginPage.tsx      # Optional Gmail sign-in & live mode previews
+│   │   ├── GmailLoginPage.tsx      # Optional Gmail / Google OAuth sign-in & previews
 │   │   ├── Header.tsx              # Score, Best, grid/mode popover & Duel bar
 │   │   ├── HighscoresSideCard.tsx  # Top-3 leaderboard card
-│   │   ├── LeaderboardModal.tsx    # Full Progressive, Classic & Daily rankings (lazy)
+│   │   ├── LeaderboardModal.tsx    # Global rankings across 4x4/5x5/6x6 & all modes (lazy)
 │   │   ├── Modals.tsx              # Confirm Restart, How to Play, Victory & Game Over
+│   │   ├── MoreMenu.tsx            # Secondary actions dropdown & keyboard navigation
 │   │   ├── ReplayAndMistakesModal.tsx # Move scrubber & Expectimax blunder review
 │   │   ├── SettingsPage.test.tsx   # 18 themes & preferences integration tests
 │   │   ├── SettingsPage.tsx        # Settings, theme search & JSON backup UI (lazy)
 │   │   ├── StatsModal.tsx          # Per-grid lifetime stats modal
-│   │   └── TileView.tsx            # GPU-animated tile renderer
+│   │   ├── SuspenseOverlays.tsx    # Accessible suspense fallbacks for lazy modals/pages
+│   │   ├── TileView.tsx            # GPU-animated tile renderer
+│   │   └── ToastDock.tsx           # Bottom-docked achievement & duel notifications
 │   ├── hooks/
+│   │   ├── useCloudSync.ts         # Cloud profile hydration, replay ownership & stats sync
 │   │   ├── useGame.test.tsx        # Timer, power-up, undo & replay hook tests
-│   │   ├── useGame.ts              # Game state, AI autoplay, Blitz/Duel & replay
+│   │   ├── useGame.ts              # Game state, AI autoplay, Blitz/Duel & input queue
+│   │   ├── useGameTimers.ts        # Blitz countdown, elapsed timer & expiry handling
+│   │   ├── usePowerUps.test.tsx    # Freeze, Hammer, Swap & moving-lock unit tests
+│   │   ├── usePowerUps.ts          # Arcade Hammer, Swap & Freeze tool state
 │   │   ├── useSettings.ts          # Theme CSS vars & preferences state
 │   │   └── useStats.ts             # Per-grid stats tracking & cloud sync
 │   ├── types/
@@ -141,6 +166,7 @@ npm run build       # Type-check and build production bundle into dist/
 │   │   ├── duel.ts                 # Deterministic Friend Duel seed links
 │   │   ├── gameLogic.test.ts       # Core 4x4/6x6 & progressive mode tests
 │   │   ├── gameLogic.ts            # Pure-TS board rules & fallback engine
+│   │   ├── gameStorage.ts          # Snapshot persistence & memoized replay serialization
 │   │   ├── haptics.ts              # Mobile vibration helpers
 │   │   ├── hintAI.test.ts          # Expectimax depth & direction tests
 │   │   ├── hintAI.ts               # Expectimax heuristic AI & Wasm delegation

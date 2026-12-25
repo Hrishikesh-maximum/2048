@@ -181,6 +181,10 @@ export async function enforceDistributedRateLimitKey(
 
   if (redisUrl && redisToken && typeof fetch === 'function') {
     const namespacedKey = `rl:2048:${key}`;
+    let count = NaN;
+    let pttl = -1;
+    let lookupSucceeded = false;
+
     try {
       const pipelineRes = await fetch(`${redisUrl}/pipeline`, {
         method: 'POST',
@@ -197,11 +201,22 @@ export async function enforceDistributedRateLimitKey(
 
       if (pipelineRes.ok) {
         const results = (await pipelineRes.json()) as Array<{ result?: unknown }>;
-        const count = Number(results?.[0]?.result ?? 0);
-        const pttl = Number(results?.[1]?.result ?? -1);
+        const parsedCount = Number(results?.[0]?.result ?? NaN);
+        const parsedPttl = Number(results?.[1]?.result ?? -1);
+        if (Number.isFinite(parsedCount)) {
+          count = parsedCount;
+          pttl = Number.isFinite(parsedPttl) ? parsedPttl : -1;
+          lookupSucceeded = true;
+        }
+      }
+    } catch {
+      // Fall back to in-memory limiter if Upstash counter lookup fails or times out
+    }
 
-        if (count === 1 || pttl < 0) {
-          void fetch(`${redisUrl}/pipeline`, {
+    if (lookupSucceeded) {
+      if (count === 1 || pttl < 0) {
+        try {
+          await fetch(`${redisUrl}/pipeline`, {
             method: 'POST',
             headers: {
               Authorization: `Bearer ${redisToken}`,
@@ -209,24 +224,24 @@ export async function enforceDistributedRateLimitKey(
             },
             body: JSON.stringify([['PEXPIRE', namespacedKey, String(windowMs)]]),
             signal: AbortSignal.timeout(1000),
-          }).catch(() => undefined);
+          });
+        } catch {
+          // Keep the Redis counter result & denial intact even if expiration fails
         }
-
-        if (Number.isFinite(count) && count > maxRequests) {
-          const effectiveTtlMs = pttl > 0 ? pttl : windowMs;
-          const retryAfterSec = Math.max(1, Math.ceil(effectiveTtlMs / 1000));
-          sendJson(
-            res,
-            429,
-            { ok: false, error: 'Too many requests. Please wait a moment and try again.' },
-            { 'Retry-After': String(retryAfterSec) }
-          );
-          return false;
-        }
-        return true;
       }
-    } catch {
-      // Fall back to in-memory limiter if Upstash REST is temporarily unreachable
+
+      if (count > maxRequests) {
+        const effectiveTtlMs = pttl > 0 ? pttl : windowMs;
+        const retryAfterSec = Math.max(1, Math.ceil(effectiveTtlMs / 1000));
+        sendJson(
+          res,
+          429,
+          { ok: false, error: 'Too many requests. Please wait a moment and try again.' },
+          { 'Retry-After': String(retryAfterSec) }
+        );
+        return false;
+      }
+      return true;
     }
   }
 

@@ -13,6 +13,16 @@ interface HighscoresSideCardProps {
   onOpenLeaderboard: () => void;
 }
 
+const MODE_TITLES: Record<LeaderboardMode, string> = {
+  progressive: 'Modern',
+  classic: 'Classic',
+  daily: 'Daily top',
+  fibonacci: 'Fibonacci',
+  arcade: 'Arcade',
+  blitz: 'Blitz',
+  maze: 'Maze',
+};
+
 export const HighscoresSideCard: React.FC<HighscoresSideCardProps> = ({
   entries,
   gridSize,
@@ -22,12 +32,7 @@ export const HighscoresSideCard: React.FC<HighscoresSideCardProps> = ({
   activeModeLabel,
   onOpenLeaderboard,
 }) => {
-  const title =
-    mode === 'daily'
-      ? 'Daily top'
-      : mode === 'classic'
-      ? `Classic ${gridSize}×${gridSize}`
-      : `Modern ${gridSize}×${gridSize}`;
+  const title = mode === 'daily' ? 'Daily top' : `${MODE_TITLES[mode] ?? 'Modern'} ${gridSize}×${gridSize}`;
 
   return (
     <section
@@ -55,7 +60,7 @@ export const HighscoresSideCard: React.FC<HighscoresSideCardProps> = ({
 
       {isLocalOnlyMode && activeModeLabel && (
         <p className="text-[11px] mb-2 leading-snug" style={{ color: 'var(--text-muted)' }}>
-          {activeModeLabel} saves locally · Global ranks cover Modern, Classic &amp; Daily.
+          {activeModeLabel} runs stay private · Standard modes sync to global ranks.
         </p>
       )}
 

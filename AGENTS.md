@@ -14,14 +14,12 @@ Instructions and codebase invariants for AI coding agents working in this reposi
 Always verify changes using all relevant checks before finishing:
 
 - `npm run test` — Run all Vitest suites (unit logic, Wasm/TS parity, React UI/accessibility, and API security tests).
-- `npm run build` — Run `tsc -b && vite build` (`dist/`). Vercel builds do **not** run Cargo; they bundle the checked-in `src/wasm/game2048_engine.wasm`.
+- `npm run typecheck:api` — Run strict TypeScript validation across `api/**/*.ts`.
+- `npm run build` — Run `tsc -b && npm run typecheck:api && vite build` (`dist/`). Vercel builds do **not** run Cargo; they bundle the checked-in `src/wasm/game2048_engine.wasm`.
 - `npm run lint` — Run `oxlint`.
+- `npm run test:browser` — Run headless Chromium/Edge smoke checks against built `dist/` (`scripts/browser-smoke.mjs`).
 - `npm run build:wasm` — Recompile `rust/engine` (`wasm32-unknown-unknown --release`) and update `src/wasm/game2048_engine.wasm`. Required whenever `rust/engine/` changes (needs local `cargo` + `wasm32-unknown-unknown` target).
 - `npm run dev` — Local Vite dev server with `/api/*` endpoints.
-- **API TypeScript check** (`tsconfig.app.json` only covers `src/`, and TypeScript 7.x requires `--ignoreConfig` when passing file arguments):
-  ```bash
-  npx tsc --ignoreConfig --noEmit --module nodenext --moduleResolution nodenext --target es2022 --types node --strict --esModuleInterop --skipLibCheck api/health.ts api/scores.ts api/stats.ts api/profile.ts api/auth/login.ts api/auth/me.ts api/auth/logout.ts
-  ```
 
 ## Key Invariants
 
@@ -38,6 +36,7 @@ Always verify changes using all relevant checks before finishing:
 - [tsconfig.app.json](tsconfig.app.json) enforces `strict`, `verbatimModuleSyntax`, `erasableSyntaxOnly`, and `"types": ["vite/client"]` — do not import Node built-ins in production code under `src/` (only test files using `/// <reference types="node" />`).
 - **Play-first entry & Error Safety**: Users land directly on the live playable `4×4` board without a blocking login gate or blank startup screen; `GmailLoginPage` opens on demand (`Sign in` utility bar button, Settings, or post-game sync prompt). Lazy views (`SettingsPage`, `LeaderboardModal`) must stay wrapped in [ChunkErrorBoundary](src/components/ErrorBoundary.tsx) with visible `<Suspense>` fallbacks.
 - **Board-first layout, responsiveness & status separation**: Keep [Board.tsx](src/components/Board.tsx) capped to fit both mobile portrait and landscape (`100dvh`), keep status badges (`Power-up`, `Spawn shield`, `Hint`, `Combo Fever`) in their dedicated non-overlapping strip above the tray, dock toasts at the bottom so `Score`/`Best` are never covered, and collapse the `< md` mobile side rail behind a toggle. Keep `displayTiles` immediate slide updates synced cleanly with queued follow-up input in [useGame.ts](src/hooks/useGame.ts).
+- **Hook separation & Replay safety**: [useGame.ts](src/hooks/useGame.ts) delegates persistence/replay caching (`WeakMap`-memoized bounded replay serialization + throttled timer flushes) to [gameStorage.ts](src/utils/gameStorage.ts), timers to [useGameTimers.ts](src/hooks/useGameTimers.ts), power-ups to [usePowerUps.ts](src/hooks/usePowerUps.ts), and cloud/replay reconciliation to [useCloudSync.ts](src/hooks/useCloudSync.ts). Stamp `ownerUserId` on `bestReplay` records and guard against uploading replays owned by another user account.
 - **Input ergonomics**: Support Arrow keys, WASD, touch swipes, mouse/pointer drags on the board, and optional D-Pad, keeping `>= 44 px` mobile hit areas, compact `6×6` corner badges, and `overscroll-behavior: contain`. Keep `Shift+Space` as AI Auto-Pilot start/toggle (`Space` stops only when active) and `Esc` to disarm armed Arcade power-up tools.
 - **Dialog & Menu Accessibility**: All modals must use [useDialogA11y](src/utils/dialogA11y.ts) (focus move on open, `Tab`/`Shift+Tab` trap, focus restoration on close). Menu triggers (`Header` mode selector and `More` menu in `App.tsx`) and full-screen views (`SettingsPage`, `GmailLoginPage`) must restore opener focus on dismissal and disable gameplay shortcuts while open.
 - **Contrast & Selection**: Derive ink-safe `--accent` via `pickAccessibleAccentInk` and readable icon/gradient text via `pickReadableInk` ([src/utils/contrast.ts](src/utils/contrast.ts), [src/utils/tileColors.ts](src/utils/tileColors.ts)) across all 18 themes, never set global `* { user-select: none; }`, and guard destructive actions (`Reset`, `Clear Local Scores`) with auto-disarming 2-click confirmation.
@@ -45,7 +44,7 @@ Always verify changes using all relevant checks before finishing:
 ### 3. Cloud Sync, Security, API & Database
 - Never let client profile uploads (`syncCloudProfile`) overwrite cloud settings before initial profile hydration completes (`hydratedUserId` check in `src/App.tsx`).
 - Keep backup payloads and stored replays within the serialized size cap ([src/utils/backup.ts](src/utils/backup.ts)).
-- Use parameterized SQL queries (`mysql2/promise`) only; keep [db/schema.sql](db/schema.sql) unchanged / backwards-compatible.
-- Never expose user emails on public endpoints/leaderboards, and never weaken `verifySameOrigin`, `requireJsonContentType`, payload/depth limits (`api/_lib/http.ts`), signed `HttpOnly` cookie checks (`api/_lib/auth.ts`), or rate limits (`api/_lib/rateLimit.ts`).
-- Keep `'wasm-unsafe-eval'` in [vercel.json](vercel.json) `Content-Security-Policy` `script-src` so WebAssembly loads on Vercel without enabling JS `eval`.
+- Use parameterized SQL queries (`mysql2/promise`) only; keep [db/schema.sql](db/schema.sql) backwards-compatible (`highscores`, `classic_scores`, `daily_scores`, `player_stats`, `user_profiles`, and additive `mode_scores` for unified `4×4`/`5×5`/`6×6` + all-mode rankings).
+- Never expose user emails on public endpoints/leaderboards, and never weaken `verifySameOrigin`, `requireJsonContentType`, payload/depth limits (`api/_lib/http.ts`), signed `HttpOnly` cookie checks (`api/_lib/auth.ts`), or rate limits (`api/_lib/rateLimit.ts`, awaiting `PEXPIRE` when Upstash Redis is enabled).
+- Keep `'wasm-unsafe-eval'` in [vercel.json](vercel.json) `Content-Security-Policy` `script-src` (and keep Google Identity script/origin rules narrowed cleanly if OAuth is enabled) so WebAssembly loads on Vercel without enabling JS `eval`.
 - Never commit `.env` or real credentials.

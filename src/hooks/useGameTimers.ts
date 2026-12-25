@@ -1,4 +1,4 @@
-import { useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+import { useEffect, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import type { BestReplayRecord, Direction, GameState, GridSize, Tile } from '../types/game';
 import type { AutoPlaySpeed } from '../types/settings';
 import { getBestMoveHint } from '../utils/hintAI';
@@ -23,6 +23,7 @@ interface UseGameTimersOptions {
   autoPlaySpeed: AutoPlaySpeed;
   hapticsEnabled: boolean;
   isMovingRef: MutableRefObject<boolean>;
+  timeUpHandledRef: MutableRefObject<boolean>;
   moveEpochRef: MutableRefObject<number>;
   moveTimeoutRef: MutableRefObject<ReturnType<typeof setTimeout> | null>;
   queuedDirectionRef: MutableRefObject<Direction | null>;
@@ -48,6 +49,7 @@ export function useGameTimers({
   autoPlaySpeed,
   hapticsEnabled,
   isMovingRef,
+  timeUpHandledRef,
   moveEpochRef,
   moveTimeoutRef,
   queuedDirectionRef,
@@ -59,7 +61,6 @@ export function useGameTimers({
   onGameOverOrReset,
   onBestReplayCandidate,
 }: UseGameTimersOptions) {
-  const timeUpHandledRef = useRef(false);
 
   // 1-second play/countdown interval (counts elapsed time independently of Blitz bonus seconds)
   useEffect(() => {
@@ -167,6 +168,7 @@ export function useGameTimers({
       initialTiles: gameState.initialTiles,
       replayEvents: gameState.replayEvents,
       recordedAt: new Date().toISOString(),
+      ...(gameState.ownerUserId !== undefined ? { ownerUserId: gameState.ownerUserId } : {}),
     });
     setGameState((prev) =>
       prev.timeUp && !prev.timeUpRecorded ? { ...prev, timeUpRecorded: true } : prev
@@ -185,10 +187,12 @@ export function useGameTimers({
     gameState.blockedCells,
     gameState.initialTiles,
     gameState.replayEvents,
+    gameState.ownerUserId,
     hapticsEnabled,
     onGameOverOrReset,
     onBestReplayCandidate,
     setGameState,
+    timeUpHandledRef,
   ]);
 
   // AI Auto-Pilot loop
@@ -234,6 +238,4 @@ export function useGameTimers({
     isMovingRef,
     setIsAutoPlaying,
   ]);
-
-  return { timeUpHandledRef };
 }

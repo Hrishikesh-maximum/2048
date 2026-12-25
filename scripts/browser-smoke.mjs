@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -20,11 +21,42 @@ function findBrowserExecutable() {
   return null;
 }
 
+function reserveFreeServer() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.unref();
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      if (!address || typeof address === 'string') {
+        server.close(() => reject(new Error('Could not resolve free TCP port')));
+        return;
+      }
+      resolve({ server, port: address.port });
+    });
+  });
+}
+
+async function getDistinctFreePorts(count) {
+  const reservations = [];
+  try {
+    for (let i = 0; i < count; i++) {
+      reservations.push(await reserveFreeServer());
+    }
+    return reservations.map((r) => r.port);
+  } finally {
+    await Promise.all(
+      reservations.map(({ server }) => new Promise((resolve) => server.close(() => resolve())))
+    );
+  }
+}
+
 class CdpClient {
   constructor(wsUrl) {
     this.ws = new WebSocket(wsUrl);
     this.nextId = 1;
     this.pending = new Map();
+    this.eventHandlers = new Set();
     this.opened = new Promise((resolve, reject) => {
       this.ws.addEventListener('open', resolve, { once: true });
       this.ws.addEventListener('error', reject, { once: true });
@@ -36,8 +68,16 @@ class CdpClient {
         this.pending.delete(msg.id);
         if (msg.error) reject(new Error(msg.error.message || 'CDP error'));
         else resolve(msg.result);
+      } else if (msg.method) {
+        for (const handler of this.eventHandlers) {
+          handler(msg);
+        }
       }
     });
+  }
+
+  onEvent(handler) {
+    this.eventHandlers.add(handler);
   }
 
   async call(method, params = {}, sessionId) {
@@ -86,7 +126,8 @@ async function main() {
     return;
   }
 
-  const previewPort = 4179;
+  const [previewPort, cdpPort] = await getDistinctFreePorts(2);
+
   const viteBin = path.resolve(process.cwd(), 'node_modules', 'vite', 'bin', 'vite.js');
   const preview = spawn(
     process.execPath,
@@ -98,7 +139,6 @@ async function main() {
     previewErr += String(chunk);
   });
 
-  const cdpPort = 9335;
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), '2048-cdp-'));
   const browser = spawn(
     browserPath,
@@ -129,6 +169,20 @@ async function main() {
     const versionRes = await waitForHttp(`http://127.0.0.1:${cdpPort}/json/version`);
     const versionJson = await versionRes.json();
     const client = new CdpClient(versionJson.webSocketDebuggerUrl);
+
+    const runtimeErrors = [];
+    client.onEvent((msg) => {
+      if (msg.method === 'Runtime.exceptionThrown') {
+        runtimeErrors.push(
+          msg.params?.exceptionDetails?.exception?.description ||
+            msg.params?.exceptionDetails?.text ||
+            'Uncaught Runtime exception'
+        );
+      } else if (msg.method === 'Runtime.consoleAPICalled' && msg.params?.type === 'error') {
+        const text = (msg.params.args || []).map((a) => a.value ?? a.description ?? '').join(' ');
+        runtimeErrors.push(`console.error: ${text}`);
+      }
+    });
 
     try {
       const { targetId } = await client.call('Target.createTarget', {
@@ -185,6 +239,52 @@ async function main() {
         throw new Error(`Mobile rail toggle <44px: ${portrait.railHeight}px`);
       }
 
+      // Exercise Global Highscores modal (confirming 5x5 + all modes tabs)
+      await evalJs(`(() => {
+        document.querySelector('button[aria-label="Global Highscores"]')?.click();
+      })()`);
+      await new Promise((r) => setTimeout(r, 500));
+
+      const lbCheck = await evalJs(`(() => {
+        const dialog = document.querySelector('[role="dialog"]');
+        const text = dialog ? dialog.innerText : '';
+        const closeBtn = dialog ? dialog.querySelector('button[aria-label^="Close"]') : null;
+        const result = {
+          opened: Boolean(dialog),
+          has5x5: text.includes('5×5 Board'),
+          hasFibonacci: text.includes('Fibonacci'),
+        };
+        if (closeBtn) closeBtn.click();
+        else window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        return result;
+      })()`);
+      if (!lbCheck.opened || !lbCheck.has5x5 || !lbCheck.hasFibonacci) {
+        throw new Error(`Leaderboard UI smoke failed: ${JSON.stringify(lbCheck)}`);
+      }
+      await new Promise((r) => setTimeout(r, 250));
+
+      // Exercise Settings page navigation + Back to Game
+      await evalJs(`(() => {
+        document.querySelector('button[aria-label="Open Settings"]')?.click();
+      })()`);
+      await new Promise((r) => setTimeout(r, 500));
+
+      const settingsCheck = await evalJs(`(() => {
+        const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+        const gameplayTab = tabs.find((b) => b.textContent?.includes('Gameplay'));
+        if (gameplayTab) gameplayTab.click();
+        const backBtn = Array.from(document.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Back to Game')
+        );
+        const ok = Boolean(gameplayTab && backBtn);
+        if (backBtn) backBtn.click();
+        return ok;
+      })()`);
+      if (!settingsCheck) {
+        throw new Error('Settings UI navigation smoke failed');
+      }
+      await new Promise((r) => setTimeout(r, 300));
+
       // Enable D-Pad via settings & switch to short landscape (667x375)
       await evalJs(`(() => {
         const raw = localStorage.getItem('2048_settings');
@@ -206,10 +306,13 @@ async function main() {
         const tray = document.querySelector('.board-tray-shell');
         const dpad = document.querySelector('[aria-label="On-screen directional pad"]');
         const dpadBtn = dpad ? dpad.querySelector('button') : null;
+        const rect = tray ? tray.getBoundingClientRect() : null;
         return {
-          trayWidth: tray ? Math.round(tray.getBoundingClientRect().width) : 0,
+          trayWidth: tray ? Math.round(rect.width) : 0,
+          trayCenterX: rect ? Math.round(rect.left + rect.width / 2) : 0,
+          trayCenterY: rect ? Math.round(rect.top + rect.height / 2) : 0,
           dpadLeft: dpad ? Math.round(dpad.getBoundingClientRect().left) : 0,
-          trayRight: tray ? Math.round(tray.getBoundingClientRect().right) : 0,
+          trayRight: tray ? Math.round(rect.right) : 0,
           dpadBtnHeight: dpadBtn ? Math.round(dpadBtn.getBoundingClientRect().height) : 0,
           overflowX: document.documentElement.scrollWidth - window.innerWidth,
         };
@@ -228,9 +331,32 @@ async function main() {
         throw new Error(`Landscape horizontal overflow: ${landscape.overflowX}px`);
       }
 
-      // Send an ArrowLeft move via keyboard event and confirm move telemetry updates cleanly
+      // Exercise real pointer swipe across the board center AND keyboard fallback
+      const cx = landscape.trayCenterX;
+      const cy = landscape.trayCenterY;
+      await client.call('Input.dispatchMouseEvent', {
+        type: 'mousePressed',
+        x: cx + 45,
+        y: cy,
+        button: 'left',
+        clickCount: 1,
+      }, sessionId);
+      await client.call('Input.dispatchMouseEvent', {
+        type: 'mouseMoved',
+        x: cx - 55,
+        y: cy,
+        button: 'left',
+      }, sessionId);
+      await client.call('Input.dispatchMouseEvent', {
+        type: 'mouseReleased',
+        x: cx - 55,
+        y: cy,
+        button: 'left',
+        clickCount: 1,
+      }, sessionId);
+      await new Promise((r) => setTimeout(r, 250));
+
       await evalJs(`(() => {
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
       })()`);
       await new Promise((r) => setTimeout(r, 400));
@@ -240,7 +366,11 @@ async function main() {
         return Number(movesNode ? movesNode.textContent : '0');
       })()`);
       if (!(moveCheck >= 1)) {
-        throw new Error(`Expected >= 1 move after keyboard input, got ${moveCheck}`);
+        throw new Error(`Expected >= 1 move after swipe/keyboard input, got ${moveCheck}`);
+      }
+
+      if (runtimeErrors.length > 0) {
+        throw new Error(`Runtime/console errors observed: ${runtimeErrors.join(' | ')}`);
       }
 
       console.log(

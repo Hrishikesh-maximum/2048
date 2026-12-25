@@ -15,6 +15,16 @@ interface LeaderboardModalProps {
   onOpenLogin: () => void;
 }
 
+const MODE_TABS: Array<{ id: LeaderboardMode; label: string }> = [
+  { id: 'progressive', label: 'Modern' },
+  { id: 'classic', label: 'Classic' },
+  { id: 'daily', label: 'Daily' },
+  { id: 'fibonacci', label: 'Fibonacci' },
+  { id: 'arcade', label: 'Arcade' },
+  { id: 'blitz', label: 'Blitz' },
+  { id: 'maze', label: 'Maze' },
+];
+
 export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   isOpen,
   onClose,
@@ -100,7 +110,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
               <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
                 {selectedMode === 'daily'
                   ? `Daily challenge · ${dailyDate}`
-                  : `${selectedMode === 'classic' ? 'Classic' : 'Progressive'} · ${effectiveGrid}×${effectiveGrid}`}
+                  : `${MODE_TABS.find((t) => t.id === selectedMode)?.label ?? selectedMode} · ${effectiveGrid}×${effectiveGrid}`}
               </p>
             </div>
           </div>
@@ -116,22 +126,22 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
         </div>
 
         {/* Mode Tabs */}
-        <div className="surface-raised grid grid-cols-3 gap-1 p-0.5 rounded-lg mb-2.5">
-          {(['progressive', 'classic', 'daily'] as LeaderboardMode[]).map((mode) => {
-            const active = selectedMode === mode;
+        <div className="surface-raised flex flex-wrap gap-1 p-1 rounded-lg mb-2.5">
+          {MODE_TABS.map(({ id, label }) => {
+            const active = selectedMode === id;
             return (
               <button
-                key={mode}
+                key={id}
                 type="button"
-                onClick={() => setSelectedMode(mode)}
-                className="py-1.5 rounded-md text-xs font-medium capitalize transition-colors cursor-pointer"
+                onClick={() => setSelectedMode(id)}
+                className="flex-1 min-w-[74px] py-1.5 px-2 rounded-md text-xs font-medium transition-colors cursor-pointer"
                 style={
                   active
                     ? { backgroundColor: 'var(--text-primary)', color: 'var(--bg-page)' }
                     : { color: 'var(--text-secondary)' }
                 }
               >
-                {mode}
+                {label}
               </button>
             );
           })}
@@ -141,14 +151,14 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
         <div className="flex items-center justify-between gap-2 mb-3">
           {selectedMode !== 'daily' ? (
             <div className="surface-raised inline-flex p-0.5 rounded-lg">
-              {([4, 6] as GridSize[]).map((size) => {
+              {([4, 5, 6] as GridSize[]).map((size) => {
                 const active = selectedGrid === size;
                 return (
                   <button
                     key={size}
                     type="button"
                     onClick={() => setSelectedGrid(size)}
-                    className="px-3 py-1 rounded-md text-xs font-medium tabular-nums transition-colors cursor-pointer"
+                    className="px-2.5 sm:px-3 py-1 rounded-md text-xs font-medium tabular-nums transition-colors cursor-pointer"
                     style={
                       active
                         ? { backgroundColor: 'var(--surface-card)', color: 'var(--text-primary)' }
