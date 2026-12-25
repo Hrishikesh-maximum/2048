@@ -165,3 +165,85 @@ export function enforceRateLimit(
 ): boolean {
   return enforceRateLimitKey(res, `${keyPrefix}:${getClientIp(req)}`, maxRequests, windowMs);
 }
+
+/**
+ * Enforces cross-instance rate limiting via Upstash Redis REST when UPSTASH_REDIS_REST_URL
+ * and UPSTASH_REDIS_REST_TOKEN are configured, falling back to process-local buckets otherwise.
+ */
+export async function enforceDistributedRateLimitKey(
+  res: ServerResponse,
+  key: string,
+  maxRequests: number,
+  windowMs: number
+): Promise<boolean> {
+  const redisUrl = process.env.UPSTASH_REDIS_REST_URL?.trim().replace(/\/+$/, '');
+  const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+
+  if (redisUrl && redisToken && typeof fetch === 'function') {
+    const namespacedKey = `rl:2048:${key}`;
+    try {
+      const pipelineRes = await fetch(`${redisUrl}/pipeline`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${redisToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify([
+          ['INCR', namespacedKey],
+          ['PTTL', namespacedKey],
+        ]),
+        signal: AbortSignal.timeout(1200),
+      });
+
+      if (pipelineRes.ok) {
+        const results = (await pipelineRes.json()) as Array<{ result?: unknown }>;
+        const count = Number(results?.[0]?.result ?? 0);
+        const pttl = Number(results?.[1]?.result ?? -1);
+
+        if (count === 1 || pttl < 0) {
+          void fetch(`${redisUrl}/pipeline`, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${redisToken}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify([['PEXPIRE', namespacedKey, String(windowMs)]]),
+            signal: AbortSignal.timeout(1000),
+          }).catch(() => undefined);
+        }
+
+        if (Number.isFinite(count) && count > maxRequests) {
+          const effectiveTtlMs = pttl > 0 ? pttl : windowMs;
+          const retryAfterSec = Math.max(1, Math.ceil(effectiveTtlMs / 1000));
+          sendJson(
+            res,
+            429,
+            { ok: false, error: 'Too many requests. Please wait a moment and try again.' },
+            { 'Retry-After': String(retryAfterSec) }
+          );
+          return false;
+        }
+        return true;
+      }
+    } catch {
+      // Fall back to in-memory limiter if Upstash REST is temporarily unreachable
+    }
+  }
+
+  return enforceRateLimitKey(res, key, maxRequests, windowMs);
+}
+
+export async function enforceDistributedRateLimit(
+  req: IncomingMessage,
+  res: ServerResponse,
+  keyPrefix: string,
+  maxRequests: number,
+  windowMs: number
+): Promise<boolean> {
+  return enforceDistributedRateLimitKey(
+    res,
+    `${keyPrefix}:${getClientIp(req)}`,
+    maxRequests,
+    windowMs
+  );
+}

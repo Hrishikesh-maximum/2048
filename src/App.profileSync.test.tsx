@@ -227,4 +227,60 @@ describe('App Cloud Profile Hydration Gate', () => {
       })
     );
   });
+
+  it('does not submit stale guest bestScore paired with active move count=1 on live sync', async () => {
+    localStorage.setItem('2048_best_score_4', '25000');
+    const submitHighscore = vi.fn().mockResolvedValue({ ok: true });
+    const syncCloudProfile = vi.fn().mockResolvedValue({ ok: true });
+
+    vi.doMock('./utils/api', () => ({
+      fetchSession: vi.fn().mockResolvedValue({
+        ok: true,
+        user: {
+          id: 55,
+          displayName: 'CoherentSync',
+          maskedEmail: 'c***@gmail.com',
+        },
+        bestScores: { best4: 0, biggest4: 2, best6: 0, biggest6: 2 },
+      }),
+      loginWithGmail: vi.fn(),
+      logoutSession: vi.fn().mockResolvedValue(undefined),
+      fetchLeaderboard: vi.fn().mockResolvedValue({ ok: true, leaderboard: [] }),
+      submitHighscore,
+      fetchPlayerStats: vi.fn().mockResolvedValue({ ok: false }),
+      syncPlayerStats: vi.fn().mockResolvedValue({ ok: true }),
+      fetchCloudProfile: vi.fn().mockResolvedValue({ ok: true, profile: null }),
+      syncCloudProfile,
+    }));
+
+    const { default: App } = await import('./App');
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    cleanups.push(() => {
+      act(() => {
+        root.unmount();
+      });
+      container.remove();
+    });
+
+    await act(async () => {
+      root.render(<App />);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // Trigger one arrow move and advance past move + sync debounce timers
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(1000);
+      await Promise.resolve();
+    });
+
+    for (const [payload] of submitHighscore.mock.calls) {
+      expect(payload.score).not.toBe(25000);
+    }
+  });
 });

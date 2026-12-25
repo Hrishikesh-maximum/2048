@@ -9,7 +9,7 @@ import {
   sendJson,
   verifySameOrigin,
 } from './_lib/http.js';
-import { enforceRateLimit } from './_lib/rateLimit.js';
+import { enforceDistributedRateLimit } from './_lib/rateLimit.js';
 
 const userProfileLocks = new Map<number, Promise<void>>();
 
@@ -367,7 +367,7 @@ export default async function handler(
   }
 
   if (req.method === 'GET') {
-    if (!enforceRateLimit(req, res, 'profile-get', 60, 60_000)) return;
+    if (!(await enforceDistributedRateLimit(req, res, 'profile-get', 60, 60_000))) return;
     try {
       const pool = await getPool();
       const [rows] = await pool.execute<ProfileRow[]>(
@@ -390,7 +390,7 @@ export default async function handler(
   if (req.method === 'POST') {
     if (!verifySameOrigin(req, res)) return;
     if (!requireJsonContentType(req, res)) return;
-    if (!enforceRateLimit(req, res, 'profile-post', 40, 60_000)) return;
+    if (!(await enforceDistributedRateLimit(req, res, 'profile-post', 40, 60_000))) return;
 
     let body: unknown;
     try {

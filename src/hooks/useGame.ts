@@ -5,16 +5,14 @@ import type {
   Direction,
   DuelChallenge,
   GameState,
-  GridCell,
   GridSize,
-  PlayMode,
-  PowerUpCharges,
   ReplayEvent,
   SavedGameState,
   ScorePopup,
   SpawnMode,
   Tile,
 } from '../types/game';
+import { useGameTimers } from './useGameTimers';
 import type { AnimationSpeed, AutoPlaySpeed } from '../types/settings';
 import type { AchievementCheckContext } from '../utils/achievements';
 import {
@@ -24,27 +22,28 @@ import {
   canMakeAnyMove,
   getBlitzTimeBonusSec,
   getComboBonusMultiplier,
-  getDefaultBlockedCells,
   getTodayDateKey,
-  hashStringToSeed,
   hasWinningTile,
-  initializeBoard,
   moveBoard,
   nextSeededRandom,
   serializeTiles,
   spawnRandomTile,
 } from '../utils/gameLogic';
 import { getBestMoveHint } from '../utils/hintAI';
-import { fitReplayEventsToSerializedLimit, MAX_BACKUP_SERIALIZED_CHARS } from '../utils/backup';
-import { parseDuelFromSearch } from '../utils/duel';
 import { soundManager } from '../utils/audio';
 import { triggerHaptic } from '../utils/haptics';
-
-const STORAGE_KEY_GRID_SIZE = '2048_grid_size';
-const STORAGE_KEY_SPAWN_MODE = '2048_spawn_mode';
-const STORAGE_KEY_PLAY_MODE = '2048_play_mode';
-const LEGACY_KEY_BEST = '2048_best_score';
-const LEGACY_KEY_STATE = '2048_game_state';
+import {
+  clearPersistedGameKeys,
+  createFreshBoard,
+  defaultPowerUps,
+  getBestKey,
+  loadBestScore,
+  loadGameState,
+  loadInitialGameState,
+  loadInitialGridSize,
+  loadInitialSpawnMode,
+  persistGameSnapshot,
+} from '../utils/gameStorage';
 
 type ConfettiRunner = ((options?: Record<string, unknown>) => unknown) & {
   create?: (
@@ -83,348 +82,6 @@ function launchVictoryConfetti() {
     .catch(() => {
       // Ignore canvas errors in headless environments
     });
-}
-
-function defaultPowerUps(spawnMode: SpawnMode): PowerUpCharges {
-  return spawnMode === 'arcade'
-    ? { hammer: 1, swap: 1, freeze: 1 }
-    : { hammer: 0, swap: 0, freeze: 0 };
-}
-
-function getBestKey(
-  size: GridSize,
-  spawnMode: SpawnMode,
-  playMode: PlayMode,
-  dailyDate: string,
-  duel: DuelChallenge | null
-): string {
-  if (playMode === 'daily') return `2048_daily_best_${dailyDate}`;
-  if (playMode === 'duel' && duel) return `2048_duel_best_${duel.seed}`;
-  if (spawnMode === 'progressive') return `2048_best_score_${size}`;
-  if (spawnMode === 'fibonacci') return `2048_fib_best_${size}`;
-  if (spawnMode === 'arcade') return `2048_arcade_best_${size}`;
-  if (spawnMode === 'blitz') return `2048_blitz_best_${size}`;
-  if (spawnMode === 'maze') return `2048_maze_best_${size}`;
-  return `2048_best_score_${size}_classic`;
-}
-
-function getStateKey(
-  size: GridSize,
-  spawnMode: SpawnMode,
-  playMode: PlayMode,
-  dailyDate: string,
-  duel: DuelChallenge | null
-): string {
-  if (playMode === 'daily') return `2048_daily_state_${dailyDate}`;
-  if (playMode === 'duel' && duel) return `2048_duel_state_${duel.seed}`;
-  if (spawnMode === 'progressive') return `2048_game_state_${size}`;
-  if (spawnMode === 'fibonacci') return `2048_fib_state_${size}`;
-  if (spawnMode === 'arcade') return `2048_arcade_state_${size}`;
-  if (spawnMode === 'blitz') return `2048_blitz_state_${size}`;
-  if (spawnMode === 'maze') return `2048_maze_state_${size}`;
-  return `2048_game_state_${size}_classic`;
-}
-
-function loadBestScore(
-  size: GridSize,
-  spawnMode: SpawnMode,
-  playMode: PlayMode,
-  dailyDate: string,
-  duel: DuelChallenge | null
-): number {
-  try {
-    const saved = localStorage.getItem(getBestKey(size, spawnMode, playMode, dailyDate, duel));
-    if (saved !== null) return parseInt(saved, 10) || 0;
-    if (playMode === 'standard' && spawnMode === 'progressive' && size === 4) {
-      const legacy = localStorage.getItem(LEGACY_KEY_BEST);
-      if (legacy !== null) return parseInt(legacy, 10) || 0;
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return 0;
-}
-
-function isValidTile(tile: unknown, size: GridSize): tile is Tile {
-  if (!tile || typeof tile !== 'object') return false;
-  const candidate = tile as Record<string, unknown>;
-  return (
-    typeof candidate.id === 'string' &&
-    typeof candidate.value === 'number' &&
-    Number.isFinite(candidate.value) &&
-    candidate.value >= 1 &&
-    typeof candidate.row === 'number' &&
-    Number.isInteger(candidate.row) &&
-    candidate.row >= 0 &&
-    candidate.row < size &&
-    typeof candidate.col === 'number' &&
-    Number.isInteger(candidate.col) &&
-    candidate.col >= 0 &&
-    candidate.col < size
-  );
-}
-
-function sanitizePowerUps(raw: unknown, spawnMode: SpawnMode): PowerUpCharges {
-  if (!raw || typeof raw !== 'object') return defaultPowerUps(spawnMode);
-  const obj = raw as Record<string, unknown>;
-  const safeNum = (k: keyof PowerUpCharges, fallback: number) =>
-    typeof obj[k] === 'number' && Number.isFinite(obj[k]) && (obj[k] as number) >= 0
-      ? Math.min(20, Math.floor(obj[k] as number))
-      : fallback;
-  const def = defaultPowerUps(spawnMode);
-  return {
-    hammer: safeNum('hammer', def.hammer),
-    swap: safeNum('swap', def.swap),
-    freeze: safeNum('freeze', def.freeze),
-  };
-}
-
-function createFreshBoard(
-  size: GridSize,
-  spawnMode: SpawnMode,
-  playMode: PlayMode,
-  dailyDate: string,
-  duel: DuelChallenge | null
-): {
-  tiles: Tile[];
-  rngState: number;
-  blockedCells: GridCell[];
-} {
-  const blockedCells = getDefaultBlockedCells(size, spawnMode);
-
-  if (playMode === 'daily') {
-    let seed = hashStringToSeed(`daily-${dailyDate}`);
-    const rng = () => {
-      const [val, next] = nextSeededRandom(seed);
-      seed = next;
-      return val;
-    };
-    const tiles = initializeBoard(4, 'progressive', rng, []);
-    return { tiles, rngState: seed, blockedCells: [] };
-  }
-
-  if (playMode === 'duel' && duel) {
-    const duelWalls = getDefaultBlockedCells(duel.gridSize, duel.spawnMode);
-    let seed = hashStringToSeed(`duel-${duel.seed}-${duel.gridSize}-${duel.spawnMode}`);
-    const rng = () => {
-      const [val, next] = nextSeededRandom(seed);
-      seed = next;
-      return val;
-    };
-    const tiles = initializeBoard(duel.gridSize, duel.spawnMode, rng, duelWalls);
-    return { tiles, rngState: seed, blockedCells: duelWalls };
-  }
-
-  return {
-    tiles: initializeBoard(size, spawnMode, Math.random, blockedCells),
-    rngState: 0,
-    blockedCells,
-  };
-}
-
-function loadGameState(
-  size: GridSize,
-  spawnMode: SpawnMode,
-  playMode: PlayMode,
-  duel: DuelChallenge | null = null
-): GameState {
-  const effectiveSize: GridSize =
-    playMode === 'daily' ? 4 : playMode === 'duel' && duel ? duel.gridSize : size;
-  const effectiveSpawnMode: SpawnMode =
-    playMode === 'daily'
-      ? 'progressive'
-      : playMode === 'duel' && duel
-      ? duel.spawnMode
-      : spawnMode;
-  const dailyDate = getTodayDateKey();
-  const best = loadBestScore(effectiveSize, effectiveSpawnMode, playMode, dailyDate, duel);
-  const defaultWalls = getDefaultBlockedCells(effectiveSize, effectiveSpawnMode);
-  const defaultTimer = effectiveSpawnMode === 'blitz' ? INITIAL_BLITZ_SECONDS : 0;
-
-  try {
-    const raw =
-      localStorage.getItem(
-        getStateKey(effectiveSize, effectiveSpawnMode, playMode, dailyDate, duel)
-      ) ??
-      (playMode === 'standard' && effectiveSpawnMode === 'progressive' && effectiveSize === 4
-        ? localStorage.getItem(LEGACY_KEY_STATE)
-        : null);
-
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && Array.isArray(parsed.tiles) && parsed.tiles.length > 0) {
-        const validTiles = parsed.tiles.filter((t: unknown) => isValidTile(t, effectiveSize));
-        if (validTiles.length > 0) {
-          const loadedScore =
-            typeof parsed.score === 'number' && Number.isFinite(parsed.score) && parsed.score >= 0
-              ? parsed.score
-              : 0;
-          const loadedMoves =
-            typeof parsed.moves === 'number' && Number.isFinite(parsed.moves) && parsed.moves >= 0
-              ? parsed.moves
-              : 0;
-          const loadedTimer =
-            typeof parsed.timer === 'number' && Number.isFinite(parsed.timer) && parsed.timer >= 0
-              ? parsed.timer
-              : defaultTimer;
-          const loadedElapsedSeconds =
-            typeof parsed.elapsedSeconds === 'number' &&
-            Number.isFinite(parsed.elapsedSeconds) &&
-            parsed.elapsedSeconds >= 0
-              ? Math.floor(parsed.elapsedSeconds)
-              : effectiveSpawnMode === 'blitz'
-              ? Math.max(0, defaultTimer - loadedTimer)
-              : Math.floor(loadedTimer);
-          const validHistory = Array.isArray(parsed.history)
-            ? parsed.history.filter(
-                (entry: unknown): entry is SavedGameState =>
-                  Boolean(entry) &&
-                  typeof entry === 'object' &&
-                  Array.isArray((entry as SavedGameState).tiles) &&
-                  (entry as SavedGameState).tiles.every((t) => isValidTile(t, effectiveSize)) &&
-                  typeof (entry as SavedGameState).score === 'number' &&
-                  typeof (entry as SavedGameState).moves === 'number'
-              )
-            : [];
-
-          const initialTiles = Array.isArray(parsed.initialTiles)
-            ? parsed.initialTiles
-            : serializeTiles(validTiles);
-          const replayEvents: ReplayEvent[] = Array.isArray(parsed.replayEvents)
-            ? parsed.replayEvents.slice(-1500)
-            : [];
-
-          const loadedTimeUp = Boolean(parsed.timeUp);
-          const loadedTimeUpRecorded =
-            typeof parsed.timeUpRecorded === 'boolean'
-              ? parsed.timeUpRecorded
-              : loadedTimeUp;
-
-          return {
-            gridSize: effectiveSize,
-            spawnMode: effectiveSpawnMode,
-            playMode,
-            dailyDate,
-            duel,
-            rngState:
-              typeof parsed.rngState === 'number' && Number.isFinite(parsed.rngState)
-                ? parsed.rngState
-                : hashStringToSeed(`daily-${dailyDate}`),
-            blockedCells: defaultWalls,
-            tiles: validTiles,
-            score: loadedScore,
-            bestScore: Math.max(best, loadedScore),
-            moves: loadedMoves,
-            timer: loadedTimer,
-            elapsedSeconds: loadedElapsedSeconds,
-            isGameOver: Boolean(parsed.isGameOver),
-            timeUp: loadedTimeUp,
-            timeUpRecorded: loadedTimeUpRecorded,
-            hasWon: Boolean(parsed.hasWon),
-            hasContinued: Boolean(parsed.hasContinued),
-            winRecorded: Boolean(parsed.winRecorded || parsed.hasWon),
-            undosUsed:
-              typeof parsed.undosUsed === 'number' && parsed.undosUsed >= 0
-                ? Math.floor(parsed.undosUsed)
-                : 0,
-            hintsUsed:
-              typeof parsed.hintsUsed === 'number' && parsed.hintsUsed >= 0
-                ? Math.floor(parsed.hintsUsed)
-                : 0,
-            powerUps: sanitizePowerUps(parsed.powerUps, effectiveSpawnMode),
-            freezeActive: Boolean(parsed.freezeActive),
-            powerUpMilestoneMax:
-              typeof parsed.powerUpMilestoneMax === 'number' && parsed.powerUpMilestoneMax >= 64
-                ? parsed.powerUpMilestoneMax
-                : 64,
-            initialTiles,
-            replayEvents,
-            history: validHistory,
-          };
-        }
-      }
-    }
-  } catch (e) {
-    console.error('Failed to load saved game state', e);
-  }
-
-  const fresh = createFreshBoard(effectiveSize, effectiveSpawnMode, playMode, dailyDate, duel);
-  return {
-    gridSize: effectiveSize,
-    spawnMode: effectiveSpawnMode,
-    playMode,
-    dailyDate,
-    duel,
-    rngState: fresh.rngState,
-    blockedCells: fresh.blockedCells,
-    tiles: fresh.tiles,
-    score: 0,
-    bestScore: best,
-    moves: 0,
-    timer: defaultTimer,
-    elapsedSeconds: 0,
-    isGameOver: false,
-    timeUp: false,
-    timeUpRecorded: false,
-    hasWon: false,
-    hasContinued: false,
-    winRecorded: false,
-    undosUsed: 0,
-    hintsUsed: 0,
-    powerUps: defaultPowerUps(effectiveSpawnMode),
-    freezeActive: false,
-    powerUpMilestoneMax: 64,
-    initialTiles: serializeTiles(fresh.tiles),
-    replayEvents: [],
-    history: [],
-  };
-}
-
-function loadInitialGridSize(): GridSize {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY_GRID_SIZE);
-    if (raw === '5') return 5;
-    if (raw === '6') return 6;
-    return 4;
-  } catch {
-    return 4;
-  }
-}
-
-function loadInitialSpawnMode(): SpawnMode {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY_SPAWN_MODE);
-    if (
-      raw === 'classic' ||
-      raw === 'fibonacci' ||
-      raw === 'arcade' ||
-      raw === 'blitz' ||
-      raw === 'maze'
-    ) {
-      return raw;
-    }
-    return 'progressive';
-  } catch {
-    return 'progressive';
-  }
-}
-
-function loadInitialPlayMode(): PlayMode {
-  try {
-    return localStorage.getItem(STORAGE_KEY_PLAY_MODE) === 'daily' ? 'daily' : 'standard';
-  } catch {
-    return 'standard';
-  }
-}
-
-function loadInitialGameState(): GameState {
-  if (typeof window !== 'undefined') {
-    const urlDuel = parseDuelFromSearch(window.location.search);
-    if (urlDuel) {
-      return loadGameState(urlDuel.gridSize, urlDuel.spawnMode, 'duel', urlDuel);
-    }
-  }
-  return loadGameState(loadInitialGridSize(), loadInitialSpawnMode(), loadInitialPlayMode(), null);
 }
 
 interface UseGameOptions {
@@ -533,189 +190,6 @@ export function useGame({
   }, []);
 
   const effectiveHasContinued = gameState.hasContinued || autoContinue2048;
-
-  const timeUpHandledRef = useRef(false);
-
-  // Timer interval (counts up normally, counts down in Blitz while also tracking real elapsed seconds)
-  useEffect(() => {
-    if (isPaused || gameState.isGameOver || (gameState.hasWon && !effectiveHasContinued)) {
-      return;
-    }
-
-    const interval = setInterval(() => {
-      const meta = liveMetaRef.current;
-      if (meta.isEnded) return;
-      if (meta.moves === 0 && (meta.spawnMode === 'blitz' || meta.timer === 0)) {
-        return;
-      }
-
-      meta.elapsedSeconds += 1;
-      elapsedSecondsRef.current = meta.elapsedSeconds;
-      if (meta.spawnMode === 'blitz') {
-        if (meta.timer <= 1) {
-          meta.timer = 0;
-          meta.isEnded = true;
-          moveEpochRef.current += 1;
-          if (moveTimeoutRef.current !== null) {
-            clearTimeout(moveTimeoutRef.current);
-            moveTimeoutRef.current = null;
-          }
-          queuedDirectionRef.current = null;
-          isMovingRef.current = false;
-          setSlidingTiles(null);
-        } else {
-          meta.timer -= 1;
-        }
-      } else {
-        meta.timer += 1;
-      }
-
-      setGameState((prev) => {
-        if (prev.isGameOver || prev.timeUp) return prev;
-        if (prev.moves === 0 && (prev.spawnMode === 'blitz' || prev.timer === 0)) {
-          return prev;
-        }
-        const nextElapsed = prev.elapsedSeconds + 1;
-        if (prev.spawnMode === 'blitz') {
-          if (prev.timer <= 1) {
-            return {
-              ...prev,
-              timer: 0,
-              elapsedSeconds: nextElapsed,
-              isGameOver: true,
-              timeUp: true,
-            };
-          }
-          return {
-            ...prev,
-            timer: prev.timer - 1,
-            elapsedSeconds: nextElapsed,
-          };
-        }
-        return {
-          ...prev,
-          timer: prev.timer + 1,
-          elapsedSeconds: nextElapsed,
-        };
-      });
-    }, 1000);
-
-    return () => clearInterval(interval);
-  }, [isPaused, gameState.isGameOver, gameState.hasWon, effectiveHasContinued]);
-
-  useEffect(() => {
-    if (!gameState.timeUp) {
-      timeUpHandledRef.current = false;
-      return;
-    }
-    if (gameState.timeUpRecorded || timeUpHandledRef.current) return;
-    timeUpHandledRef.current = true;
-    clearPendingMove();
-    soundManager.playGameOver();
-    if (hapticsEnabled) triggerHaptic('gameover');
-    const big = gameState.tiles.reduce((m, t) => Math.max(m, t.value), 2);
-    if (gameState.playMode !== 'duel') {
-      onGameOverOrReset?.(gameState.gridSize, gameState.score, big, gameState.moves);
-    }
-    onBestReplayCandidate?.({
-      score: gameState.score,
-      biggestTile: big,
-      moves: gameState.moves,
-      timerSeconds: gameState.elapsedSeconds,
-      gridSize: gameState.gridSize,
-      spawnMode: gameState.spawnMode,
-      blockedCells: gameState.blockedCells,
-      initialTiles: gameState.initialTiles,
-      replayEvents: gameState.replayEvents,
-      recordedAt: new Date().toISOString(),
-    });
-    setGameState((prev) =>
-      prev.timeUp && !prev.timeUpRecorded ? { ...prev, timeUpRecorded: true } : prev
-    );
-  }, [
-    clearPendingMove,
-    gameState.timeUp,
-    gameState.timeUpRecorded,
-    gameState.tiles,
-    gameState.playMode,
-    gameState.gridSize,
-    gameState.score,
-    gameState.moves,
-    gameState.elapsedSeconds,
-    gameState.spawnMode,
-    gameState.blockedCells,
-    gameState.initialTiles,
-    gameState.replayEvents,
-    hapticsEnabled,
-    onGameOverOrReset,
-    onBestReplayCandidate,
-  ]);
-
-  // Persist game state to localStorage
-  useEffect(() => {
-    try {
-      if (gameState.playMode === 'standard') {
-        localStorage.setItem(STORAGE_KEY_GRID_SIZE, String(gameState.gridSize));
-        localStorage.setItem(STORAGE_KEY_SPAWN_MODE, gameState.spawnMode);
-      }
-      if (gameState.playMode !== 'duel') {
-        localStorage.setItem(STORAGE_KEY_PLAY_MODE, gameState.playMode);
-      }
-      localStorage.setItem(
-        getBestKey(
-          gameState.gridSize,
-          gameState.spawnMode,
-          gameState.playMode,
-          gameState.dailyDate,
-          gameState.duel
-        ),
-        gameState.bestScore.toString()
-      );
-      const basePersistedState = {
-        tiles: gameState.tiles,
-        score: gameState.score,
-        moves: gameState.moves,
-        timer: gameState.timer,
-        elapsedSeconds: gameState.elapsedSeconds,
-        rngState: gameState.rngState,
-        isGameOver: gameState.isGameOver,
-        timeUp: gameState.timeUp,
-        timeUpRecorded: Boolean(
-          gameState.timeUpRecorded || (gameState.timeUp && timeUpHandledRef.current)
-        ),
-        hasWon: gameState.hasWon,
-        hasContinued: gameState.hasContinued,
-        winRecorded: gameState.winRecorded,
-        undosUsed: gameState.undosUsed,
-        hintsUsed: gameState.hintsUsed,
-        powerUps: gameState.powerUps,
-        freezeActive: gameState.freezeActive,
-        powerUpMilestoneMax: gameState.powerUpMilestoneMax,
-        initialTiles: gameState.initialTiles,
-        history: gameState.history.slice(-5),
-      };
-      const boundedReplayEvents = fitReplayEventsToSerializedLimit(
-        gameState.replayEvents,
-        (events) => JSON.stringify({ ...basePersistedState, replayEvents: events }),
-        MAX_BACKUP_SERIALIZED_CHARS
-      );
-      localStorage.setItem(
-        getStateKey(
-          gameState.gridSize,
-          gameState.spawnMode,
-          gameState.playMode,
-          gameState.dailyDate,
-          gameState.duel
-        ),
-        JSON.stringify({
-          ...basePersistedState,
-          replayEvents: boundedReplayEvents,
-        })
-      );
-    } catch (e) {
-      console.error('Failed to save game state', e);
-    }
-  }, [gameState]);
 
   const handleMove = useCallback(
     (direction: Direction, fromAutoPlay = false) => {
@@ -1043,47 +517,32 @@ export function useGame({
     ]
   );
 
-  // AI Auto-Pilot loop
-  useEffect(() => {
-    if (
-      !isAutoPlaying ||
-      isPaused ||
-      gameState.isGameOver ||
-      (gameState.hasWon && !effectiveHasContinued)
-    ) {
-      return;
-    }
-
-    const intervalMs = autoPlaySpeed === 'turbo' ? 95 : autoPlaySpeed === 'fast' ? 190 : 340;
-    const timer = setTimeout(() => {
-      if (isMovingRef.current) return;
-      const dir = getBestMoveHint(
-        gameState.tiles,
-        gameState.gridSize,
-        gameState.spawnMode,
-        gameState.blockedCells
-      );
-      if (!dir) {
-        setIsAutoPlaying(false);
-        return;
-      }
-      handleMove(dir, true);
-    }, intervalMs);
-
-    return () => clearTimeout(timer);
-  }, [
-    isAutoPlaying,
+  const { timeUpHandledRef } = useGameTimers({
+    gameState,
+    setGameState,
     isPaused,
-    autoPlaySpeed,
-    gameState.isGameOver,
-    gameState.hasWon,
-    gameState.tiles,
-    gameState.gridSize,
-    gameState.spawnMode,
-    gameState.blockedCells,
     effectiveHasContinued,
+    isAutoPlaying,
+    setIsAutoPlaying,
+    autoPlaySpeed,
+    hapticsEnabled,
+    isMovingRef,
+    moveEpochRef,
+    moveTimeoutRef,
+    queuedDirectionRef,
+    elapsedSecondsRef,
+    liveMetaRef,
+    setSlidingTiles,
+    clearPendingMove,
     handleMove,
-  ]);
+    onGameOverOrReset,
+    onBestReplayCandidate,
+  });
+
+  // Persist game state to localStorage
+  useEffect(() => {
+    persistGameSnapshot(gameState, timeUpHandledRef.current);
+  }, [gameState, timeUpHandledRef]);
 
   const toggleAutoPlay = useCallback(() => {
     if (gameState.playMode === 'daily' || gameState.playMode === 'duel') return;
@@ -1512,28 +971,7 @@ export function useGame({
     setHintDirection(null);
     setActivePowerUpTool(null);
     setSwapFirstTileId(null);
-    try {
-      const keysToRemove: string[] = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        if (
-          key &&
-          (key.startsWith('2048_best_score') ||
-            key.startsWith('2048_game_state') ||
-            key.startsWith('2048_daily_') ||
-            key.startsWith('2048_fib_') ||
-            key.startsWith('2048_arcade_') ||
-            key.startsWith('2048_blitz_') ||
-            key.startsWith('2048_maze_') ||
-            key.startsWith('2048_duel_'))
-        ) {
-          keysToRemove.push(key);
-        }
-      }
-      keysToRemove.forEach((key) => localStorage.removeItem(key));
-    } catch {
-      // ignore
-    }
+    clearPersistedGameKeys();
 
     setGameState((prev) => {
       const dailyDate = getTodayDateKey();

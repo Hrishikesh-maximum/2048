@@ -1,5 +1,5 @@
 import mysql from 'mysql2/promise';
-import type { Pool, PoolOptions } from 'mysql2/promise';
+import type { Pool, PoolOptions, RowDataPacket } from 'mysql2/promise';
 
 export class DatabaseNotConfiguredError extends Error {
   constructor(message = 'MySQL database environment variables are not configured.') {
@@ -71,7 +71,11 @@ function getDbConfig(): DbConfig {
   };
 }
 
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
+
+interface TableCountRow extends RowDataPacket {
+  table_count: number;
+}
 
 const globalForDb = globalThis as typeof globalThis & {
   __game2048Pool?: Pool;
@@ -175,25 +179,49 @@ async function createTables(conn: mysql.Connection): Promise<void> {
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
+
+  await conn.query(`
+    CREATE TABLE IF NOT EXISTS mode_scores (
+      id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      user_id INT UNSIGNED NOT NULL,
+      mode VARCHAR(24) NOT NULL,
+      grid_size TINYINT UNSIGNED NOT NULL,
+      challenge_date VARCHAR(10) NOT NULL DEFAULT '',
+      best_score INT UNSIGNED NOT NULL DEFAULT 0,
+      biggest_tile INT UNSIGNED NOT NULL DEFAULT 2,
+      moves INT UNSIGNED NOT NULL DEFAULT 0,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_mode_score (user_id, mode, grid_size, challenge_date),
+      INDEX idx_mode_grid_score (mode, grid_size, challenge_date, best_score DESC),
+      CONSTRAINT fk_mode_scores_user
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
 }
 
-async function initializeDatabaseAndTables(config: DbConfig): Promise<void> {
-  // First try connecting directly to the configured database (works on managed cloud MySQL where CREATE DATABASE may be restricted)
+async function ensureSchemaOnPool(pool: Pool, config: DbConfig): Promise<void> {
+  if (process.env.DB_AUTO_MIGRATE === 'false') {
+    return;
+  }
+
   try {
-    const conn = await mysql.createConnection({
-      host: config.host,
-      port: config.port,
-      user: config.user,
-      password: config.password,
-      database: config.database,
-      ...getConnectionSecurityOptions(config),
-      connectTimeout: 5000,
-    });
+    const [rows] = await pool.query<TableCountRow[]>(
+      `SELECT COUNT(*) AS table_count
+       FROM information_schema.tables
+       WHERE table_schema = DATABASE()
+         AND table_name IN ('users', 'highscores', 'classic_scores', 'daily_scores', 'player_stats', 'user_profiles', 'mode_scores')`
+    );
+    const tableCount = Number(rows[0]?.table_count ?? 0);
+    if (tableCount >= 7) {
+      return;
+    }
+
+    const conn = await pool.getConnection();
     try {
       await createTables(conn);
       return;
     } finally {
-      await conn.end();
+      conn.release();
     }
   } catch (err) {
     const code = (err as { code?: string })?.code;
@@ -226,16 +254,6 @@ async function initializeDatabaseAndTables(config: DbConfig): Promise<void> {
 export async function getPool(): Promise<Pool> {
   const config = getDbConfig();
 
-  if (!globalForDb.__game2048SchemaReady || globalForDb.__game2048SchemaVersion !== SCHEMA_VERSION) {
-    globalForDb.__game2048SchemaVersion = SCHEMA_VERSION;
-    globalForDb.__game2048SchemaReady = initializeDatabaseAndTables(config).catch((err) => {
-      globalForDb.__game2048SchemaReady = undefined;
-      globalForDb.__game2048SchemaVersion = undefined;
-      throw err;
-    });
-  }
-  await globalForDb.__game2048SchemaReady;
-
   if (!globalForDb.__game2048Pool) {
     const poolOptions: PoolOptions = {
       host: config.host,
@@ -251,6 +269,18 @@ export async function getPool(): Promise<Pool> {
     };
     globalForDb.__game2048Pool = mysql.createPool(poolOptions);
   }
+
+  if (!globalForDb.__game2048SchemaReady || globalForDb.__game2048SchemaVersion !== SCHEMA_VERSION) {
+    globalForDb.__game2048SchemaVersion = SCHEMA_VERSION;
+    globalForDb.__game2048SchemaReady = ensureSchemaOnPool(globalForDb.__game2048Pool, config).catch(
+      (err) => {
+        globalForDb.__game2048SchemaReady = undefined;
+        globalForDb.__game2048SchemaVersion = undefined;
+        throw err;
+      }
+    );
+  }
+  await globalForDb.__game2048SchemaReady;
 
   return globalForDb.__game2048Pool;
 }

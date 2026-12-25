@@ -1302,4 +1302,222 @@ describe('Defensive Security Hardening', () => {
       vi.resetModules();
     }
   });
+
+  it('supports optional Google OAuth tokeninfo verification, prevents unverified displayName overwrite, normalizes 5x5/extra modes, and supports distributed Redis rate limiting', async () => {
+    const { vi } = await import('vitest');
+    const prevGoogleClient = process.env.GOOGLE_CLIENT_ID;
+    const prevRedisUrl = process.env.UPSTASH_REDIS_REST_URL;
+    const prevRedisToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+    const prevFetch = globalThis.fetch;
+
+    try {
+      // 1. Optional distributed Upstash Redis REST pipeline enforces 429 across instances
+      process.env.UPSTASH_REDIS_REST_URL = 'https://redis.example.upstash.io';
+      process.env.UPSTASH_REDIS_REST_TOKEN = 'test-redis-token';
+      globalThis.fetch = vi.fn().mockResolvedValue(
+        new Response(JSON.stringify([{ result: 25 }, { result: 45000 }]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      ) as unknown as typeof fetch;
+
+      vi.resetModules();
+      const { enforceDistributedRateLimit } = await import('./rateLimit');
+      const redisRes = createMockResponse();
+      const allowed = await enforceDistributedRateLimit(
+        {
+          headers: { host: 'localhost:5173' },
+          socket: { remoteAddress: '198.51.105.1' },
+        } as unknown as IncomingMessage,
+        redisRes.res,
+        'login',
+        20,
+        60_000
+      );
+      expect(allowed).toBe(false);
+      expect(redisRes.getStatus()).toBe(429);
+      expect(redisRes.getHeaders()['retry-after']).toBe('45');
+
+      // 2. Google OAuth mode (when GOOGLE_CLIENT_ID is set) rejects missing/bad tokens & accepts verified token
+      delete process.env.UPSTASH_REDIS_REST_URL;
+      delete process.env.UPSTASH_REDIS_REST_TOKEN;
+      process.env.GOOGLE_CLIENT_ID = 'client-123.apps.googleusercontent.com';
+
+      const executedSql: Array<{ sql: string; params: unknown[] }> = [];
+      class MockDbNotConfigured extends Error {}
+      vi.resetModules();
+      vi.doMock('./db.js', () => ({
+        DatabaseNotConfiguredError: MockDbNotConfigured,
+        getPool: async () => ({
+          async execute(sql: string, params: unknown[]) {
+            executedSql.push({ sql, params });
+            if (sql.includes('SELECT id, email, display_name FROM users')) {
+              return [[{ id: 303, email: 'verified@gmail.com', display_name: 'VerifiedPro' }]];
+            }
+            if (sql.includes('SELECT grid_size, best_score')) {
+              return [[]];
+            }
+            if (sql.includes('FROM player_stats')) {
+              return [[{ grid_size: 5, games_played: 3, wins_2048: 1, fastest_win_seconds: 88, total_score: 9000, total_moves: 210, best_score: 4200, biggest_tile: 2048 }]];
+            }
+            return [{ affectedRows: 1 }];
+          },
+        }),
+      }));
+
+      const { default: oauthLoginHandler } = await import('../auth/login');
+      const postReq = (payload: unknown, ip: string, extraCookie?: string) => {
+        const stream = new EventEmitter() as IncomingMessage;
+        stream.method = 'POST';
+        stream.headers = {
+          host: 'localhost:5173',
+          origin: 'http://localhost:5173',
+          'sec-fetch-site': 'same-origin',
+          'content-type': 'application/json',
+          ...(extraCookie ? { cookie: extraCookie } : {}),
+        };
+        stream.socket = { remoteAddress: ip } as IncomingMessage['socket'];
+        setTimeout(() => {
+          stream.emit('data', Buffer.from(JSON.stringify(payload), 'utf8'));
+          stream.emit('end');
+        }, 0);
+        return stream;
+      };
+
+      const missingTokenRes = createMockResponse();
+      await oauthLoginHandler(
+        postReq({ email: 'verified@gmail.com', displayName: 'Fake' }, '198.51.105.2'),
+        missingTokenRes.res
+      );
+      expect(missingTokenRes.getStatus()).toBe(401);
+
+      globalThis.fetch = vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            aud: 'client-123.apps.googleusercontent.com',
+            email: 'verified@gmail.com',
+            email_verified: 'true',
+            name: 'VerifiedPro',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      ) as unknown as typeof fetch;
+
+      const validOAuthRes = createMockResponse();
+      await oauthLoginHandler(
+        postReq({ idToken: 'valid-google-jwt-token', displayName: 'VerifiedPro' }, '198.51.105.3'),
+        validOAuthRes.res
+      );
+      expect(validOAuthRes.getStatus()).toBe(200);
+      expect(executedSql[0].sql).toContain('display_name = VALUES(display_name)');
+
+      // 3. Zero-OAuth mode preserves existing display_name without overwrite & supports 5x5/extra mode_scores
+      delete process.env.GOOGLE_CLIENT_ID;
+      executedSql.length = 0;
+      vi.resetModules();
+      vi.doMock('./db.js', () => ({
+        DatabaseNotConfiguredError: MockDbNotConfigured,
+        getPool: async () => ({
+          async execute(sql: string, params: unknown[]) {
+            executedSql.push({ sql, params });
+            if (sql.includes('SELECT id, email, display_name FROM users')) {
+              return [[{ id: 404, email: 'nick@gmail.com', display_name: 'OriginalOwner' }]];
+            }
+            if (sql.includes('SELECT grid_size, best_score')) {
+              return [[]];
+            }
+            if (sql.includes('FROM player_stats')) {
+              return [[{ grid_size: 5, games_played: 4, wins_2048: 1, fastest_win_seconds: 90, total_score: 12000, total_moves: 300, best_score: 6400, biggest_tile: 2048 }]];
+            }
+            return [{ affectedRows: 1 }];
+          },
+        }),
+      }));
+
+      const { buildSessionCookie: makeNickCookie } = await import('./auth');
+      const { default: nickLoginHandler } = await import('../auth/login');
+      const { default: stats5Handler } = await import('../stats');
+      const { default: scores5Handler } = await import('../scores');
+
+      const nickRes = createMockResponse();
+      await nickLoginHandler(
+        postReq({ email: 'nick@gmail.com', displayName: 'AttemptOverwrite' }, '198.51.105.4'),
+        nickRes.res
+      );
+      expect(nickRes.getStatus()).toBe(200);
+      expect(executedSql[0].sql).not.toContain('display_name = VALUES(display_name)');
+
+      const authCookie = makeNickCookie(
+        { headers: { host: 'localhost:5173' } } as unknown as IncomingMessage,
+        404,
+        'nick@gmail.com'
+      ).split(';')[0];
+
+      // 5x5 stats save natively in player_stats
+      const stats5Res = createMockResponse();
+      await stats5Handler(
+        postReq(
+          {
+            gridSize: 5,
+            gamesPlayed: 4,
+            wins2048: 1,
+            fastestWinSeconds: 90,
+            totalScore: 12000,
+            totalMoves: 300,
+            bestScore: 6400,
+            biggestTile: 2048,
+          },
+          '198.51.105.5',
+          authCookie
+        ),
+        stats5Res.res
+      );
+      expect(stats5Res.getStatus()).toBe(200);
+
+      // 5x5 progressive & Fibonacci route to normalized mode_scores while rejecting bogus Fib tiles
+      const score5Res = createMockResponse();
+      await scores5Handler(
+        postReq(
+          { gridSize: 5, mode: 'progressive', score: 15000, biggestTile: 2048, moves: 300 },
+          '198.51.105.6',
+          authCookie
+        ),
+        score5Res.res
+      );
+      expect(score5Res.getStatus()).toBe(200);
+      expect(executedSql.some((q) => q.sql.includes('INSERT INTO mode_scores'))).toBe(true);
+
+      const badFibScore = createMockResponse();
+      await scores5Handler(
+        postReq(
+          { gridSize: 4, mode: 'fibonacci', score: 1200, biggestTile: 200, moves: 50 },
+          '198.51.105.7',
+          authCookie
+        ),
+        badFibScore.res
+      );
+      expect(badFibScore.getStatus()).toBe(400);
+
+      const validFibScore = createMockResponse();
+      await scores5Handler(
+        postReq(
+          { gridSize: 4, mode: 'fibonacci', score: 2500, biggestTile: 377, moves: 210 },
+          '198.51.105.8',
+          authCookie
+        ),
+        validFibScore.res
+      );
+      expect(validFibScore.getStatus()).toBe(200);
+    } finally {
+      globalThis.fetch = prevFetch;
+      if (prevGoogleClient === undefined) delete process.env.GOOGLE_CLIENT_ID;
+      else process.env.GOOGLE_CLIENT_ID = prevGoogleClient;
+      if (prevRedisUrl === undefined) delete process.env.UPSTASH_REDIS_REST_URL;
+      else process.env.UPSTASH_REDIS_REST_URL = prevRedisUrl;
+      if (prevRedisToken === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN;
+      else process.env.UPSTASH_REDIS_REST_TOKEN = prevRedisToken;
+      vi.doUnmock('./db.js');
+      vi.resetModules();
+    }
+  });
 });

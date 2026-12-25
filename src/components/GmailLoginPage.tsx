@@ -453,7 +453,7 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
               Sign in with Gmail
             </h1>
             <p className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-              Keep your highscores, badges, and theme settings synced across every device.
+              Nickname &amp; profile sync across devices — enter your Gmail handle to save scores to the leaderboard.
             </p>
           </div>
 

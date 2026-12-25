@@ -9,7 +9,7 @@ import {
   sendJson,
   verifySameOrigin,
 } from './_lib/http.js';
-import { enforceRateLimit } from './_lib/rateLimit.js';
+import { enforceDistributedRateLimit } from './_lib/rateLimit.js';
 
 interface StatsRow extends RowDataPacket {
   grid_size: number;
@@ -71,7 +71,7 @@ export default async function handler(
   }
 
   if (req.method === 'GET') {
-    if (!enforceRateLimit(req, res, 'stats-get', 60, 60_000)) return;
+    if (!(await enforceDistributedRateLimit(req, res, 'stats-get', 60, 60_000))) return;
     try {
       const pool = await getPool();
       const [rows] = await pool.execute<StatsRow[]>(
@@ -84,11 +84,12 @@ export default async function handler(
 
       const stats = {
         4: emptyModeStats(),
+        5: emptyModeStats(),
         6: emptyModeStats(),
       };
 
       for (const row of rows) {
-        if (row.grid_size === 4 || row.grid_size === 6) {
+        if (row.grid_size === 4 || row.grid_size === 5 || row.grid_size === 6) {
           stats[row.grid_size] = {
             gamesPlayed: Number(row.games_played) || 0,
             wins2048: Number(row.wins_2048) || 0,
@@ -117,7 +118,7 @@ export default async function handler(
   if (req.method === 'POST') {
     if (!verifySameOrigin(req, res)) return;
     if (!requireJsonContentType(req, res)) return;
-    if (!enforceRateLimit(req, res, 'stats-post', 40, 60_000)) return;
+    if (!(await enforceDistributedRateLimit(req, res, 'stats-post', 40, 60_000))) return;
 
     let body: {
       gridSize?: unknown;
@@ -141,7 +142,8 @@ export default async function handler(
       return;
     }
 
-    const gridSize = body.gridSize === 4 ? 4 : body.gridSize === 6 ? 6 : null;
+    const gridSize =
+      body.gridSize === 4 ? 4 : body.gridSize === 5 ? 5 : body.gridSize === 6 ? 6 : null;
     const gamesPlayed = typeof body.gamesPlayed === 'number' ? Math.floor(body.gamesPlayed) : NaN;
     const wins2048 = typeof body.wins2048 === 'number' ? Math.floor(body.wins2048) : NaN;
     const fastestWinSeconds =

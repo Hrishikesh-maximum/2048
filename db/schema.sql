@@ -79,3 +79,19 @@ CREATE TABLE IF NOT EXISTS user_profiles (
   CONSTRAINT fk_profiles_user
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS mode_scores (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  user_id INT UNSIGNED NOT NULL,
+  mode VARCHAR(24) NOT NULL,
+  grid_size TINYINT UNSIGNED NOT NULL,
+  challenge_date VARCHAR(10) NOT NULL DEFAULT '',
+  best_score INT UNSIGNED NOT NULL DEFAULT 0,
+  biggest_tile INT UNSIGNED NOT NULL DEFAULT 2,
+  moves INT UNSIGNED NOT NULL DEFAULT 0,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_mode_score (user_id, mode, grid_size, challenge_date),
+  INDEX idx_mode_grid_score (mode, grid_size, challenge_date, best_score DESC),
+  CONSTRAINT fk_mode_scores_user
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

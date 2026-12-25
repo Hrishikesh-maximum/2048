@@ -3,44 +3,23 @@ import {
   Mail,
   LogOut,
   UserCheck,
-  Award,
-  Swords,
   Trophy,
   Volume2,
   VolumeX,
   Settings,
-  MoreHorizontal,
-  Film,
-  Bot,
-  Square,
-  BarChart3,
-  Sun,
-  Moon,
-  HelpCircle,
-  X,
   ChevronDown,
 } from 'lucide-react';
 import { useGame } from './hooks/useGame';
 import { useStats } from './hooks/useStats';
 import { useSettings } from './hooks/useSettings';
+import { useCloudSync } from './hooks/useCloudSync';
 import type {
   BestReplayRecord,
   Direction,
-  GridSize,
   UnlockedAchievementsMap,
 } from './types/game';
-import type { AuthUser, LeaderboardEntry, LeaderboardMode, UserBestScores } from './types/auth';
-import {
-  fetchCloudProfile,
-  fetchLeaderboard,
-  fetchPlayerStats,
-  fetchSession,
-  logoutSession,
-  submitHighscore,
-  syncCloudProfile,
-  syncPlayerStats,
-  type CloudProfileData,
-} from './utils/api';
+import type { AuthUser, LeaderboardMode, UserBestScores } from './types/auth';
+import type { CloudProfileData } from './utils/api';
 import {
   checkNewAchievements,
   clearUnlockedAchievements,
@@ -53,7 +32,6 @@ import {
   applyMergedExtraBests,
   buildBackupPayload,
   clearBestReplay,
-  collectExtraModeBests,
   loadBestReplay,
   maybeSaveBestReplay,
   parseValidatedBackupJson,
@@ -70,9 +48,10 @@ import { GmailLoginPage } from './components/GmailLoginPage';
 import { StatsModal } from './components/StatsModal';
 import { AchievementsModal } from './components/AchievementsModal';
 import { ReplayAndMistakesModal } from './components/ReplayAndMistakesModal';
+import { MoreMenu } from './components/MoreMenu';
+import { ToastDock } from './components/ToastDock';
+import { ModalSuspenseFallback, SuspenseFallback } from './components/SuspenseOverlays';
 import { ChunkErrorBoundary } from './components/ErrorBoundary';
-import { pickReadableInk } from './utils/contrast';
-import { useDialogA11y } from './utils/dialogA11y';
 
 const SettingsPage = lazy(() =>
   import('./components/SettingsPage').then((m) => ({ default: m.SettingsPage }))
@@ -87,65 +66,6 @@ import {
   GameOverModal,
 } from './components/Modals';
 
-const SuspenseFallback: React.FC<{ label?: string }> = ({ label = 'Loading…' }) => (
-  <div
-    role="status"
-    className="min-h-dvh flex items-center justify-center text-xs font-medium"
-    style={{ background: 'var(--bg-page)', color: 'var(--text-muted)' }}
-  >
-    <span className="surface-card px-4 py-2 rounded-xl">{label}</span>
-  </div>
-);
-
-const ModalSuspenseFallback: React.FC<{ onClose: () => void; label?: string }> = ({
-  onClose,
-  label = 'Loading…',
-}) => {
-  const dialogRef = useRef<HTMLDivElement>(null);
-  useDialogA11y(true, dialogRef);
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
-
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 animate-modal-backdrop"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-label={label}
-        tabIndex={-1}
-        className="surface-card px-5 py-3 rounded-xl text-xs font-medium outline-none flex items-center gap-2.5"
-        style={{ color: 'var(--text-muted)', boxShadow: 'var(--modal-shadow)' }}
-      >
-        <span role="status">{label}</span>
-        <button
-          type="button"
-          onClick={onClose}
-          className="min-w-11 min-h-11 w-11 h-11 sm:min-w-0 sm:min-h-0 sm:w-6 sm:h-6 inline-flex items-center justify-center rounded-lg hover:bg-[var(--surface-raised)] cursor-pointer"
-          style={{ color: 'var(--text-secondary)' }}
-          aria-label="Close"
-        >
-          <X size={14} />
-        </button>
-      </div>
-    </div>
-  );
-};
-
 export const App: React.FC = () => {
   const {
     settings,
@@ -158,14 +78,8 @@ export const App: React.FC = () => {
     resetSettings,
   } = useSettings();
 
-  const [user, setUser] = useState<AuthUser | null>(null);
-  const [hydratedUserId, setHydratedUserId] = useState<number | null>(null);
-  const activeLoginSeqRef = useRef(0);
   const [isLoginOpen, setIsLoginOpen] = useState(false);
   const [isMobileRailOpen, setIsMobileRailOpen] = useState(false);
-
-  const [sideLeaderboard, setSideLeaderboard] = useState<LeaderboardEntry[]>([]);
-  const [dbOffline, setDbOffline] = useState(false);
 
   const [unlockedAchievements, setUnlockedAchievements] = useState<UnlockedAchievementsMap>(() =>
     loadUnlockedAchievements()
@@ -175,75 +89,6 @@ export const App: React.FC = () => {
   const [duelToast, setDuelToast] = useState<string | null>(null);
   const [isModeMenuOpen, setIsModeMenuOpen] = useState(false);
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
-  const moreMenuRef = useRef<HTMLDivElement>(null);
-  const moreButtonRef = useRef<HTMLButtonElement>(null);
-  const morePanelRef = useRef<HTMLDivElement>(null);
-
-  const closeMoreMenu = useCallback((restoreFocus = true) => {
-    setIsMoreMenuOpen(false);
-    if (restoreFocus) {
-      moreButtonRef.current?.focus();
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!isMoreMenuOpen) return;
-
-    const items = Array.from(
-      morePanelRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not([disabled])') ?? []
-    );
-    items[0]?.focus();
-
-    const handlePointerDown = (e: MouseEvent) => {
-      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
-        closeMoreMenu(true);
-      }
-    };
-    const handleMenuEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        closeMoreMenu(true);
-      }
-    };
-    document.addEventListener('mousedown', handlePointerDown);
-    window.addEventListener('keydown', handleMenuEsc);
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      window.removeEventListener('keydown', handleMenuEsc);
-    };
-  }, [isMoreMenuOpen, closeMoreMenu]);
-
-  const handleMoreMenuKeyDown = useCallback(
-    (e: React.KeyboardEvent<HTMLDivElement>) => {
-      const items = Array.from(
-        morePanelRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not([disabled])') ?? []
-      );
-      if (items.length === 0) return;
-
-      const currentIdx = items.indexOf(document.activeElement as HTMLButtonElement);
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        const nextIdx = currentIdx === -1 ? 0 : (currentIdx + 1) % items.length;
-        items[nextIdx].focus();
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        const prevIdx =
-          currentIdx === -1 ? items.length - 1 : (currentIdx - 1 + items.length) % items.length;
-        items[prevIdx].focus();
-      } else if (e.key === 'Home') {
-        e.preventDefault();
-        items[0].focus();
-      } else if (e.key === 'End') {
-        e.preventDefault();
-        items[items.length - 1].focus();
-      } else if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        closeMoreMenu(true);
-      }
-    },
-    [closeMoreMenu]
-  );
 
   const [isConfirmRestartOpen, setIsConfirmRestartOpen] = useState(false);
   const [isHowToPlayOpen, setIsHowToPlayOpen] = useState(false);
@@ -391,184 +236,39 @@ export const App: React.FC = () => {
     [applySettingsSnapshot, reloadActiveBestFromStorage, mergeRemoteStats]
   );
 
-  // Check existing Gmail session, remote stats & cloud profile on initial load
-  useEffect(() => {
-    let cancelled = false;
-    const seq = ++activeLoginSeqRef.current;
-    fetchSession().then(async (res) => {
-      if (cancelled || seq !== activeLoginSeqRef.current) return;
-      if (res.user) {
-        setHydratedUserId(null);
-        setUser(res.user);
-        if (res.bestScores) {
-          mergeRemoteBestScores(res.bestScores.best4, res.bestScores.best6);
-        }
-        const [statsRes, profileRes] = await Promise.all([
-          fetchPlayerStats(),
-          fetchCloudProfile(),
-        ]);
-        if (cancelled || seq !== activeLoginSeqRef.current) return;
-        if (statsRes.ok && statsRes.stats) {
-          mergeRemoteStats(statsRes.stats);
-        }
-        if (profileRes.ok) {
-          if (profileRes.profile) {
-            applyCloudProfile(profileRes.profile);
-          }
-          setHydratedUserId(res.user.id);
-        }
-      } else {
-        setHydratedUserId(null);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [mergeRemoteBestScores, mergeRemoteStats, applyCloudProfile]);
-
-  const refreshLeaderboard = useCallback(async () => {
-    const res = await fetchLeaderboard(leaderboardGridSize, activeLeaderboardMode, dailyDate);
-    setSideLeaderboard(res.leaderboard || []);
-    setDbOffline(Boolean(res.offline));
-  }, [leaderboardGridSize, activeLeaderboardMode, dailyDate]);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetchLeaderboard(leaderboardGridSize, activeLeaderboardMode, dailyDate).then((res) => {
-      if (cancelled) return;
-      setSideLeaderboard(res.leaderboard || []);
-      setDbOffline(Boolean(res.offline));
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [leaderboardGridSize, activeLeaderboardMode, dailyDate]);
-
-  // Debounced sync of highscores to MySQL when signed in
-  const lastSyncedRef = useRef<{
-    score: number;
-    biggestTile: number;
-    gridSize: GridSize;
-    mode: LeaderboardMode;
-  }>({
-    score: 0,
-    biggestTile: 2,
-    gridSize: 4,
-    mode: 'progressive',
-  });
-
-  useEffect(() => {
-    if (!user || !supportsCloudLeaderboard) return;
-    const biggestTile = gameState.tiles.reduce((max, t) => Math.max(max, t.value), 2);
-    const currentScore =
-      playMode === 'daily' ? gameState.score : Math.max(gameState.score, bestScore);
-
-    if (currentScore <= 0 || gameState.moves <= 0) return;
-
-    const prev = lastSyncedRef.current;
-    if (
-      prev.gridSize === gridSize &&
-      prev.mode === activeLeaderboardMode &&
-      prev.score >= currentScore &&
-      prev.biggestTile >= biggestTile
-    ) {
-      return;
-    }
-
-    const timer = setTimeout(() => {
-      submitHighscore({
-        gridSize: leaderboardGridSize,
-        mode: activeLeaderboardMode,
-        dailyDate: playMode === 'daily' ? dailyDate : undefined,
-        score: currentScore,
-        biggestTile,
-        moves: gameState.moves,
-      }).then((res) => {
-        if (res.ok) {
-          lastSyncedRef.current = {
-            score: currentScore,
-            biggestTile,
-            gridSize,
-            mode: activeLeaderboardMode,
-          };
-          refreshLeaderboard();
-        }
-      });
-    }, 600);
-
-    return () => clearTimeout(timer);
-  }, [
+  const {
     user,
-    supportsCloudLeaderboard,
-    leaderboardGridSize,
-    gameState.score,
-    gameState.tiles,
-    gameState.moves,
+    sideLeaderboard,
+    dbOffline,
+    handleLoginSuccess: completeCloudLogin,
+    signOutUser,
+    resetSyncCursor,
+  } = useCloudSync({
+    settings,
+    unlockedAchievements,
+    stats,
     bestScore,
+    bestReplay,
     gridSize,
+    leaderboardGridSize,
     activeLeaderboardMode,
-    playMode,
     dailyDate,
-    refreshLeaderboard,
-  ]);
-
-  // Debounced sync of 4x4 & 6x6 personal stats to MySQL when signed in
-  useEffect(() => {
-    if (!user || (gridSize !== 4 && gridSize !== 6)) return;
-    const currentStats = stats[gridSize];
-    if (currentStats.gamesPlayed === 0 && currentStats.bestScore === 0) return;
-
-    const timer = setTimeout(() => {
-      syncPlayerStats(gridSize, currentStats);
-    }, 1000);
-
-    return () => clearTimeout(timer);
-  }, [user, stats, gridSize]);
-
-  // Debounced cloud sync of Settings, Achievements, 5x5 Stats & Special Mode Highscores
-  useEffect(() => {
-    if (!user || hydratedUserId !== user.id) return;
-    const timer = setTimeout(() => {
-      syncCloudProfile({
-        settings: settings as unknown as Record<string, unknown>,
-        achievements: unlockedAchievements,
-        extraBests: collectExtraModeBests(),
-        stats5: stats[5],
-      });
-    }, 1500);
-
-    return () => clearTimeout(timer);
-  }, [user, hydratedUserId, settings, unlockedAchievements, stats, bestScore]);
+    supportsCloudLeaderboard,
+    gameScore: gameState.score,
+    gameTiles: gameState.tiles,
+    gameMoves: gameState.moves,
+    isDaily: playMode === 'daily',
+    mergeRemoteBestScores,
+    mergeRemoteStats,
+    applyCloudProfile,
+  });
 
   const handleLoginSuccess = useCallback(
     async (loggedInUser: AuthUser, remoteBests: UserBestScores) => {
-      const seq = ++activeLoginSeqRef.current;
-      setHydratedUserId(null);
-      setUser(loggedInUser);
       setIsLoginOpen(false);
-      mergeRemoteBestScores(remoteBests.best4, remoteBests.best6);
-      lastSyncedRef.current = {
-        score: 0,
-        biggestTile: 2,
-        gridSize,
-        mode: activeLeaderboardMode,
-      };
-      const [statsRes, profileRes] = await Promise.all([
-        fetchPlayerStats(),
-        fetchCloudProfile(),
-      ]);
-      if (seq !== activeLoginSeqRef.current) return;
-      if (statsRes.ok && statsRes.stats) {
-        mergeRemoteStats(statsRes.stats);
-      }
-      if (profileRes.ok) {
-        if (profileRes.profile) {
-          applyCloudProfile(profileRes.profile);
-        }
-        setHydratedUserId(loggedInUser.id);
-      }
+      await completeCloudLogin(loggedInUser, remoteBests);
     },
-    [mergeRemoteBestScores, mergeRemoteStats, applyCloudProfile, gridSize, activeLeaderboardMode]
+    [completeCloudLogin]
   );
 
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
@@ -580,15 +280,10 @@ export const App: React.FC = () => {
   }, []);
 
   const handleSignOut = useCallback(async () => {
-    activeLoginSeqRef.current += 1;
     stopAutoPlay();
     setIsMoreMenuOpen(false);
-    setHydratedUserId(null);
-    if (user) {
-      await logoutSession();
-      setUser(null);
-    }
-  }, [user, stopAutoPlay]);
+    await signOutUser();
+  }, [stopAutoPlay, signOutUser]);
 
   const handleOpenLogin = useCallback(() => {
     stopAutoPlay();
@@ -861,13 +556,8 @@ export const App: React.FC = () => {
     clearBestReplay();
     setUnlockedAchievements({});
     setBestReplay(null);
-    lastSyncedRef.current = {
-      score: 0,
-      biggestTile: 2,
-      gridSize,
-      mode: activeLeaderboardMode,
-    };
-  }, [clearLocalSavedData, resetLocalStats, gridSize, activeLeaderboardMode]);
+    resetSyncCursor();
+  }, [clearLocalSavedData, resetLocalStats, resetSyncCursor]);
 
   if (isSettingsOpen) {
     return (
@@ -931,58 +621,12 @@ export const App: React.FC = () => {
       className="relative min-h-dvh flex flex-col items-center px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-5 transition-colors duration-200 overflow-x-hidden"
       style={{ background: 'var(--bg-page)', color: 'var(--text-primary)' }}
     >
-      {/* Achievement & Duel Toasts (docked at bottom so top Score/Best boxes are never covered) */}
-      <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-4 right-4 sm:left-auto sm:right-4 z-40 flex flex-col items-center sm:items-end gap-2 pointer-events-none">
-        {achievementToast && (
-          <div className="surface-card pointer-events-auto flex items-center gap-2.5 pl-3 pr-1.5 py-2 rounded-xl max-w-xs w-full sm:w-auto animate-modal-card">
-            <span
-              className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
-              style={{
-                backgroundColor: achievementToast.badgeColor,
-                color: pickReadableInk(achievementToast.badgeColor, '#ffffff', 4.5),
-              }}
-            >
-              <Award size={15} strokeWidth={1.75} />
-            </span>
-            <div className="flex-1 min-w-0">
-              <p className="text-xs font-medium" style={{ color: 'var(--accent)' }}>
-                Achievement unlocked
-              </p>
-              <p className="text-xs font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
-                {achievementToast.title}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setAchievementToast(null)}
-              className="min-w-11 min-h-11 w-11 h-11 sm:min-w-0 sm:min-h-0 sm:w-6 sm:h-6 inline-flex items-center justify-center rounded hover:bg-[var(--surface-raised)] shrink-0 cursor-pointer"
-              style={{ color: 'var(--text-muted)' }}
-              aria-label="Dismiss notification"
-            >
-              <X size={14} />
-            </button>
-          </div>
-        )}
-
-        {duelToast && (
-          <div
-            className="surface-card pointer-events-auto flex items-center gap-2 pl-3 pr-1.5 py-2 rounded-xl max-w-xs w-full sm:w-auto animate-modal-card text-xs font-medium"
-            style={{ color: 'var(--text-primary)' }}
-          >
-            <Swords size={15} strokeWidth={1.6} className="shrink-0" style={{ color: 'var(--accent)' }} />
-            <span className="flex-1 min-w-0">{duelToast}</span>
-            <button
-              type="button"
-              onClick={() => setDuelToast(null)}
-              className="min-w-11 min-h-11 w-11 h-11 sm:min-w-0 sm:min-h-0 sm:w-6 sm:h-6 inline-flex items-center justify-center rounded hover:bg-[var(--surface-raised)] shrink-0 cursor-pointer"
-              style={{ color: 'var(--text-muted)' }}
-              aria-label="Dismiss notification"
-            >
-              <X size={14} />
-            </button>
-          </div>
-        )}
-      </div>
+      <ToastDock
+        achievementToast={achievementToast}
+        duelToast={duelToast}
+        onDismissAchievement={() => setAchievementToast(null)}
+        onDismissDuel={() => setDuelToast(null)}
+      />
 
       {/* Quiet Top Utility Strip (separate from the game board so the grid stays the focal point) */}
       <nav
@@ -1067,198 +711,25 @@ export const App: React.FC = () => {
             <Settings size={16} strokeWidth={1.6} />
           </button>
 
-          <div ref={moreMenuRef} className="relative">
-            <button
-              ref={moreButtonRef}
-              type="button"
-              onClick={() => (isMoreMenuOpen ? closeMoreMenu(true) : setIsMoreMenuOpen(true))}
-              aria-haspopup="menu"
-              aria-expanded={isMoreMenuOpen}
-              aria-label="More options"
-              title="Stats, Achievements, Replay, AI & Help"
-              className="relative inline-flex items-center justify-center w-10 h-10 sm:w-8 sm:h-8 rounded-lg hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
-              style={{
-                backgroundColor: isMoreMenuOpen ? 'var(--surface-raised)' : undefined,
-                color: 'var(--text-primary)',
-              }}
-            >
-              <MoreHorizontal size={16} strokeWidth={1.6} />
-              {(isAutoPlaying || unlockedBadgeCount > 0) && (
-                <span
-                  className="absolute top-2 right-2 sm:top-1.5 sm:right-1.5 w-1.5 h-1.5 rounded-full"
-                  style={{ backgroundColor: 'var(--accent)' }}
-                />
-              )}
-            </button>
-
-            {isMoreMenuOpen && (
-              <>
-                <div
-                  onClick={() => closeMoreMenu(true)}
-                  className="fixed inset-0 z-40 bg-black/40 sm:hidden animate-modal-backdrop"
-                  aria-hidden="true"
-                />
-                <div
-                  ref={morePanelRef}
-                  role="menu"
-                  aria-label="Game menu"
-                  onKeyDown={handleMoreMenuKeyDown}
-                  className="surface-card fixed inset-x-0 bottom-0 pb-[max(0.75rem,env(safe-area-inset-bottom))] rounded-t-2xl sm:rounded-2xl sm:inset-x-auto sm:bottom-auto sm:pb-1.5 sm:absolute sm:right-0 sm:top-full sm:mt-1.5 z-50 sm:w-56 p-2 sm:p-1.5 animate-modal-card max-h-[82dvh] overflow-y-auto"
-                  style={{ boxShadow: 'var(--modal-shadow)' }}
-                >
-                  <div className="flex items-center justify-between gap-2 px-2 pb-1.5 mb-1 sm:hidden" style={{ borderBottom: '1px solid var(--border-hairline)' }}>
-                    <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
-                      Menu
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => closeMoreMenu(true)}
-                      className="w-11 h-11 -mr-1 inline-flex items-center justify-center rounded-lg hover:bg-[var(--surface-raised)] cursor-pointer"
-                      style={{ color: 'var(--text-muted)' }}
-                      aria-label="Close menu"
-                    >
-                      <X size={16} />
-                    </button>
-                  </div>
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      closeMoreMenu(false);
-                      setIsReplayOpen(true);
-                    }}
-                    className="w-full flex items-center justify-between gap-2 h-11 sm:h-9 px-3 sm:px-2.5 rounded-xl text-sm sm:text-xs font-medium hover:bg-[var(--surface-raised)] focus:bg-[var(--surface-raised)] focus:outline-none transition-colors cursor-pointer"
-                    style={{ color: 'var(--text-primary)' }}
-                  >
-                    <span className="inline-flex items-center gap-2.5 sm:gap-2">
-                      <Film size={15} strokeWidth={1.6} style={{ color: 'var(--text-secondary)' }} />
-                      <span>Run Replay &amp; Mistakes</span>
-                    </span>
-                    <kbd className="keycap hidden sm:inline-flex">R</kbd>
-                  </button>
-
-                  {settings.hintsEnabled && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      disabled={autoPlayBlocked}
-                      onClick={() => {
-                        closeMoreMenu(true);
-                        toggleAutoPlay();
-                      }}
-                      className={`w-full flex items-center justify-between gap-2 h-11 sm:h-9 px-3 sm:px-2.5 rounded-xl text-sm sm:text-xs font-medium focus:bg-[var(--surface-raised)] focus:outline-none transition-colors ${
-                        autoPlayBlocked
-                          ? 'opacity-45 cursor-not-allowed'
-                          : 'hover:bg-[var(--surface-raised)] cursor-pointer'
-                      }`}
-                      style={{ color: 'var(--text-primary)' }}
-                    >
-                      <span className="inline-flex items-center gap-2.5 sm:gap-2">
-                        {isAutoPlaying ? (
-                          <Square size={14} strokeWidth={1.75} style={{ color: 'var(--accent)' }} />
-                        ) : (
-                          <Bot size={15} strokeWidth={1.6} style={{ color: 'var(--text-secondary)' }} />
-                        )}
-                        <span>{isAutoPlaying ? 'Stop AI Auto-Pilot' : 'AI Auto-Pilot'}</span>
-                      </span>
-                      <kbd className="keycap hidden sm:inline-flex">Shift+Space</kbd>
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      closeMoreMenu(false);
-                      setIsStatsOpen(true);
-                    }}
-                    className="w-full flex items-center justify-between gap-2 h-11 sm:h-9 px-3 sm:px-2.5 rounded-xl text-sm sm:text-xs font-medium hover:bg-[var(--surface-raised)] focus:bg-[var(--surface-raised)] focus:outline-none transition-colors cursor-pointer"
-                    style={{ color: 'var(--text-primary)' }}
-                  >
-                    <span className="inline-flex items-center gap-2.5 sm:gap-2">
-                      <BarChart3 size={15} strokeWidth={1.6} style={{ color: 'var(--text-secondary)' }} />
-                      <span>Player Statistics</span>
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      closeMoreMenu(false);
-                      setIsAchievementsOpen(true);
-                    }}
-                    className="w-full flex items-center justify-between gap-2 h-11 sm:h-9 px-3 sm:px-2.5 rounded-xl text-sm sm:text-xs font-medium hover:bg-[var(--surface-raised)] focus:bg-[var(--surface-raised)] focus:outline-none transition-colors cursor-pointer"
-                    style={{ color: 'var(--text-primary)' }}
-                  >
-                    <span className="inline-flex items-center gap-2.5 sm:gap-2">
-                      <Award size={15} strokeWidth={1.6} style={{ color: 'var(--text-secondary)' }} />
-                      <span>Achievements</span>
-                    </span>
-                    <span className="font-mono text-xs sm:text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                      {unlockedBadgeCount}/12
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      closeMoreMenu(true);
-                      handleChallengeFriend();
-                    }}
-                    className="w-full flex items-center justify-between gap-2 h-11 sm:h-9 px-3 sm:px-2.5 rounded-xl text-sm sm:text-xs font-medium hover:bg-[var(--surface-raised)] focus:bg-[var(--surface-raised)] focus:outline-none transition-colors cursor-pointer"
-                    style={{ color: 'var(--text-primary)' }}
-                  >
-                    <span className="inline-flex items-center gap-2.5 sm:gap-2">
-                      <Swords size={15} strokeWidth={1.6} style={{ color: 'var(--text-secondary)' }} />
-                      <span>Challenge Friend (Duel)</span>
-                    </span>
-                  </button>
-
-                  <div className="my-1" style={{ borderTop: '1px solid var(--border-hairline)' }} />
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      closeMoreMenu(true);
-                      toggleLightDark();
-                    }}
-                    className="w-full flex items-center justify-between gap-2 h-11 sm:h-9 px-3 sm:px-2.5 rounded-xl text-sm sm:text-xs font-medium hover:bg-[var(--surface-raised)] focus:bg-[var(--surface-raised)] focus:outline-none transition-colors cursor-pointer"
-                    style={{ color: 'var(--text-primary)' }}
-                  >
-                    <span className="inline-flex items-center gap-2.5 sm:gap-2">
-                      {activeTheme.isDark ? (
-                        <Sun size={15} strokeWidth={1.6} style={{ color: 'var(--text-secondary)' }} />
-                      ) : (
-                        <Moon size={15} strokeWidth={1.6} style={{ color: 'var(--text-secondary)' }} />
-                      )}
-                      <span>{activeTheme.isDark ? 'Switch to Light' : 'Switch to Dark'}</span>
-                    </span>
-                    <kbd className="keycap hidden sm:inline-flex">T</kbd>
-                  </button>
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      closeMoreMenu(false);
-                      setIsHowToPlayOpen(true);
-                    }}
-                    className="w-full flex items-center justify-between gap-2 h-11 sm:h-9 px-3 sm:px-2.5 rounded-xl text-sm sm:text-xs font-medium hover:bg-[var(--surface-raised)] focus:bg-[var(--surface-raised)] focus:outline-none transition-colors cursor-pointer"
-                    style={{ color: 'var(--text-primary)' }}
-                  >
-                    <span className="inline-flex items-center gap-2.5 sm:gap-2">
-                      <HelpCircle size={15} strokeWidth={1.6} style={{ color: 'var(--text-secondary)' }} />
-                      <span>How to Play</span>
-                    </span>
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
+          <MoreMenu
+            isOpen={isMoreMenuOpen}
+            onOpenChange={(open) => {
+              setIsMoreMenuOpen(open);
+              if (open) setIsModeMenuOpen(false);
+            }}
+            isDarkTheme={activeTheme.isDark}
+            hintsEnabled={settings.hintsEnabled}
+            isAutoPlaying={isAutoPlaying}
+            autoPlayBlocked={autoPlayBlocked}
+            unlockedBadgeCount={unlockedBadgeCount}
+            onOpenReplay={() => setIsReplayOpen(true)}
+            onToggleAutoPlay={toggleAutoPlay}
+            onOpenStats={() => setIsStatsOpen(true)}
+            onOpenAchievements={() => setIsAchievementsOpen(true)}
+            onChallengeFriend={handleChallengeFriend}
+            onToggleLightDark={toggleLightDark}
+            onOpenHowToPlay={() => setIsHowToPlayOpen(true)}
+          />
         </div>
       </nav>
 

@@ -1,0 +1,321 @@
+import { useState, useEffect, useCallback, useRef } from 'react';
+import type { BestReplayRecord, GridSize, PlayerStatsMap, Tile } from '../types/game';
+import type { AuthUser, LeaderboardEntry, LeaderboardMode, UserBestScores } from '../types/auth';
+import type { AppSettings } from '../types/settings';
+import {
+  fetchCloudProfile,
+  fetchLeaderboard,
+  fetchPlayerStats,
+  fetchSession,
+  logoutSession,
+  submitHighscore,
+  syncCloudProfile,
+  syncPlayerStats,
+  type CloudProfileData,
+} from '../utils/api';
+import { collectExtraModeBests } from '../utils/backup';
+
+interface UseCloudSyncOptions {
+  settings: AppSettings;
+  unlockedAchievements: Record<string, string>;
+  stats: PlayerStatsMap;
+  bestScore: number;
+  bestReplay: BestReplayRecord | null;
+  gridSize: GridSize;
+  leaderboardGridSize: 4 | 6;
+  activeLeaderboardMode: LeaderboardMode;
+  dailyDate: string;
+  supportsCloudLeaderboard: boolean;
+  gameScore: number;
+  gameTiles: Tile[];
+  gameMoves: number;
+  isDaily: boolean;
+  mergeRemoteBestScores: (best4: number, best6: number) => void;
+  mergeRemoteStats: (remote: Partial<PlayerStatsMap>) => void;
+  applyCloudProfile: (profile: CloudProfileData | null | undefined) => void;
+}
+
+function getRemoteBestForReplay(
+  remoteBests: UserBestScores | undefined,
+  replay: BestReplayRecord
+): number {
+  if (!remoteBests || replay.spawnMode !== 'progressive') return 0;
+  if (replay.gridSize === 4) return remoteBests.best4;
+  if (replay.gridSize === 6) return remoteBests.best6;
+  return 0;
+}
+
+/**
+ * Coordinates session restore, hydration-gated cloud profile sync, per-grid stats sync,
+ * and coherent active-run highscore submissions without mixing stale local bests.
+ */
+export function useCloudSync({
+  settings,
+  unlockedAchievements,
+  stats,
+  bestScore,
+  bestReplay,
+  gridSize,
+  leaderboardGridSize,
+  activeLeaderboardMode,
+  dailyDate,
+  supportsCloudLeaderboard,
+  gameScore,
+  gameTiles,
+  gameMoves,
+  isDaily,
+  mergeRemoteBestScores,
+  mergeRemoteStats,
+  applyCloudProfile,
+}: UseCloudSyncOptions) {
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [hydratedUserId, setHydratedUserId] = useState<number | null>(null);
+  const [sideLeaderboard, setSideLeaderboard] = useState<LeaderboardEntry[]>([]);
+  const [dbOffline, setDbOffline] = useState(false);
+
+  const activeLoginSeqRef = useRef(0);
+  const bestReplayRef = useRef(bestReplay);
+  useEffect(() => {
+    bestReplayRef.current = bestReplay;
+  }, [bestReplay]);
+
+  const lastSyncedRef = useRef<{
+    score: number;
+    biggestTile: number;
+    gridSize: GridSize;
+    mode: LeaderboardMode;
+  }>({
+    score: 0,
+    biggestTile: 2,
+    gridSize: 4,
+    mode: 'progressive',
+  });
+
+  const refreshLeaderboard = useCallback(async () => {
+    const res = await fetchLeaderboard(leaderboardGridSize, activeLeaderboardMode, dailyDate);
+    setSideLeaderboard(res.leaderboard || []);
+    setDbOffline(Boolean(res.offline));
+  }, [leaderboardGridSize, activeLeaderboardMode, dailyDate]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchLeaderboard(leaderboardGridSize, activeLeaderboardMode, dailyDate).then((res) => {
+      if (cancelled) return;
+      setSideLeaderboard(res.leaderboard || []);
+      setDbOffline(Boolean(res.offline));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [leaderboardGridSize, activeLeaderboardMode, dailyDate]);
+
+  const reconcileBestReplayOnAuth = useCallback(
+    async (remoteBests: UserBestScores | undefined) => {
+      const replay = bestReplayRef.current;
+      if (
+        !replay ||
+        replay.score <= 0 ||
+        replay.moves <= 0 ||
+        (replay.gridSize !== 4 && replay.gridSize !== 6) ||
+        (replay.spawnMode !== 'progressive' && replay.spawnMode !== 'classic')
+      ) {
+        return;
+      }
+
+      const remoteFloor = getRemoteBestForReplay(remoteBests, replay);
+      if (replay.score <= remoteFloor) return;
+
+      const res = await submitHighscore({
+        gridSize: replay.gridSize,
+        mode: replay.spawnMode,
+        score: replay.score,
+        biggestTile: replay.biggestTile,
+        moves: replay.moves,
+      });
+      if (res.ok) {
+        refreshLeaderboard();
+      }
+    },
+    [refreshLeaderboard]
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    const seq = ++activeLoginSeqRef.current;
+    fetchSession().then(async (res) => {
+      if (cancelled || seq !== activeLoginSeqRef.current) return;
+      if (res.user) {
+        setHydratedUserId(null);
+        setUser(res.user);
+        if (res.bestScores) {
+          mergeRemoteBestScores(res.bestScores.best4, res.bestScores.best6);
+        }
+        const [statsRes, profileRes] = await Promise.all([
+          fetchPlayerStats(),
+          fetchCloudProfile(),
+        ]);
+        if (cancelled || seq !== activeLoginSeqRef.current) return;
+        if (statsRes.ok && statsRes.stats) {
+          mergeRemoteStats(statsRes.stats);
+        }
+        if (profileRes.ok) {
+          if (profileRes.profile) {
+            applyCloudProfile(profileRes.profile);
+          }
+          setHydratedUserId(res.user.id);
+        }
+        void reconcileBestReplayOnAuth(res.bestScores);
+      } else {
+        setHydratedUserId(null);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [mergeRemoteBestScores, mergeRemoteStats, applyCloudProfile, reconcileBestReplayOnAuth]);
+
+  // Debounced sync of active run highscores (never submits unbacked guest bestScore at moves=1)
+  useEffect(() => {
+    if (!user || !supportsCloudLeaderboard) return;
+    if (gameScore <= 0 || gameMoves <= 0) return;
+
+    const biggestTile = gameTiles.reduce((max, t) => Math.max(max, t.value), 2);
+    const prev = lastSyncedRef.current;
+    if (
+      prev.gridSize === gridSize &&
+      prev.mode === activeLeaderboardMode &&
+      prev.score >= gameScore &&
+      prev.biggestTile >= biggestTile
+    ) {
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      submitHighscore({
+        gridSize: leaderboardGridSize,
+        mode: activeLeaderboardMode,
+        dailyDate: isDaily ? dailyDate : undefined,
+        score: gameScore,
+        biggestTile,
+        moves: gameMoves,
+      }).then((res) => {
+        if (res.ok) {
+          lastSyncedRef.current = {
+            score: gameScore,
+            biggestTile,
+            gridSize,
+            mode: activeLeaderboardMode,
+          };
+          refreshLeaderboard();
+        }
+      });
+    }, 600);
+
+    return () => clearTimeout(timer);
+  }, [
+    user,
+    supportsCloudLeaderboard,
+    leaderboardGridSize,
+    gameScore,
+    gameTiles,
+    gameMoves,
+    gridSize,
+    activeLeaderboardMode,
+    isDaily,
+    dailyDate,
+    refreshLeaderboard,
+  ]);
+
+  // Debounced sync of active grid personal stats (4x4, 5x5, 6x6)
+  useEffect(() => {
+    if (!user) return;
+    const currentStats = stats[gridSize];
+    if (!currentStats || (currentStats.gamesPlayed === 0 && currentStats.bestScore === 0)) return;
+
+    const timer = setTimeout(() => {
+      syncPlayerStats(gridSize, currentStats);
+    }, 1000);
+
+    return () => clearTimeout(timer);
+  }, [user, stats, gridSize]);
+
+  // Debounced cloud sync of Settings, Achievements, 5x5 Stats fallback & Special Mode Bests
+  useEffect(() => {
+    if (!user || hydratedUserId !== user.id) return;
+    const timer = setTimeout(() => {
+      syncCloudProfile({
+        settings: settings as unknown as Record<string, unknown>,
+        achievements: unlockedAchievements,
+        extraBests: collectExtraModeBests(),
+        stats5: stats[5],
+      });
+    }, 1500);
+
+    return () => clearTimeout(timer);
+  }, [user, hydratedUserId, settings, unlockedAchievements, stats, bestScore]);
+
+  const handleLoginSuccess = useCallback(
+    async (loggedInUser: AuthUser, remoteBests: UserBestScores) => {
+      const seq = ++activeLoginSeqRef.current;
+      setHydratedUserId(null);
+      setUser(loggedInUser);
+      mergeRemoteBestScores(remoteBests.best4, remoteBests.best6);
+      lastSyncedRef.current = {
+        score: 0,
+        biggestTile: 2,
+        gridSize,
+        mode: activeLeaderboardMode,
+      };
+      const [statsRes, profileRes] = await Promise.all([
+        fetchPlayerStats(),
+        fetchCloudProfile(),
+      ]);
+      if (seq !== activeLoginSeqRef.current) return;
+      if (statsRes.ok && statsRes.stats) {
+        mergeRemoteStats(statsRes.stats);
+      }
+      if (profileRes.ok) {
+        if (profileRes.profile) {
+          applyCloudProfile(profileRes.profile);
+        }
+        setHydratedUserId(loggedInUser.id);
+      }
+      void reconcileBestReplayOnAuth(remoteBests);
+    },
+    [
+      mergeRemoteBestScores,
+      mergeRemoteStats,
+      applyCloudProfile,
+      gridSize,
+      activeLeaderboardMode,
+      reconcileBestReplayOnAuth,
+    ]
+  );
+
+  const signOutUser = useCallback(async () => {
+    activeLoginSeqRef.current += 1;
+    setHydratedUserId(null);
+    if (user) {
+      await logoutSession();
+      setUser(null);
+    }
+  }, [user]);
+
+  const resetSyncCursor = useCallback(() => {
+    lastSyncedRef.current = {
+      score: 0,
+      biggestTile: 2,
+      gridSize: 4,
+      mode: 'progressive',
+    };
+  }, []);
+
+  return {
+    user,
+    sideLeaderboard,
+    dbOffline,
+    handleLoginSuccess,
+    signOutUser,
+    resetSyncCursor,
+  };
+}

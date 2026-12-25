@@ -10,7 +10,7 @@ import {
   sendJson,
   verifySameOrigin,
 } from './_lib/http.js';
-import { enforceRateLimit } from './_lib/rateLimit.js';
+import { enforceDistributedRateLimit } from './_lib/rateLimit.js';
 import { fetchUserBestScores } from './_lib/scoresService.js';
 
 interface LeaderboardRow extends RowDataPacket {
@@ -22,16 +22,50 @@ interface LeaderboardRow extends RowDataPacket {
   updated_at: Date;
 }
 
-function parseGridSize(raw: unknown): 4 | 6 | null {
+type ApiScoreMode =
+  | 'progressive'
+  | 'classic'
+  | 'daily'
+  | 'fibonacci'
+  | 'arcade'
+  | 'blitz'
+  | 'maze';
+
+const VALID_MODES = new Set<string>([
+  'progressive',
+  'classic',
+  'daily',
+  'fibonacci',
+  'arcade',
+  'blitz',
+  'maze',
+]);
+
+const VALID_FIBONACCI_TILES = (() => {
+  const set = new Set<number>();
+  let a = 1;
+  let b = 2;
+  while (b <= 134_217_728) {
+    set.add(b);
+    const next = a + b;
+    a = b;
+    b = next;
+  }
+  return set;
+})();
+
+function parseGridSize(raw: unknown): 4 | 5 | 6 | null {
   if (raw === 4 || raw === '4') return 4;
+  if (raw === 5 || raw === '5') return 5;
   if (raw === 6 || raw === '6') return 6;
   return null;
 }
 
-function parseMode(raw: unknown): 'progressive' | 'classic' | 'daily' | null {
-  if (raw === undefined || raw === null || raw === '' || raw === 'progressive') return 'progressive';
-  if (raw === 'classic') return 'classic';
-  if (raw === 'daily') return 'daily';
+function parseMode(raw: unknown): ApiScoreMode | null {
+  if (raw === undefined || raw === null || raw === '') return 'progressive';
+  if (typeof raw === 'string' && VALID_MODES.has(raw)) {
+    return raw as ApiScoreMode;
+  }
   return null;
 }
 
@@ -59,10 +93,17 @@ function isPowerOfTwo(n: number): boolean {
   return Number.isSafeInteger(n) && n >= 2 && Number.isInteger(Math.log2(n));
 }
 
-function getMinimumMovesForTile(
-  tile: number,
-  mode: 'progressive' | 'classic' | 'daily'
-): number {
+function isValidTileForMode(tile: number, mode: ApiScoreMode): boolean {
+  if (mode === 'fibonacci') {
+    return Number.isSafeInteger(tile) && VALID_FIBONACCI_TILES.has(tile);
+  }
+  return isPowerOfTwo(tile);
+}
+
+function getMinimumMovesForTile(tile: number, mode: ApiScoreMode): number {
+  if (mode === 'fibonacci') {
+    return tile < 3 ? 0 : Math.max(1, Math.ceil((tile - 4) / 2));
+  }
   if (tile < 8) return 0;
   if (mode === 'classic') {
     return Math.max(1, Math.ceil((tile - 8) / 4));
@@ -110,14 +151,31 @@ function getMaxProgressiveSpawnSum(moves: number, biggestTile: number): number {
 function getMaxScoreForSubmission(
   moves: number,
   biggestTile: number,
-  mode: 'progressive' | 'classic' | 'daily'
+  mode: ApiScoreMode
 ): number {
   if (mode === 'classic') {
     return getMaxClassicScoreForMoves(moves);
   }
+  if (mode === 'fibonacci') {
+    const totalSpawnedFib = 4 + 2 * moves;
+    return Math.ceil(1.5 * totalSpawnedFib * 32);
+  }
   const totalSpawnedValue = getMaxProgressiveSpawnSum(moves, biggestTile);
-  const weightBits = Math.log2(Math.max(4, biggestTile, totalSpawnedValue < 128 ? totalSpawnedValue : biggestTile));
-  return Math.ceil(1.5 * totalSpawnedValue * weightBits);
+  const weightBits = Math.log2(
+    Math.max(4, biggestTile, totalSpawnedValue < 128 ? totalSpawnedValue : biggestTile)
+  );
+  const feverMultiplier = mode === 'arcade' ? 3.0 : 1.5;
+  return Math.ceil(feverMultiplier * totalSpawnedValue * weightBits);
+}
+
+function usesNormalizedModeTable(gridSize: 4 | 5 | 6, mode: ApiScoreMode): boolean {
+  return (
+    gridSize === 5 ||
+    mode === 'fibonacci' ||
+    mode === 'arcade' ||
+    mode === 'blitz' ||
+    mode === 'maze'
+  );
 }
 
 export default async function handler(
@@ -125,7 +183,7 @@ export default async function handler(
   res: ServerResponse
 ): Promise<void> {
   if (req.method === 'GET') {
-    if (!enforceRateLimit(req, res, 'scores-get', 120, 60_000)) return;
+    if (!(await enforceDistributedRateLimit(req, res, 'scores-get', 120, 60_000))) return;
 
     const gridSize = parseGridSize(getQueryParam(req, 'gridSize') ?? '4');
     const mode = parseMode(getQueryParam(req, 'mode'));
@@ -143,7 +201,18 @@ export default async function handler(
 
       let rows: LeaderboardRow[] = [];
 
-      if (mode === 'daily') {
+      if (usesNormalizedModeTable(gridSize, mode)) {
+        const [modeRows] = await pool.execute<LeaderboardRow[]>(
+          `SELECT m.user_id, u.display_name, m.best_score, m.biggest_tile, m.moves, m.updated_at
+           FROM mode_scores m
+           INNER JOIN users u ON u.id = m.user_id
+           WHERE m.mode = ? AND m.grid_size = ? AND m.challenge_date = ? AND m.best_score > 0
+           ORDER BY m.best_score DESC, m.biggest_tile DESC, m.updated_at ASC
+           LIMIT 10`,
+          [mode, gridSize, mode === 'daily' ? dailyDate || '' : '']
+        );
+        rows = modeRows;
+      } else if (mode === 'daily') {
         const [dailyRows] = await pool.execute<LeaderboardRow[]>(
           `SELECT d.user_id, u.display_name, d.best_score, d.biggest_tile, d.moves, d.updated_at
            FROM daily_scores d
@@ -205,7 +274,7 @@ export default async function handler(
   if (req.method === 'POST') {
     if (!verifySameOrigin(req, res)) return;
     if (!requireJsonContentType(req, res)) return;
-    if (!enforceRateLimit(req, res, 'scores-post', 60, 60_000)) return;
+    if (!(await enforceDistributedRateLimit(req, res, 'scores-post', 60, 60_000))) return;
 
     const session = getSessionFromRequest(req);
     if (!session) {
@@ -254,11 +323,11 @@ export default async function handler(
       score < 0 ||
       score > 100_000_000 ||
       (score > 0 && moves <= 0) ||
-      (score > 0 && biggestTile < 4) ||
+      (score > 0 && biggestTile < (mode === 'fibonacci' ? 2 : 4)) ||
       (biggestTile >= 8 && score < biggestTile) ||
       !Number.isFinite(biggestTile) ||
       biggestTile > 134_217_728 ||
-      !isPowerOfTwo(biggestTile) ||
+      !isValidTileForMode(biggestTile, mode) ||
       !Number.isFinite(moves) ||
       moves < 0 ||
       moves > 1_000_000 ||
@@ -272,7 +341,25 @@ export default async function handler(
     try {
       const pool = await getPool();
 
-      if (mode === 'daily') {
+      if (usesNormalizedModeTable(gridSize, mode)) {
+        await pool.execute<ResultSetHeader>(
+          `INSERT INTO mode_scores (user_id, mode, grid_size, challenge_date, best_score, biggest_tile, moves)
+           VALUES (?, ?, ?, ?, ?, ?, ?)
+           ON DUPLICATE KEY UPDATE
+             moves = IF(VALUES(best_score) > best_score, VALUES(moves), moves),
+             biggest_tile = GREATEST(biggest_tile, VALUES(biggest_tile)),
+             best_score = GREATEST(best_score, VALUES(best_score))`,
+          [
+            session.userId,
+            mode,
+            gridSize,
+            mode === 'daily' ? dailyDate || '' : '',
+            score,
+            biggestTile,
+            moves,
+          ]
+        );
+      } else if (mode === 'daily') {
         await pool.execute<ResultSetHeader>(
           `INSERT INTO daily_scores (user_id, challenge_date, best_score, biggest_tile, moves)
            VALUES (?, ?, ?, ?, ?)

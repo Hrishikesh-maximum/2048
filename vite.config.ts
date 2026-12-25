@@ -3,6 +3,8 @@ import type { Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'node:path'
+import fs from 'node:fs'
+import crypto from 'node:crypto'
 
 const API_ROUTE_MAP: Record<string, string> = {
   '/api/health': '/api/health.ts',
@@ -55,11 +57,39 @@ function localApiPlugin(): Plugin {
   }
 }
 
+function stampServiceWorkerPlugin(): Plugin {
+  return {
+    name: 'stamp-service-worker-version',
+    apply: 'build',
+    closeBundle() {
+      const distDir = path.resolve(process.cwd(), 'dist')
+      const swPath = path.join(distDir, 'sw.js')
+      if (!fs.existsSync(swPath)) return
+
+      const assetsDir = path.join(distDir, 'assets')
+      const assetFiles = fs.existsSync(assetsDir) ? fs.readdirSync(assetsDir).sort() : []
+      const indexHtml = fs.existsSync(path.join(distDir, 'index.html'))
+        ? fs.readFileSync(path.join(distDir, 'index.html'), 'utf8')
+        : ''
+      const versionHash = crypto
+        .createHash('sha256')
+        .update(indexHtml)
+        .update(assetFiles.join(','))
+        .digest('hex')
+        .slice(0, 10)
+
+      const rawSw = fs.readFileSync(swPath, 'utf8')
+      fs.writeFileSync(swPath, rawSw.replace('__SW_CACHE_VERSION__', versionHash), 'utf8')
+    },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [
     tailwindcss(),
     react(),
     localApiPlugin(),
+    stampServiceWorkerPlugin(),
   ],
 })
