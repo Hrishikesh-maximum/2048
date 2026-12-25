@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   Palette,
@@ -246,9 +246,25 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [activeTab, setActiveTab] = useState<SettingsTab>('themes');
   const [themeFilter, setThemeFilter] = useState<ThemeFilter>('all');
   const [themeSearch, setThemeSearch] = useState('');
+  const [confirmResetSettings, setConfirmResetSettings] = useState(false);
   const [confirmClearData, setConfirmClearData] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const supportsVibration =
+    typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
+
+  useEffect(() => {
+    if (!confirmResetSettings) return;
+    const id = setTimeout(() => setConfirmResetSettings(false), 4000);
+    return () => clearTimeout(id);
+  }, [confirmResetSettings]);
+
+  useEffect(() => {
+    if (!confirmClearData) return;
+    const id = setTimeout(() => setConfirmClearData(false), 4000);
+    return () => clearTimeout(id);
+  }, [confirmClearData]);
 
   const normalizedSearch = themeSearch.trim().toLowerCase();
   const filteredThemes = THEMES.filter((theme) => {
@@ -319,6 +335,17 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     onClearLocalScores?.();
     setConfirmClearData(false);
     setStatusMessage('Local boards and best scores cleared');
+    setTimeout(() => setStatusMessage(null), 2500);
+  };
+
+  const handleResetSettings = () => {
+    if (!confirmResetSettings) {
+      setConfirmResetSettings(true);
+      return;
+    }
+    onResetSettings();
+    setConfirmResetSettings(false);
+    setStatusMessage('Preferences restored to defaults');
     setTimeout(() => setStatusMessage(null), 2500);
   };
 
@@ -395,25 +422,31 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
             <button
               type="button"
-              onClick={() => {
-                onResetSettings();
-                setStatusMessage('Preferences restored to defaults');
-                setTimeout(() => setStatusMessage(null), 2500);
-              }}
-              className="surface-raised inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-xs font-medium hover:opacity-85 transition-opacity cursor-pointer"
-              style={{ color: 'var(--text-secondary)' }}
+              onClick={handleResetSettings}
+              className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-xs font-medium transition-opacity cursor-pointer ${
+                confirmResetSettings
+                  ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                  : 'surface-raised hover:opacity-85'
+              }`}
+              style={confirmResetSettings ? undefined : { color: 'var(--text-secondary)' }}
               title="Reset preferences to default values"
             >
-              <RotateCcw size={14} strokeWidth={1.6} style={{ color: 'var(--text-muted)' }} />
-              <span>Reset</span>
+              <RotateCcw
+                size={14}
+                strokeWidth={1.6}
+                style={confirmResetSettings ? undefined : { color: 'var(--text-muted)' }}
+              />
+              <span>{confirmResetSettings ? 'Confirm Reset?' : 'Reset'}</span>
             </button>
           </div>
         </header>
 
-        {/* Live Theme & Tile Preview */}
+        {/* Live Theme & Tile Preview (shown on Themes tab on mobile, always on sm+ desktop) */}
         <section
           aria-label="Live theme preview"
-          className="surface-card rounded-2xl p-4 sm:p-5"
+          className={`surface-card rounded-2xl p-4 sm:p-5 ${
+            activeTab === 'themes' ? 'block' : 'hidden sm:block'
+          }`}
         >
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
             <div>
@@ -537,7 +570,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 type="button"
                 role="tab"
                 aria-selected={isActive}
-                onClick={() => setActiveTab(id)}
+                onClick={() => {
+                  setActiveTab(id);
+                  setConfirmResetSettings(false);
+                  setConfirmClearData(false);
+                }}
                 className="flex items-center justify-center gap-1.5 h-10 sm:h-9 px-3 rounded-lg text-xs sm:text-sm font-medium transition-colors duration-150 cursor-pointer"
                 style={
                   isActive
@@ -846,9 +883,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 Visual Style, Audio &amp; Layout
               </h3>
               <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                Tune audio volume, board geometry, typography, contrast, and visible cards.
+                Tune sound, tile legibility, shapes, and visible board cards.
               </p>
             </div>
+
+            <p className="text-[11px] font-semibold uppercase tracking-wide pt-1" style={{ color: 'var(--text-muted)' }}>
+              Audio &amp; Feedback
+            </p>
 
             <SettingToggleRow
               icon={<Volume2 size={15} strokeWidth={1.6} />}
@@ -911,10 +952,18 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             <SettingToggleRow
               icon={<Vibrate size={15} strokeWidth={1.6} />}
               title="Haptic Vibration"
-              description="Subtle mobile vibration feedback on merges, milestones, and game over."
+              description={
+                supportsVibration
+                  ? 'Subtle mobile vibration feedback on merges, milestones, and game over.'
+                  : 'Unavailable in this browser (unsupported on iOS Safari / desktop browsers).'
+              }
               checked={settings.hapticsEnabled}
               onChange={(val) => onUpdateSetting('hapticsEnabled', val)}
             />
+
+            <p className="text-[11px] font-semibold uppercase tracking-wide pt-3" style={{ color: 'var(--text-muted)' }}>
+              Tile Appearance
+            </p>
 
             <SettingSegmentedRow<TileSkin>
               icon={<Atom size={15} strokeWidth={1.6} />}
@@ -958,11 +1007,15 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
             <SettingToggleRow
               icon={<Eye size={15} strokeWidth={1.6} />}
-              title="High-Contrast Tile Borders"
-              description="Add sharp contrast outlines around tiles for crisp readability across every theme."
+              title="High-Contrast Tiles & Text"
+              description="Enforce WCAG-accessible text contrast and sharp outlines across every theme."
               checked={settings.highContrastTiles}
               onChange={(val) => onUpdateSetting('highContrastTiles', val)}
             />
+
+            <p className="text-[11px] font-semibold uppercase tracking-wide pt-3" style={{ color: 'var(--text-muted)' }}>
+              Board &amp; HUD Cards
+            </p>
 
             <SettingToggleRow
               icon={<SunMedium size={15} strokeWidth={1.6} />}
@@ -1090,7 +1143,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                       ? 'Suggest best next move (Hint)'
                       : 'Disabled in Gameplay settings',
                   },
-                  { keys: 'Space', action: 'Start / Stop AI Auto-Pilot Solver' },
+                  { keys: 'Shift+Space / Space', action: 'Start AI Auto-Pilot · Space stops' },
                   { keys: '1 / 2 / 3', action: 'Arcade Power-Ups (Hammer / Swap / Freeze)' },
                   { keys: 'R', action: 'Open Run Replay & Mistake Review' },
                   { keys: 'M / T', action: 'Mute sound (M) · Light/Dark theme (T)' },

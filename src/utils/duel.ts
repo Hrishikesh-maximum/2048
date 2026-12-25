@@ -75,7 +75,7 @@ export function buildDuelShareUrl(duel: DuelChallenge): string {
   const origin =
     typeof window !== 'undefined' && window.location?.origin
       ? window.location.origin
-      : 'https://2048-game-soulbeast.vercel.app';
+      : 'https://2048-online-leaderboard.vercel.app';
 
   const params = new URLSearchParams({
     seed: duel.seed,

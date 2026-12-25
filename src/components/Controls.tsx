@@ -68,10 +68,10 @@ export const Controls: React.FC<ControlsProps> = ({
   return (
     <div className="w-full mb-2.5 space-y-2">
       {/* Compact Inline Telemetry + Core Play Actions Bar */}
-      <div className="w-full flex items-center justify-between gap-2">
+      <div className="w-full flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
         {/* Quiet Inline Moves & Timer */}
         <div
-          className="flex items-center gap-3 text-xs sm:text-sm min-w-0"
+          className="flex items-center gap-2.5 sm:gap-3 text-xs sm:text-sm min-w-0"
           style={{ color: 'var(--text-secondary)' }}
         >
           <div className="flex items-center gap-1.5" title="Moves played">
@@ -186,12 +186,12 @@ export const Controls: React.FC<ControlsProps> = ({
 
       {/* Tactical Arcade Power-Ups Strip (only shown in Arcade mode) */}
       {spawnMode === 'arcade' && (
-        <div className="surface-raised grid grid-cols-3 gap-1.5 p-1 rounded-xl">
+        <div className="surface-raised grid grid-cols-3 gap-1 sm:gap-1.5 p-1 rounded-xl">
           <button
             type="button"
             disabled={powerUps.hammer <= 0}
             onClick={() => onActivatePowerUp('hammer')}
-            className={`flex items-center justify-center gap-1.5 h-10 sm:h-8 px-2 rounded-lg text-xs font-medium tabular-nums transition-colors duration-150 ${
+            className={`flex items-center justify-center gap-1 sm:gap-1.5 h-10 sm:h-8 px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs font-medium tabular-nums transition-colors duration-150 ${
               powerUps.hammer <= 0 ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
             }`}
             style={
@@ -201,15 +201,15 @@ export const Controls: React.FC<ControlsProps> = ({
             }
             title="Hammer (1): Smash a tile or thaw frozen ice"
           >
-            <Hammer size={13} strokeWidth={1.6} />
-            <span>Hammer ({powerUps.hammer})</span>
+            <Hammer size={12} strokeWidth={1.6} className="shrink-0" />
+            <span className="truncate">Hammer ({powerUps.hammer})</span>
           </button>
 
           <button
             type="button"
             disabled={powerUps.swap <= 0}
             onClick={() => onActivatePowerUp('swap')}
-            className={`flex items-center justify-center gap-1.5 h-10 sm:h-8 px-2 rounded-lg text-xs font-medium tabular-nums transition-colors duration-150 ${
+            className={`flex items-center justify-center gap-1 sm:gap-1.5 h-10 sm:h-8 px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs font-medium tabular-nums transition-colors duration-150 ${
               powerUps.swap <= 0 ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
             }`}
             style={
@@ -219,15 +219,15 @@ export const Controls: React.FC<ControlsProps> = ({
             }
             title="Swap (2): Trade any two tiles on the board"
           >
-            <ArrowLeftRight size={13} strokeWidth={1.6} />
-            <span>Swap ({powerUps.swap})</span>
+            <ArrowLeftRight size={12} strokeWidth={1.6} className="shrink-0" />
+            <span className="truncate">Swap ({powerUps.swap})</span>
           </button>
 
           <button
             type="button"
             disabled={powerUps.freeze <= 0 || freezeActive}
             onClick={() => onActivatePowerUp('freeze')}
-            className={`flex items-center justify-center gap-1.5 h-10 sm:h-8 px-2 rounded-lg text-xs font-medium tabular-nums transition-colors duration-150 ${
+            className={`flex items-center justify-center gap-1 sm:gap-1.5 h-10 sm:h-8 px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs font-medium tabular-nums transition-colors duration-150 ${
               powerUps.freeze <= 0 && !freezeActive
                 ? 'opacity-40 cursor-not-allowed'
                 : freezeActive
@@ -240,8 +240,8 @@ export const Controls: React.FC<ControlsProps> = ({
             }}
             title="Freeze Spawns (3): Your next move won't spawn a new tile"
           >
-            <Snowflake size={13} strokeWidth={1.6} />
-            <span>{freezeActive ? 'Shield on' : `Freeze (${powerUps.freeze})`}</span>
+            <Snowflake size={12} strokeWidth={1.6} className="shrink-0" />
+            <span className="truncate">{freezeActive ? 'Shield on' : `Freeze (${powerUps.freeze})`}</span>
           </button>
         </div>
       )}

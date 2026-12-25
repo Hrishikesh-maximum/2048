@@ -20,6 +20,7 @@ import type {
   SpawnMode,
 } from '../types/game';
 import { getWinTarget } from '../utils/gameLogic';
+import { isElementVisible } from '../utils/dialogA11y';
 
 interface HeaderProps {
   score: number;
@@ -53,9 +54,9 @@ const MODE_OPTIONS: Array<{
   { id: 'progressive', label: 'Modern', hint: 'Milestone spawns', Icon: Grid2x2 },
   { id: 'classic', label: 'Classic', hint: '2 & 4 spawns only', Icon: Layers },
   { id: 'fibonacci', label: 'Fibonacci', hint: 'Sum pairs to 2584', Icon: Sigma },
-  { id: 'arcade', label: 'Arcade', hint: 'Power-ups & ice', Icon: Zap },
-  { id: 'blitz', label: 'Blitz', hint: '2:00 time attack', Icon: Timer },
-  { id: 'maze', label: 'Maze', hint: 'Stone wall blockers', Icon: BrickWall },
+  { id: 'arcade', label: 'Arcade', hint: 'Power-ups & 128+ spawns', Icon: Zap },
+  { id: 'blitz', label: 'Blitz', hint: '2:00 + 128+ spawns', Icon: Timer },
+  { id: 'maze', label: 'Maze', hint: 'Walls & 128+ spawns', Icon: BrickWall },
 ];
 
 export const Header: React.FC<HeaderProps> = ({
@@ -117,6 +118,25 @@ export const Header: React.FC<HeaderProps> = ({
         e.preventDefault();
         e.stopPropagation();
         closeModeMenu(true);
+        return;
+      }
+      if (e.key === 'Tab' && modePanelRef.current) {
+        const focusables = Array.from(
+          modePanelRef.current.querySelectorAll<HTMLButtonElement>('button:not([disabled])')
+        ).filter((el) => isElementVisible(el, modePanelRef.current));
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement;
+        if (e.shiftKey) {
+          if (active === first || !modePanelRef.current.contains(active)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (active === last || !modePanelRef.current.contains(active)) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     };
 
@@ -156,11 +176,11 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <header className="w-full mb-2.5 space-y-2">
       {/* Primary Row: Title + Unified Mode/Grid Selector (Left) & Score Boxes (Right) */}
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex items-start justify-between gap-2 sm:gap-3">
         <div className="relative min-w-0 flex flex-col items-start">
-          <div className="flex items-center gap-2.5 flex-wrap">
+          <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap">
             <h1
-              className="text-3xl sm:text-[38px] font-bold tracking-tight leading-none select-none"
+              className="text-2xl sm:text-[38px] font-bold tracking-tight leading-none select-none"
               style={{ color: 'var(--text-primary)' }}
             >
               2048
@@ -174,14 +194,14 @@ export const Header: React.FC<HeaderProps> = ({
               aria-haspopup="dialog"
               aria-expanded={isModeMenuOpen}
               aria-label="Choose board size and game mode"
-              className="surface-raised inline-flex items-center gap-1.5 h-9 sm:h-7 px-3 sm:px-2.5 rounded-lg text-xs font-medium hover:opacity-90 transition-opacity cursor-pointer"
+              className="surface-raised inline-flex items-center gap-1.5 h-10 sm:h-7 px-2.5 rounded-lg text-xs font-medium max-w-[164px] sm:max-w-none hover:opacity-90 transition-opacity cursor-pointer"
               style={{ color: 'var(--text-primary)' }}
             >
-              <span className="tabular-nums font-semibold" style={{ color: 'var(--accent)' }}>
+              <span className="tabular-nums font-semibold shrink-0" style={{ color: 'var(--accent)' }}>
                 {gridSize}×{gridSize}
               </span>
               <span style={{ color: 'var(--text-muted)' }}>·</span>
-              <span>{modeLabel}</span>
+              <span className="truncate">{modeLabel}</span>
               <ChevronDown
                 size={13}
                 strokeWidth={1.75}
@@ -204,7 +224,7 @@ export const Header: React.FC<HeaderProps> = ({
                 ref={modePanelRef}
                 role="dialog"
                 aria-label="Board size and mode selector"
-                className="surface-card fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] sm:inset-x-auto sm:bottom-auto sm:absolute sm:left-0 sm:top-full sm:mt-2 z-50 sm:w-[336px] rounded-2xl p-4 sm:p-3.5 animate-modal-card max-h-[82dvh] overflow-y-auto"
+                className="surface-card fixed inset-x-0 bottom-0 pb-[max(1rem,env(safe-area-inset-bottom))] rounded-t-2xl sm:rounded-2xl sm:inset-x-auto sm:bottom-auto sm:pb-3.5 sm:absolute sm:left-0 sm:top-full sm:mt-2 z-50 sm:w-[340px] p-4 sm:p-3.5 animate-modal-card max-h-[84dvh] overflow-y-auto"
                 style={{ boxShadow: 'var(--modal-shadow)' }}
               >
                 <div className="flex items-center justify-between gap-2 mb-3 sm:hidden">
@@ -214,11 +234,11 @@ export const Header: React.FC<HeaderProps> = ({
                   <button
                     type="button"
                     onClick={() => closeModeMenu(true)}
-                    className="w-9 h-9 inline-flex items-center justify-center rounded-lg hover:bg-[var(--surface-raised)] cursor-pointer"
+                    className="w-11 h-11 -mr-2 inline-flex items-center justify-center rounded-lg hover:bg-[var(--surface-raised)] cursor-pointer"
                     style={{ color: 'var(--text-muted)' }}
                     aria-label="Close board selector"
                   >
-                    <X size={16} />
+                    <X size={18} />
                   </button>
                 </div>
 
@@ -244,7 +264,7 @@ export const Header: React.FC<HeaderProps> = ({
                             onChangeGridSize(size);
                             closeModeMenu(true);
                           }}
-                          className={`px-3 sm:px-2.5 h-9 sm:h-7 rounded-md text-xs font-medium tabular-nums transition-colors duration-150 ${
+                          className={`px-3 sm:px-2.5 h-10 sm:h-7 rounded-md text-xs font-medium tabular-nums transition-colors duration-150 ${
                             disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
                           }`}
                           style={
@@ -266,9 +286,14 @@ export const Header: React.FC<HeaderProps> = ({
                 </div>
 
                   {/* Game Mode Grid */}
-                  <p className="text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-                    Game mode
-                  </p>
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <p className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+                      Game mode
+                    </p>
+                    <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                      Progress auto-saves per mode
+                    </span>
+                  </div>
                   <div className="grid grid-cols-2 gap-1.5">
                     {MODE_OPTIONS.map(({ id, label, hint, Icon }) => {
                       const active = !isDaily && !isDuel && spawnMode === id;
@@ -332,7 +357,7 @@ export const Header: React.FC<HeaderProps> = ({
                         onToggleDaily();
                         closeModeMenu(true);
                       }}
-                      className="flex items-start gap-2 p-2.5 sm:p-2 rounded-xl text-left transition-colors duration-150 cursor-pointer hover:bg-[var(--surface-raised)]"
+                      className="col-span-2 flex items-center justify-between gap-2 p-2.5 sm:p-2 rounded-xl text-left transition-colors duration-150 cursor-pointer hover:bg-[var(--surface-raised)]"
                       style={
                         isDaily
                           ? {
@@ -345,37 +370,40 @@ export const Header: React.FC<HeaderProps> = ({
                             }
                       }
                     >
-                      <Calendar
-                        size={15}
-                        strokeWidth={1.6}
-                        className="shrink-0 mt-0.5"
-                        style={{ color: isDaily ? 'var(--accent)' : 'var(--text-muted)' }}
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-1">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Calendar
+                          size={15}
+                          strokeWidth={1.6}
+                          className="shrink-0"
+                          style={{ color: isDaily ? 'var(--accent)' : 'var(--text-muted)' }}
+                        />
+                        <div className="min-w-0">
                           <span
-                            className="text-xs font-semibold truncate"
+                            className="text-xs font-semibold block truncate"
                             style={{ color: 'var(--text-primary)' }}
                           >
-                            Daily
+                            Daily Challenge
                           </span>
-                          {isDaily && (
-                            <Check size={12} strokeWidth={2} style={{ color: 'var(--accent)' }} />
-                          )}
+                          <p className="text-[11px] leading-tight truncate" style={{ color: 'var(--text-muted)' }}>
+                            Shared 4×4 seed for {dailyDate}
+                          </p>
                         </div>
-                        <p className="text-[11px] leading-tight truncate" style={{ color: 'var(--text-muted)' }}>
-                          Today's 4×4 seed
-                        </p>
                       </div>
+                      {isDaily && (
+                        <Check size={13} strokeWidth={2} style={{ color: 'var(--accent)' }} />
+                      )}
                     </button>
+                  </div>
 
+                  {/* Separate Seeded Multiplayer Duel Action */}
+                  <div className="mt-3 pt-2.5" style={{ borderTop: '1px solid var(--border-hairline)' }}>
                     <button
                       type="button"
                       onClick={() => {
                         onChallengeFriend();
                         closeModeMenu(true);
                       }}
-                      className="flex items-start gap-2 p-2.5 sm:p-2 rounded-xl text-left transition-colors duration-150 cursor-pointer hover:bg-[var(--surface-raised)]"
+                      className="w-full flex items-center justify-between gap-2 p-2.5 sm:p-2 rounded-xl text-left transition-colors duration-150 cursor-pointer hover:bg-[var(--surface-raised)]"
                       style={
                         isDuel
                           ? {
@@ -388,28 +416,28 @@ export const Header: React.FC<HeaderProps> = ({
                             }
                       }
                     >
-                      <Swords
-                        size={15}
-                        strokeWidth={1.6}
-                        className="shrink-0 mt-0.5"
-                        style={{ color: isDuel ? 'var(--accent)' : 'var(--text-muted)' }}
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-1">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Swords
+                          size={15}
+                          strokeWidth={1.6}
+                          className="shrink-0"
+                          style={{ color: isDuel ? 'var(--accent)' : 'var(--text-muted)' }}
+                        />
+                        <div className="min-w-0">
                           <span
-                            className="text-xs font-semibold truncate"
+                            className="text-xs font-semibold block truncate"
                             style={{ color: 'var(--text-primary)' }}
                           >
                             Friend Duel
                           </span>
-                          {isDuel && (
-                            <Check size={12} strokeWidth={2} style={{ color: 'var(--accent)' }} />
-                          )}
+                          <p className="text-[11px] leading-tight truncate" style={{ color: 'var(--text-muted)' }}>
+                            Starts seeded race &amp; copies invite link
+                          </p>
                         </div>
-                        <p className="text-[11px] leading-tight truncate" style={{ color: 'var(--text-muted)' }}>
-                          Share race link
-                        </p>
                       </div>
+                      {isDuel && (
+                        <Check size={13} strokeWidth={2} style={{ color: 'var(--accent)' }} />
+                      )}
                     </button>
                   </div>
               </div>
@@ -427,8 +455,8 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
 
         {/* Score & Best Counters */}
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="surface-card relative flex flex-col items-end justify-center min-w-[78px] sm:min-w-[92px] px-3 py-1.5 rounded-xl">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="surface-card relative flex flex-col items-end justify-center min-w-[64px] sm:min-w-[92px] px-2 sm:px-3 py-1.5 rounded-xl">
             <span className="text-[11px] leading-none" style={{ color: 'var(--text-muted)' }}>
               Score
             </span>
@@ -452,7 +480,7 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
 
           <div
-            className="surface-card relative flex flex-col items-end justify-center min-w-[78px] sm:min-w-[92px] px-3 py-1.5 rounded-xl"
+            className="surface-card relative flex flex-col items-end justify-center min-w-[64px] sm:min-w-[92px] px-2 sm:px-3 py-1.5 rounded-xl"
             style={isNewBest ? { borderColor: 'var(--accent)' } : undefined}
             title="Best score for current mode"
           >
@@ -503,12 +531,12 @@ export const Header: React.FC<HeaderProps> = ({
                 <button
                   type="button"
                   onClick={onExitDuel}
-                  className="p-0.5 rounded hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                  className="w-9 h-9 sm:w-6 sm:h-6 -my-1.5 inline-flex items-center justify-center rounded hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
                   style={{ color: 'var(--text-muted)' }}
                   title="Exit Duel Mode"
                   aria-label="Exit Duel Mode"
                 >
-                  <X size={13} />
+                  <X size={14} />
                 </button>
               )}
             </div>

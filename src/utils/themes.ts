@@ -1,4 +1,5 @@
 import type { ThemeDefinition, ThemeId, TilePalette, TileSwatch } from '../types/settings';
+import { pickAccessibleAccentInk } from './contrast';
 
 function makePalette(
   tiers: Record<2 | 4 | 8 | 16 | 32 | 64 | 128 | 256 | 512 | 1024, [string, string]> & {
@@ -70,22 +71,22 @@ export const THEMES: ThemeDefinition[] = [
       64: { background: '#f65e3b', color: '#f9f6f2', boxShadow: '0 3px 8px rgba(0,0,0,0.15)' },
       128: {
         background: '#edcf72',
-        color: '#f9f6f2',
+        color: '#292018',
         boxShadow: '0 0 16px rgba(237, 207, 114, 0.55), 0 4px 6px rgba(0,0,0,0.12)',
       },
       256: {
         background: '#edcc61',
-        color: '#f9f6f2',
+        color: '#292018',
         boxShadow: '0 0 20px rgba(237, 204, 97, 0.65), 0 4px 8px rgba(0,0,0,0.14)',
       },
       512: {
         background: '#edc850',
-        color: '#f9f6f2',
+        color: '#292018',
         boxShadow: '0 0 24px rgba(237, 200, 80, 0.75), 0 4px 10px rgba(0,0,0,0.16)',
       },
       1024: {
         background: '#edc53f',
-        color: '#f9f6f2',
+        color: '#292018',
         boxShadow: '0 0 28px rgba(237, 197, 63, 0.85), 0 5px 12px rgba(0,0,0,0.18)',
       },
       2048: {
@@ -131,7 +132,7 @@ export const THEMES: ThemeDefinition[] = [
         4: ['#fbcfe8', '#831843'],
         8: ['#f9a8d4', '#500724'],
         16: ['#f472b6', '#500724'],
-        32: ['#ec4899', '#ffffff'],
+        32: ['#ec4899', '#500724'],
         64: ['#db2777', '#ffffff'],
         128: ['#e11d48', '#ffffff'],
         256: ['#be123c', '#ffffff'],
@@ -165,10 +166,10 @@ export const THEMES: ThemeDefinition[] = [
         4: ['#bae6fd', '#0c4a6e'],
         8: ['#7dd3fc', '#082f49'],
         16: ['#38bdf8', '#082f49'],
-        32: ['#0ea5e9', '#ffffff'],
+        32: ['#0ea5e9', '#082f49'],
         64: ['#0284c7', '#ffffff'],
-        128: ['#06b6d4', '#ffffff'],
-        256: ['#0891b2', '#ffffff'],
+        128: ['#06b6d4', '#083344'],
+        256: ['#0891b2', '#083344'],
         512: ['#1d4ed8', '#ffffff'],
         1024: ['#1e40af', '#ffffff'],
         2048: 'linear-gradient(135deg, #0ea5e9 0%, #14b8a6 50%, #fbbf24 100%)',
@@ -199,11 +200,11 @@ export const THEMES: ThemeDefinition[] = [
         4: ['#d1fae5', '#14532d'],
         8: ['#86efac', '#14532d'],
         16: ['#4ade80', '#052e16'],
-        32: ['#22c55e', '#ffffff'],
-        64: ['#16a34a', '#ffffff'],
-        128: ['#10b981', '#ffffff'],
-        256: ['#059669', '#ffffff'],
-        512: ['#0d9488', '#ffffff'],
+        32: ['#22c55e', '#052e16'],
+        64: ['#16a34a', '#052e16'],
+        128: ['#10b981', '#022c22'],
+        256: ['#059669', '#022c22'],
+        512: ['#0d9488', '#042f2e'],
         1024: ['#15803d', '#ffffff'],
         2048: 'linear-gradient(135deg, #10b981 0%, #84cc16 55%, #facc15 100%)',
         glow2048: 'rgba(16, 185, 129, 0.9)',
@@ -267,11 +268,11 @@ export const THEMES: ThemeDefinition[] = [
         4: ['#e2e8f0', '#1e293b'],
         8: ['#93c5fd', '#0f172a'],
         16: ['#60a5fa', '#0f172a'],
-        32: ['#3b82f6', '#ffffff'],
+        32: ['#3b82f6', '#0f172a'],
         64: ['#2563eb', '#ffffff'],
         128: ['#6366f1', '#ffffff'],
         256: ['#4f46e5', '#ffffff'],
-        512: ['#0ea5e9', '#ffffff'],
+        512: ['#0ea5e9', '#082f49'],
         1024: ['#1e3a8a', '#ffffff'],
         2048: 'linear-gradient(135deg, #2563eb 0%, #06b6d4 55%, #f59e0b 100%)',
         glow2048: 'rgba(59, 130, 246, 0.9)',
@@ -301,11 +302,11 @@ export const THEMES: ThemeDefinition[] = [
         4: ['#fed7aa', '#7c2d12'],
         8: ['#fdba74', '#431407'],
         16: ['#fb923c', '#431407'],
-        32: ['#f97316', '#ffffff'],
-        64: ['#ea580c', '#ffffff'],
-        128: ['#f43f5e', '#ffffff'],
+        32: ['#f97316', '#431407'],
+        64: ['#ea580c', '#431407'],
+        128: ['#f43f5e', '#4c0519'],
         256: ['#e11d48', '#ffffff'],
-        512: ['#d97706', '#ffffff'],
+        512: ['#d97706', '#451a03'],
         1024: ['#b45309', '#ffffff'],
         2048: 'linear-gradient(135deg, #f97316 0%, #fbbf24 55%, #f43f5e 100%)',
         glow2048: 'rgba(249, 115, 22, 0.9)',
@@ -334,10 +335,10 @@ export const THEMES: ThemeDefinition[] = [
         2: ['#f5ebe0', '#4a3525'],
         4: ['#e3d5ca', '#4a3525'],
         8: ['#d5bdaf', '#3e2723'],
-        16: ['#c68b59', '#ffffff'],
+        16: ['#c68b59', '#271710'],
         32: ['#b5651d', '#ffffff'],
         64: ['#a0522d', '#ffffff'],
-        128: ['#d97706', '#ffffff'],
+        128: ['#d97706', '#271710'],
         256: ['#b45309', '#ffffff'],
         512: ['#92400e', '#ffffff'],
         1024: ['#78350f', '#ffffff'],
@@ -374,12 +375,12 @@ export const THEMES: ThemeDefinition[] = [
       64: { background: '#dc2626', color: '#f9f6f2', boxShadow: '0 4px 16px rgba(220, 38, 38, 0.45)' },
       128: {
         background: '#eab308',
-        color: '#f9f6f2',
+        color: '#1e1b0e',
         boxShadow: '0 0 16px rgba(237, 207, 114, 0.55), 0 4px 6px rgba(0,0,0,0.12)',
       },
       256: {
         background: '#ca8a04',
-        color: '#f9f6f2',
+        color: '#1e1b0e',
         boxShadow: '0 0 20px rgba(237, 204, 97, 0.65), 0 4px 8px rgba(0,0,0,0.14)',
       },
       512: {
@@ -469,12 +470,12 @@ export const THEMES: ThemeDefinition[] = [
         4: ['#166534', '#ecfdf5'],
         8: ['#15803d', '#ffffff'],
         16: ['#10b981', '#022c22'],
-        32: ['#059669', '#ffffff'],
-        64: ['#0d9488', '#ffffff'],
-        128: ['#0891b2', '#ffffff'],
-        256: ['#65a30d', '#ffffff'],
-        512: ['#ca8a04', '#ffffff'],
-        1024: ['#d97706', '#ffffff'],
+        32: ['#059669', '#022c22'],
+        64: ['#0d9488', '#042f2e'],
+        128: ['#0891b2', '#083344'],
+        256: ['#65a30d', '#1a2e05'],
+        512: ['#ca8a04', '#1c1917'],
+        1024: ['#d97706', '#1c1917'],
         2048: 'linear-gradient(135deg, #10b981 0%, #facc15 55%, #f59e0b 100%)',
         glow2048: 'rgba(52, 211, 153, 0.92)',
         4096: 'linear-gradient(135deg, #0284c7 0%, #2dd4bf 100%)',
@@ -504,9 +505,9 @@ export const THEMES: ThemeDefinition[] = [
         8: ['#7e22ce', '#ffffff'],
         16: ['#a21caf', '#ffffff'],
         32: ['#db2777', '#ffffff'],
-        64: ['#f43f5e', '#ffffff'],
+        64: ['#f43f5e', '#4c0519'],
         128: ['#fb7185', '#1f0826'],
-        256: ['#f97316', '#ffffff'],
+        256: ['#f97316', '#1f0826'],
         512: ['#f59e0b', '#1f0826'],
         1024: ['#eab308', '#1f0826'],
         2048: 'linear-gradient(135deg, #f43f5e 0%, #fb923c 50%, #fde047 100%)',
@@ -539,9 +540,9 @@ export const THEMES: ThemeDefinition[] = [
         16: ['#991b1b', '#ffffff'],
         32: ['#b91c1c', '#ffffff'],
         64: ['#dc2626', '#ffffff'],
-        128: ['#ea580c', '#ffffff'],
-        256: ['#f97316', '#ffffff'],
-        512: ['#d97706', '#ffffff'],
+        128: ['#ea580c', '#1c1917'],
+        256: ['#f97316', '#1c1917'],
+        512: ['#d97706', '#1c1917'],
         1024: ['#f59e0b', '#1c1917'],
         2048: 'linear-gradient(135deg, #dc2626 0%, #f97316 50%, #fde047 100%)',
         glow2048: 'rgba(249, 115, 22, 0.95)',
@@ -575,7 +576,7 @@ export const THEMES: ThemeDefinition[] = [
         32: ['#bd93f9', '#181622'],
         64: ['#ff79c6', '#181622'],
         128: ['#ffb86c', '#282a36'],
-        256: ['#ff5555', '#ffffff'],
+        256: ['#ff5555', '#181622'],
         512: ['#9333ea', '#ffffff'],
         1024: ['#f1fa8c', '#282a36'],
         2048: 'linear-gradient(135deg, #bd93f9 0%, #ff79c6 50%, #f1fa8c 100%)',
@@ -644,7 +645,7 @@ export const THEMES: ThemeDefinition[] = [
         32: ['#a0522d', '#ffffff'],
         64: ['#b45309', '#ffffff'],
         128: ['#c2410c', '#ffffff'],
-        256: ['#d97706', '#ffffff'],
+        256: ['#d97706', '#1c110a'],
         512: ['#e09132', '#1c110a'],
         1024: ['#eab308', '#1c110a'],
         2048: 'linear-gradient(135deg, #b45309 0%, #f59e0b 55%, #fef08a 100%)',
@@ -674,7 +675,7 @@ export const THEMES: ThemeDefinition[] = [
         2: ['#16394d', '#e0f2fe'],
         4: ['#1b4d68', '#f0f9ff'],
         8: ['#0284c7', '#ffffff'],
-        16: ['#0ea5e9', '#ffffff'],
+        16: ['#0ea5e9', '#082f49'],
         32: ['#06b6d4', '#083344'],
         64: ['#14b8a6', '#042f2e'],
         128: ['#10b981', '#022c22'],
@@ -709,7 +710,7 @@ export const THEMES: ThemeDefinition[] = [
         4: ['#11381b', '#bbf7d0'],
         8: ['#165226', '#dcfce7'],
         16: ['#15803d', '#ffffff'],
-        32: ['#16a34a', '#ffffff'],
+        32: ['#16a34a', '#052e16'],
         64: ['#22c55e', '#052e16'],
         128: ['#4ade80', '#052e16'],
         256: ['#84cc16', '#1a2e05'],
@@ -764,7 +765,10 @@ export function applyThemeToDocument(theme: ThemeDefinition): void {
   root.style.setProperty('--accent-from', theme.accentFrom);
   root.style.setProperty('--accent-to', theme.accentTo);
   root.style.setProperty('--celebrate-glow', theme.celebrateGlow);
-  root.style.setProperty('--accent', theme.accentFrom);
+  root.style.setProperty(
+    '--accent',
+    pickAccessibleAccentInk(theme.accentFrom, theme.pageBg, theme.isDark)
+  );
   root.style.setProperty(
     '--accent-contrast',
     theme.isDark ? '#0f1115' : '#ffffff'
@@ -797,7 +801,7 @@ export function applyThemeToDocument(theme: ThemeDefinition): void {
   );
   root.style.setProperty(
     '--text-muted',
-    `color-mix(in srgb, ${theme.textPrimary} 52%, ${theme.pageBg})`
+    `color-mix(in srgb, ${theme.textPrimary} 68%, ${theme.pageBg})`
   );
   root.style.setProperty(
     '--card-shadow',

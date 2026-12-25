@@ -6,6 +6,7 @@ import {
   getThemeById,
 } from './themes';
 import { getPaletteValueForTile } from './tileSkins';
+import { resolveAccessibleTileColors } from './contrast';
 
 export function getTileShapeClass(shape: TileShape = 'rounded', gridSize: GridSize = 4): string {
   if (shape === 'sharp') return gridSize === 6 ? 'rounded-xs' : 'rounded-sm';
@@ -190,15 +191,19 @@ export function getTileStyle(
     ? theme.palette[mappedValue as Exclude<keyof TilePalette, 'default'>]
     : (getHighTierSwatch(mappedValue) ?? theme.palette.default);
 
+  const resolved = highContrast
+    ? resolveAccessibleTileColors(swatch.background, swatch.color, 4.5)
+    : { background: swatch.background, color: swatch.color };
+
   return {
-    background: swatch.background,
-    color: swatch.color,
+    background: resolved.background,
+    color: resolved.color,
     fontSize,
     boxShadow: swatch.boxShadow,
     border: highContrast
       ? theme.isDark
-        ? '2px solid rgba(255, 255, 255, 0.45)'
-        : '2px solid rgba(15, 23, 42, 0.35)'
+        ? '2px solid rgba(255, 255, 255, 0.5)'
+        : '2px solid rgba(15, 23, 42, 0.45)'
       : undefined,
     isGoldenGlow: swatch.isGoldenGlow,
   };

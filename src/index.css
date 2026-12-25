@@ -48,15 +48,12 @@
 
 * {
   box-sizing: border-box;
-  user-select: none;
-  -webkit-user-select: none;
-  touch-action: manipulation;
 }
 
-input,
-textarea {
-  user-select: text;
-  -webkit-user-select: text;
+button,
+[role="button"],
+[role="switch"] {
+  touch-action: manipulation;
 }
 
 body {
@@ -68,12 +65,12 @@ body {
   min-height: 100vh;
   min-height: 100dvh;
   overflow-x: hidden;
-  overscroll-behavior-y: contain;
+  overscroll-behavior: contain;
   transition: background-color 220ms var(--ease-ui), color 220ms var(--ease-ui);
 }
 
 html {
-  overscroll-behavior-y: contain;
+  overscroll-behavior: contain;
 }
 
 /* Tactile ceramic surface utilities (inside components layer so utility classes like hidden override cleanly) */
@@ -202,4 +199,90 @@ html {
 .reduce-motion .animate-modal-backdrop,
 .reduce-motion .animate-modal-card {
   animation: none !important;
+}
+
+.touch-range {
+  height: 28px;
+}
+
+.touch-range::-webkit-slider-thumb {
+  width: 22px;
+  height: 22px;
+}
+
+.touch-range::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+}
+
+.board-stage {
+  width: 100%;
+  margin-inline: auto;
+  max-width: min(100%, 500px, calc(100dvh - 205px));
+}
+
+.board-stage-with-dpad {
+  max-width: min(100%, 500px, calc(100dvh - 285px));
+}
+
+@media (orientation: landscape) and (max-height: 540px) {
+  .game-main {
+    max-width: 920px;
+    grid-template-columns: minmax(190px, 1fr) auto;
+    column-gap: 1rem;
+    row-gap: 0.5rem;
+    align-items: start;
+  }
+
+  .game-main-controls {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .game-main-spacer {
+    display: none;
+  }
+
+  .game-main-board {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    justify-self: center;
+  }
+
+  .game-main-rail {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .board-stage {
+    width: auto;
+    max-width: none;
+  }
+
+  .board-tray-shell {
+    width: min(50vw, 500px, calc(100dvh - 108px));
+  }
+
+  .board-stage-with-dpad {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.75rem;
+  }
+
+  .board-stage-with-dpad .board-tray-shell {
+    width: min(40vw, 500px, calc(100dvh - 108px));
+  }
+
+  .board-stage-with-dpad .board-dpad {
+    margin-top: 0;
+    margin-inline: 0;
+    width: 9rem;
+    flex-shrink: 0;
+    gap: 0.25rem;
+  }
+
+  .board-stage-with-dpad .board-dpad button {
+    min-height: 44px;
+  }
 }

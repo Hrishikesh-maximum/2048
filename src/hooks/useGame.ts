@@ -476,10 +476,12 @@ export function useGame({
   const [isAutoPlaying, setIsAutoPlaying] = useState(false);
   const [activePowerUpTool, setActivePowerUpTool] = useState<ActivePowerUpTool>(null);
   const [swapFirstTileId, setSwapFirstTileId] = useState<string | null>(null);
+  const [slidingTiles, setSlidingTiles] = useState<Tile[] | null>(null);
 
   const isMovingRef = useRef(false);
   const moveEpochRef = useRef(0);
   const moveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const queuedDirectionRef = useRef<Direction | null>(null);
   const blitzToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastMergeTimeRef = useRef<number>(0);
   const comboStreakRef = useRef<number>(0);
@@ -499,7 +501,9 @@ export function useGame({
       clearTimeout(moveTimeoutRef.current);
       moveTimeoutRef.current = null;
     }
+    queuedDirectionRef.current = null;
     isMovingRef.current = false;
+    setSlidingTiles(null);
   }, []);
 
   useEffect(() => {
@@ -556,7 +560,9 @@ export function useGame({
             clearTimeout(moveTimeoutRef.current);
             moveTimeoutRef.current = null;
           }
+          queuedDirectionRef.current = null;
           isMovingRef.current = false;
+          setSlidingTiles(null);
         } else {
           meta.timer -= 1;
         }
@@ -713,7 +719,12 @@ export function useGame({
 
   const handleMove = useCallback(
     (direction: Direction, fromAutoPlay = false) => {
-      if (isMovingRef.current) return;
+      if (isMovingRef.current) {
+        if (!fromAutoPlay && !gameState.isGameOver && !gameState.timeUp && !liveMetaRef.current.isEnded) {
+          queuedDirectionRef.current = direction;
+        }
+        return;
+      }
       if (gameState.isGameOver || gameState.timeUp || liveMetaRef.current.isEnded) return;
       if (gameState.hasWon && !effectiveHasContinued) return;
 
@@ -735,6 +746,7 @@ export function useGame({
       setActivePowerUpTool(null);
       setSwapFirstTileId(null);
       isMovingRef.current = true;
+      setSlidingTiles(result.tiles);
       const moveEpoch = ++moveEpochRef.current;
 
       // Combo Fever Streak calculation on fast consecutive merges (< 2.5s window)
@@ -812,9 +824,12 @@ export function useGame({
 
       moveTimeoutRef.current = setTimeout(() => {
         if (moveEpoch !== moveEpochRef.current || liveMetaRef.current.isEnded) {
+          setSlidingTiles(null);
+          queuedDirectionRef.current = null;
           return;
         }
         moveTimeoutRef.current = null;
+        setSlidingTiles(null);
 
         const currentElapsed = elapsedSecondsRef.current;
 
@@ -1559,8 +1574,30 @@ export function useGame({
     setScorePopups([]);
   }, [clearPendingMove]);
 
+  useEffect(() => {
+    const nextDir = queuedDirectionRef.current;
+    if (!nextDir || isMovingRef.current) return;
+    queuedDirectionRef.current = null;
+    if (!gameState.isGameOver && !gameState.timeUp && !(gameState.hasWon && !effectiveHasContinued)) {
+      handleMove(nextDir, false);
+    }
+  }, [
+    gameState.moves,
+    gameState.isGameOver,
+    gameState.timeUp,
+    gameState.hasWon,
+    effectiveHasContinued,
+    handleMove,
+  ]);
+
+  const cancelPowerUp = useCallback(() => {
+    setActivePowerUpTool(null);
+    setSwapFirstTileId(null);
+  }, []);
+
   return {
     gameState,
+    displayTiles: slidingTiles ?? gameState.tiles,
     gridSize: gameState.gridSize,
     spawnMode: gameState.spawnMode,
     playMode: gameState.playMode,
@@ -1585,6 +1622,7 @@ export function useGame({
     startDuel,
     exitDuel,
     activatePowerUp,
+    cancelPowerUp,
     handleTileClick,
     requestHint,
     toggleAutoPlay,

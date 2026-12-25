@@ -243,7 +243,7 @@ describe('Defensive Security Hardening', () => {
     // Cross-origin header mismatch (even if attacker spoofs x-forwarded-host)
     const crossOriginReq = {
       headers: {
-        host: '2048-game-soulbeast.vercel.app',
+        host: '2048-online-leaderboard.vercel.app',
         'x-forwarded-host': 'evil-attacker.example',
         origin: 'https://evil-attacker.example',
       },
@@ -255,7 +255,7 @@ describe('Defensive Security Hardening', () => {
     // Sec-Fetch-Site: cross-site
     const crossSiteReq = {
       headers: {
-        host: '2048-game-soulbeast.vercel.app',
+        host: '2048-online-leaderboard.vercel.app',
         'sec-fetch-site': 'cross-site',
       },
     } as unknown as IncomingMessage;
@@ -266,8 +266,8 @@ describe('Defensive Security Hardening', () => {
     // Same-origin passes
     const sameOriginReq = {
       headers: {
-        host: '2048-game-soulbeast.vercel.app',
-        origin: 'https://2048-game-soulbeast.vercel.app',
+        host: '2048-online-leaderboard.vercel.app',
+        origin: 'https://2048-online-leaderboard.vercel.app',
         'sec-fetch-site': 'same-origin',
       },
     } as unknown as IncomingMessage;
@@ -277,9 +277,9 @@ describe('Defensive Security Hardening', () => {
     // Origin scheme mismatch (http against HTTPS proxy) blocked with 403
     const schemeMismatchReq = {
       headers: {
-        host: '2048-game-soulbeast.vercel.app',
+        host: '2048-online-leaderboard.vercel.app',
         'x-forwarded-proto': 'https',
-        origin: 'http://2048-game-soulbeast.vercel.app',
+        origin: 'http://2048-online-leaderboard.vercel.app',
       },
     } as unknown as IncomingMessage;
     const mockScheme = createMockResponse();
@@ -962,8 +962,8 @@ describe('Defensive Security Hardening', () => {
       // 3. Rejects @ userinfo in Host and negative Content-Length
       const spoofedHostReq = {
         headers: {
-          host: 'evil.example@2048-game-soulbeast.vercel.app',
-          origin: 'https://2048-game-soulbeast.vercel.app',
+          host: 'evil.example@2048-online-leaderboard.vercel.app',
+          origin: 'https://2048-online-leaderboard.vercel.app',
         },
       } as unknown as IncomingMessage;
       const hostRes = createMockResponse();

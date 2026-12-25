@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useGame } from './useGame';
 import { soundManager } from '../utils/audio';
+import * as gameLogic from '../utils/gameLogic';
 
 function createMemoryStorage(): Storage {
   const store = new Map<string, string>();
@@ -481,5 +482,61 @@ describe('useGame Blitz, Undo, Expiry, Elapsed Time & Power-Up Guards', () => {
     const parsed = JSON.parse(persistedRaw);
     expect(parsed.replayEvents.length).toBeGreaterThan(100);
     expect(parsed.replayEvents.length).toBeLessThan(1500);
+  });
+
+  it('updates displayTiles immediately on frame 1 while queueing one rapid follow-up move', () => {
+    localStorage.setItem('2048_grid_size', '4');
+    localStorage.setItem('2048_spawn_mode', 'progressive');
+    localStorage.setItem('2048_play_mode', 'standard');
+    localStorage.setItem(
+      '2048_game_state_4',
+      JSON.stringify({
+        tiles: [
+          { id: 't1', value: 2, row: 0, col: 3 },
+          { id: 't2', value: 4, row: 3, col: 3 },
+        ],
+        score: 0,
+        moves: 0,
+        timer: 0,
+        elapsedSeconds: 0,
+        isGameOver: false,
+        hasWon: false,
+        hasContinued: false,
+        history: [],
+      })
+    );
+
+    const moveSpy = vi.spyOn(gameLogic, 'moveBoard');
+    const h = setupHookHarness();
+    cleanups.push(h.cleanup);
+
+    // First LEFT move immediately updates displayTiles at t=0 without waiting 110ms
+    act(() => {
+      h.get().handleMove('LEFT');
+    });
+    expect(h.get().displayTiles.find((t) => t.id === 't1')?.col).toBe(0);
+    // Game state commits only after moveDelayMs
+    expect(h.get().gameState.moves).toBe(0);
+    expect(moveSpy.mock.calls.map((c) => c[1])).toEqual(['LEFT']);
+
+    // Rapid queued moves during first transition: UP replaces earlier DOWN
+    act(() => {
+      h.get().handleMove('DOWN');
+      h.get().handleMove('UP');
+    });
+    act(() => {
+      vi.advanceTimersByTime(120);
+    });
+    expect(h.get().gameState.moves).toBe(1);
+    act(() => {
+      vi.advanceTimersByTime(120);
+    });
+    expect(h.get().gameState.moves).toBe(2);
+    expect(moveSpy.mock.calls.map((c) => c[1])).toEqual(['LEFT', 'UP']);
+    expect(
+      h
+        .get()
+        .gameState.replayEvents.map((e) => (e.kind === 'move' ? e.dir : null))
+    ).toEqual(['LEFT', 'UP']);
   });
 });

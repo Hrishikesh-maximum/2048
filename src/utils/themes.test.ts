@@ -13,6 +13,15 @@ import {
   getTileStyle,
 } from './tileColors';
 import { DEFAULT_SETTINGS, sanitizeSettings } from '../hooks/useSettings';
+import {
+  contrastRatio,
+  getMinContrastAcrossBackground,
+  parseHexRgb,
+  pickAccessibleAccentInk,
+  pickReadableInk,
+  relativeLuminance,
+  resolveAccessibleTileColors,
+} from './contrast';
 
 describe('Themes & Settings Utilities', () => {
   it('provides at least 15 distinct curated light and dark themes', () => {
@@ -97,5 +106,32 @@ describe('Themes & Settings Utilities', () => {
     expect(cleaned.animationSpeed).toBe('fast');
     expect(cleaned.autoContinue2048).toBe(true);
     expect(cleaned.showTimer).toBe(DEFAULT_SETTINGS.showTimer);
+  });
+
+  it('derives WCAG-accessible accent ink (>= 4.5:1) and readable gradient/tile ink across all 18 themes', () => {
+    const sampleValues = [2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384];
+    for (const theme of THEMES) {
+      const ink = pickAccessibleAccentInk(theme.accentFrom, theme.pageBg, theme.isDark);
+      const inkRgb = parseHexRgb(ink)!;
+      const pageRgb = parseHexRgb(theme.pageBg)!;
+      expect(contrastRatio(relativeLuminance(inkRgb), relativeLuminance(pageRgb))).toBeGreaterThanOrEqual(4.5);
+
+      for (const value of sampleValues) {
+        const hcStyle = getTileStyle(value, theme.isDark, 4, theme.id, true);
+        const minContrast = getMinContrastAcrossBackground(hcStyle.background, hcStyle.color);
+        expect(minContrast).not.toBeNull();
+        expect(minContrast!).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+
+    // Preserves already-compliant preferred ink instead of forcing #020617/#ffffff
+    expect(pickReadableInk('#ffffff', '#1e293b', 4.5)).toBe('#1e293b');
+    expect(pickReadableInk('#020617', '#e2e8f0', 4.5)).toBe('#e2e8f0');
+
+    // Adjusts conflicting multi-stop gradients where no single ink satisfies >= 4.5:1 across all stops
+    const conflictingGradient = 'linear-gradient(135deg, #ffffff 0%, #000000 100%)';
+    const resolved = resolveAccessibleTileColors(conflictingGradient, '#ffffff', 4.5);
+    expect(resolved.background).not.toBe(conflictingGradient);
+    expect(getMinContrastAcrossBackground(resolved.background, resolved.color)!).toBeGreaterThanOrEqual(4.5);
   });
 });

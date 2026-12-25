@@ -217,4 +217,51 @@ describe('SettingsPage UI & 18 Themes Integration', () => {
     });
     expect(onClearLocalScores).toHaveBeenCalledTimes(1);
   });
+
+  it('requires two-step confirmation before resetting preferences', () => {
+    act(() => {
+      root!.render(
+        <SettingsTestHarness
+          onClose={() => undefined}
+          onExportBackup={() => undefined}
+          onClearLocalScores={() => undefined}
+        />
+      );
+    });
+
+    const activeThemeLabel = Array.from(container.querySelectorAll('p')).find((p) =>
+      p.textContent?.startsWith('Active theme:')
+    )!;
+    const initialActiveTheme = activeThemeLabel.textContent!;
+    const initialPressedTheme = container
+      .querySelector<HTMLButtonElement>('button[aria-pressed="true"]')!
+      .textContent!;
+
+    const cyberBtn = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')
+    ).find((b) => b.textContent?.includes('Cyberpunk Neon'))!;
+    act(() => {
+      cyberBtn.click();
+    });
+    expect(container.textContent).toContain('Active theme: Cyberpunk Neon');
+
+    const resetBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+      (b) => b.textContent?.trim() === 'Reset'
+    )!;
+    act(() => {
+      resetBtn.click();
+    });
+    // First click only arms confirmation without resetting theme
+    expect(resetBtn.textContent).toContain('Confirm Reset?');
+    expect(container.textContent).toContain('Active theme: Cyberpunk Neon');
+
+    act(() => {
+      resetBtn.click();
+    });
+    expect(activeThemeLabel.textContent).toBe(initialActiveTheme);
+    expect(
+      container.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')?.textContent
+    ).toBe(initialPressedTheme);
+    expect(container.textContent).toContain('Preferences restored to defaults');
+  });
 });

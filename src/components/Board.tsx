@@ -48,7 +48,7 @@ interface BoardProps {
   onCancelPowerUp?: () => void;
 }
 
-const HINT_META: Record<Direction, { label: string; Icon: React.FC<{ size?: number; strokeWidth?: number }> }> = {
+const HINT_META: Record<Direction, { label: string; Icon: React.FC<{ size?: number; strokeWidth?: number; className?: string }> }> = {
   UP: { label: 'Up', Icon: ArrowUp },
   DOWN: { label: 'Down', Icon: ArrowDown },
   LEFT: { label: 'Left', Icon: ArrowLeft },
@@ -87,11 +87,29 @@ export const Board: React.FC<BoardProps> = ({
 }) => {
   const boardRef = useRef<HTMLDivElement>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const pointerStartRef = useRef<{ id: number; x: number; y: number } | null>(null);
   const minSwipeDistance = SWIPE_THRESHOLD_PX[swipeSensitivity];
+
+  useEffect(() => {
+    if (activePowerUpTool) {
+      touchStartRef.current = null;
+      pointerStartRef.current = null;
+    }
+  }, [activePowerUpTool]);
 
   useEffect(() => {
     const boardEl = boardRef.current;
     if (!boardEl || activePowerUpTool) return;
+
+    const commitSwipe = (deltaX: number, deltaY: number) => {
+      if (Math.abs(deltaX) > Math.abs(deltaY)) {
+        if (Math.abs(deltaX) > minSwipeDistance) {
+          onMove(deltaX > 0 ? 'RIGHT' : 'LEFT');
+        }
+      } else if (Math.abs(deltaY) > minSwipeDistance) {
+        onMove(deltaY > 0 ? 'DOWN' : 'UP');
+      }
+    };
 
     const handleTouchStart = (e: TouchEvent) => {
       if (e.touches.length !== 1) return;
@@ -113,26 +131,41 @@ export const Board: React.FC<BoardProps> = ({
       const deltaX = touchEnd.clientX - touchStartRef.current.x;
       const deltaY = touchEnd.clientY - touchStartRef.current.y;
       touchStartRef.current = null;
+      commitSwipe(deltaX, deltaY);
+    };
 
-      if (Math.abs(deltaX) > Math.abs(deltaY)) {
-        if (Math.abs(deltaX) > minSwipeDistance) {
-          onMove(deltaX > 0 ? 'RIGHT' : 'LEFT');
-        }
-      } else {
-        if (Math.abs(deltaY) > minSwipeDistance) {
-          onMove(deltaY > 0 ? 'DOWN' : 'UP');
-        }
+    const handlePointerDown = (e: PointerEvent) => {
+      if (e.pointerType === 'touch' || e.button !== 0) return;
+      pointerStartRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    };
+
+    const handlePointerUp = (e: PointerEvent) => {
+      const start = pointerStartRef.current;
+      if (!start || start.id !== e.pointerId || e.pointerType === 'touch') return;
+      pointerStartRef.current = null;
+      commitSwipe(e.clientX - start.x, e.clientY - start.y);
+    };
+
+    const handlePointerCancel = (e: PointerEvent) => {
+      if (pointerStartRef.current?.id === e.pointerId) {
+        pointerStartRef.current = null;
       }
     };
 
     boardEl.addEventListener('touchstart', handleTouchStart, { passive: true });
     boardEl.addEventListener('touchmove', handleTouchMove, { passive: false });
     boardEl.addEventListener('touchend', handleTouchEnd, { passive: true });
+    boardEl.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerCancel);
 
     return () => {
       boardEl.removeEventListener('touchstart', handleTouchStart);
       boardEl.removeEventListener('touchmove', handleTouchMove);
       boardEl.removeEventListener('touchend', handleTouchEnd);
+      boardEl.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerCancel);
     };
   }, [onMove, minSwipeDistance, activePowerUpTool]);
 
@@ -146,77 +179,93 @@ export const Board: React.FC<BoardProps> = ({
   const isFever = comboStreak >= 2;
 
   return (
-    <div className="w-full relative select-none">
-      {/* Power-Up Target Banner */}
-      {activePowerUpTool && (
-        <div
-          className="absolute -top-3 left-1/2 -translate-x-1/2 z-30 inline-flex items-center gap-1.5 pl-3 pr-1.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap shadow-sm"
-          style={{
-            backgroundColor: 'var(--text-primary)',
-            color: 'var(--bg-page)',
-          }}
-        >
-          {activePowerUpTool === 'hammer' ? (
-            <>
-              <Hammer size={13} strokeWidth={1.75} />
-              <span>Tap tile to smash or thaw</span>
-            </>
-          ) : (
-            <>
-              <ArrowLeftRight size={13} strokeWidth={1.75} />
-              <span>
-                {swapFirstTileId ? 'Tap second tile to swap' : 'Tap first tile to swap'}
-              </span>
-            </>
-          )}
-          {onCancelPowerUp && (
-            <button
-              type="button"
-              onClick={onCancelPowerUp}
-              className="w-6 h-6 inline-flex items-center justify-center rounded opacity-80 hover:opacity-100 cursor-pointer"
-              aria-label="Cancel power-up"
-            >
-              <X size={13} />
-            </button>
-          )}
-        </div>
-      )}
+    <div
+      className={
+        showDPad
+          ? 'board-stage board-stage-with-dpad relative select-none'
+          : 'board-stage relative select-none'
+      }
+    >
+      <div className="board-tray-shell w-full min-w-0">
+        {/* Dedicated Fixed-Height Status Strip Above Board (zero overlap, zero vertical layout shift) */}
+        <div className="min-h-7 mb-1.5 flex items-center justify-between gap-1.5">
+          <div className="flex-1 min-w-0 flex items-center gap-1.5 overflow-hidden">
+            {activePowerUpTool ? (
+              <div
+                className="inline-flex items-center gap-1.5 max-w-full min-w-0 pl-2 pr-1 py-1 rounded-lg text-xs font-medium shadow-sm"
+                style={{
+                  backgroundColor: 'var(--text-primary)',
+                  color: 'var(--bg-page)',
+                }}
+                title={
+                  activePowerUpTool === 'hammer'
+                    ? 'Tap tile to smash or thaw'
+                    : swapFirstTileId
+                      ? 'Tap second tile to swap'
+                      : 'Tap first tile to swap'
+                }
+              >
+                {activePowerUpTool === 'hammer' ? (
+                  <>
+                    <Hammer size={13} strokeWidth={1.75} className="shrink-0" />
+                    <span className="truncate">Tap tile to smash</span>
+                  </>
+                ) : (
+                  <>
+                    <ArrowLeftRight size={13} strokeWidth={1.75} className="shrink-0" />
+                    <span className="truncate">
+                      {swapFirstTileId ? 'Tap 2nd tile to swap' : 'Tap 1st tile to swap'}
+                    </span>
+                  </>
+                )}
+                {onCancelPowerUp && (
+                  <button
+                    type="button"
+                    onClick={onCancelPowerUp}
+                    className="w-8 h-8 sm:w-5 sm:h-5 -my-1 shrink-0 inline-flex items-center justify-center rounded opacity-85 hover:opacity-100 cursor-pointer"
+                    aria-label="Cancel power-up"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
+            ) : freezeActive ? (
+              <div
+                className="surface-card inline-flex items-center gap-1.5 max-w-full min-w-0 px-2.5 py-1 rounded-lg text-xs font-medium text-sky-600 dark:text-sky-400"
+                title="Spawn shield active"
+              >
+                <ShieldCheck size={13} strokeWidth={1.75} className="shrink-0" />
+                <span className="truncate">Spawn shield active</span>
+              </div>
+            ) : hintDirection && hintMeta ? (
+              <button
+                type="button"
+                onClick={() => onMove(hintDirection)}
+                className="inline-flex items-center gap-1.5 max-w-full min-w-0 px-2.5 py-1 rounded-lg text-xs font-medium shadow-sm cursor-pointer transition-opacity hover:opacity-90"
+                style={{
+                  backgroundColor: 'var(--text-primary)',
+                  color: 'var(--bg-page)',
+                }}
+                title="Click to make suggested move"
+              >
+                <hintMeta.Icon size={13} strokeWidth={1.75} className="shrink-0" />
+                <span className="truncate">Hint: {hintMeta.label}</span>
+              </button>
+            ) : null}
+          </div>
 
-      {/* Freeze Spawn Active Chip */}
-      {!activePowerUpTool && freezeActive && (
-        <div className="surface-card absolute -top-3 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap text-sky-600 dark:text-sky-400">
-          <ShieldCheck size={13} strokeWidth={1.75} />
-          <span>Spawn shield active</span>
+          <div className="flex items-center justify-end shrink-0">
+            {isFever && (
+              <div
+                className="surface-card inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium tabular-nums whitespace-nowrap"
+                style={{ color: 'var(--accent)' }}
+              >
+                <Flame size={12} strokeWidth={1.75} className="shrink-0" />
+                <span>{comboStreak >= 5 ? 'Combo 5× max' : `Combo ${comboStreak}×`}</span>
+              </div>
+            )}
+          </div>
         </div>
-      )}
-
-      {/* Combo Fever Streak Indicator */}
-      {!activePowerUpTool && !freezeActive && isFever && (
-        <div
-          className="surface-card absolute -top-3 right-3 z-20 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium tabular-nums whitespace-nowrap"
-          style={{ color: 'var(--accent)' }}
-        >
-          <Flame size={12} strokeWidth={1.75} />
-          <span>{comboStreak >= 5 ? 'Combo 5× max' : `Combo ${comboStreak}×`}</span>
-        </div>
-      )}
-
-      {/* Suggested Hint Chip */}
-      {!activePowerUpTool && !freezeActive && hintDirection && hintMeta && (
-        <button
-          type="button"
-          onClick={() => onMove(hintDirection)}
-          className="absolute -top-3 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-medium shadow-sm cursor-pointer transition-opacity hover:opacity-90"
-          style={{
-            backgroundColor: 'var(--text-primary)',
-            color: 'var(--bg-page)',
-          }}
-          title="Click to make suggested move"
-        >
-          <hintMeta.Icon size={13} strokeWidth={1.75} />
-          <span>Hint: {hintMeta.label}</span>
-        </button>
-      )}
 
       {/* Recessed Game Board Tray (touch-none scoped here so below-board scroll still works) */}
       <div
@@ -294,11 +343,13 @@ export const Board: React.FC<BoardProps> = ({
         </div>
       </div>
 
+      </div>
+
       {/* Optional On-Screen Tactile D-Pad */}
       {showDPad && (
         <div
           aria-label="On-screen directional pad"
-          className="mt-3 mx-auto w-48 sm:w-40 grid grid-cols-3 gap-2"
+          className="board-dpad mt-3 mx-auto w-48 sm:w-40 grid grid-cols-3 gap-2"
         >
           <div />
           <button

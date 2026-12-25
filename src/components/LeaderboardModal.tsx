@@ -4,6 +4,7 @@ import type { GridSize } from '../types/game';
 import type { AuthUser, LeaderboardEntry, LeaderboardMode } from '../types/auth';
 import { fetchLeaderboard } from '../utils/api';
 import { getTodayDateKey } from '../utils/gameLogic';
+import { useDialogA11y } from '../utils/dialogA11y';
 
 interface LeaderboardModalProps {
   isOpen: boolean;
@@ -35,11 +36,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   });
   const dialogRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (isOpen) {
-      dialogRef.current?.focus();
-    }
-  }, [isOpen]);
+  useDialogA11y(isOpen, dialogRef);
 
   const dailyDate = getTodayDateKey();
   const effectiveGrid: GridSize = selectedMode === 'daily' ? 4 : selectedGrid;

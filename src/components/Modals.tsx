@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Trophy,
   AlertTriangle,
@@ -11,10 +11,12 @@ import {
   Check,
   Film,
   Swords,
+  Mail,
 } from 'lucide-react';
 import type { GridSize, PlayMode, SpawnMode } from '../types/game';
 import { getWinTarget } from '../utils/gameLogic';
 import { buildShareSummary, copyShareSummary } from '../utils/share';
+import { useDialogA11y } from '../utils/dialogA11y';
 
 interface ModalWrapperProps {
   isOpen: boolean;
@@ -25,11 +27,7 @@ interface ModalWrapperProps {
 const ModalWrapper: React.FC<ModalWrapperProps> = ({ isOpen, onClose, children }) => {
   const dialogRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (isOpen) {
-      dialogRef.current?.focus();
-    }
-  }, [isOpen]);
+  useDialogA11y(isOpen, dialogRef);
 
   if (!isOpen) return null;
 
@@ -164,7 +162,7 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ isOpen, onClose 
                 Controls, Hint &amp; AI Solver
               </p>
               <p className="text-xs leading-relaxed">
-                Slide with <kbd className="keycap">Arrows</kbd> or <kbd className="keycap">WASD</kbd>, touch swipes, or enable the On-Screen D-Pad in Settings. Press <kbd className="keycap">H</kbd> for Hint, <kbd className="keycap">Space</kbd> for AI Solver, <kbd className="keycap">1</kbd>/<kbd className="keycap">2</kbd>/<kbd className="keycap">3</kbd> for Arcade Power-Ups, and <kbd className="keycap">R</kbd> for Replay.
+                Slide with <kbd className="keycap">Arrows</kbd> or <kbd className="keycap">WASD</kbd>, touch swipe, mouse drag, or enable the On-Screen D-Pad in Settings. Press <kbd className="keycap">H</kbd> for Hint, <kbd className="keycap">Shift+Space</kbd> for AI Solver (<kbd className="keycap">Space</kbd> stops), <kbd className="keycap">1</kbd>/<kbd className="keycap">2</kbd>/<kbd className="keycap">3</kbd> for Arcade Power-Ups, and <kbd className="keycap">R</kbd> for Replay.
               </p>
             </div>
           </div>
@@ -236,10 +234,12 @@ interface VictoryModalProps {
   gridSize: GridSize;
   spawnMode: SpawnMode;
   playMode: PlayMode;
+  isLoggedIn?: boolean;
   onContinue: () => void;
   onNewGame: () => void;
   onOpenReplay?: () => void;
   onChallengeFriend?: () => Promise<boolean> | void;
+  onOpenLogin?: () => void;
 }
 
 export const VictoryModal: React.FC<VictoryModalProps> = ({
@@ -251,10 +251,12 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
   gridSize,
   spawnMode,
   playMode,
+  isLoggedIn = true,
   onContinue,
   onNewGame,
   onOpenReplay,
   onChallengeFriend,
+  onOpenLogin,
 }) => {
   const [copied, setCopied] = useState(false);
   const [duelCopied, setDuelCopied] = useState(false);
@@ -409,6 +411,18 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
               <span>Watch Replay &amp; Review Mistakes</span>
             </button>
           )}
+
+          {!isLoggedIn && onOpenLogin && (
+            <button
+              type="button"
+              onClick={onOpenLogin}
+              className="surface-subtle w-full min-h-11 sm:min-h-0 h-11 sm:h-9 px-4 rounded-lg font-medium hover:bg-[var(--surface-raised)] transition-colors cursor-pointer flex items-center justify-center gap-2 text-xs"
+              style={{ color: 'var(--accent)' }}
+            >
+              <Mail size={14} strokeWidth={1.6} />
+              <span>Sign in with Gmail to save score globally</span>
+            </button>
+          )}
         </div>
       </div>
     </ModalWrapper>
@@ -427,11 +441,13 @@ interface GameOverModalProps {
   gridSize: GridSize;
   spawnMode: SpawnMode;
   playMode: PlayMode;
+  isLoggedIn?: boolean;
   canUndo: boolean;
   onUndo: () => void;
   onNewGame: () => void;
   onOpenReplay?: () => void;
   onChallengeFriend?: () => Promise<boolean> | void;
+  onOpenLogin?: () => void;
 }
 
 export const GameOverModal: React.FC<GameOverModalProps> = ({
@@ -445,11 +461,13 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   gridSize,
   spawnMode,
   playMode,
+  isLoggedIn = true,
   canUndo,
   onUndo,
   onNewGame,
   onOpenReplay,
   onChallengeFriend,
+  onOpenLogin,
 }) => {
   const [copied, setCopied] = useState(false);
   const [duelCopied, setDuelCopied] = useState(false);
@@ -609,6 +627,18 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
             >
               <RotateCcw size={14} strokeWidth={1.6} />
               <span>Undo Last Move &amp; Continue</span>
+            </button>
+          )}
+
+          {!isLoggedIn && onOpenLogin && (
+            <button
+              type="button"
+              onClick={onOpenLogin}
+              className="surface-subtle w-full min-h-11 sm:min-h-0 h-11 sm:h-9 px-4 rounded-lg font-medium hover:bg-[var(--surface-raised)] transition-colors cursor-pointer flex items-center justify-center gap-2 text-xs"
+              style={{ color: 'var(--accent)' }}
+            >
+              <Mail size={14} strokeWidth={1.6} />
+              <span>Sign in with Gmail to save score globally</span>
             </button>
           )}
         </div>

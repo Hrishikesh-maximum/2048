@@ -15,6 +15,7 @@ import type {
   CompactTileSnapshot,
   GridCell,
   GridSize,
+  MistakeFinding,
   ReplayEvent,
   SpawnMode,
 } from '../types/game';
@@ -27,6 +28,7 @@ import {
   getTileStyle,
 } from '../utils/tileColors';
 import { formatTileDisplay } from '../utils/tileSkins';
+import { useDialogA11y } from '../utils/dialogA11y';
 
 interface ReplayAndMistakesModalProps {
   isOpen: boolean;
@@ -65,13 +67,10 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
   const [frameIndex, setFrameIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [speedMultiplier, setSpeedMultiplier] = useState<1 | 2 | 4 | 8>(2);
+  const [inspectedMistake, setInspectedMistake] = useState<MistakeFinding | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (isOpen) {
-      dialogRef.current?.focus();
-    }
-  }, [isOpen]);
+  useDialogA11y(isOpen, dialogRef);
 
   const frames = useMemo(() => {
     if (!isOpen) return [];
@@ -85,6 +84,33 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
 
   const maxFrameIdx = Math.max(0, frames.length - 1);
   const safeFrameIndex = Math.min(frameIndex, maxFrameIdx);
+
+  useEffect(() => {
+    if (!isOpen || tab !== 'replay') return;
+    const handleReplayKeys = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        setIsPlaying(false);
+        setInspectedMistake(null);
+        setFrameIndex((p) => Math.max(0, p - 1));
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        setIsPlaying(false);
+        setInspectedMistake(null);
+        setFrameIndex((p) => Math.min(maxFrameIdx, p + 1));
+      } else if (e.key === ' ') {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag === 'BUTTON' || tag === 'INPUT') return;
+        e.preventDefault();
+        if (maxFrameIdx === 0) return;
+        setInspectedMistake(null);
+        if (safeFrameIndex >= maxFrameIdx) setFrameIndex(0);
+        setIsPlaying((p) => !p);
+      }
+    };
+    window.addEventListener('keydown', handleReplayKeys);
+    return () => window.removeEventListener('keydown', handleReplayKeys);
+  }, [isOpen, tab, maxFrameIdx, safeFrameIndex]);
 
   useEffect(() => {
     if (!isOpen || !isPlaying || maxFrameIdx === 0) return;
@@ -165,11 +191,20 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
         style={{
           background: style.background,
           color: style.color,
-          border: style.border,
+          border: tile.isNew ? `2px solid ${activeTheme.accentFrom}` : style.border,
           boxShadow: tile.frozen ? 'inset 0 0 0 2px #38bdf8' : undefined,
         }}
       >
         <span>{display.main}</span>
+        {tile.isNew && (
+          <span
+            className="absolute bottom-0.5 right-0.5 px-1 rounded text-[8px] font-bold leading-none"
+            style={{ backgroundColor: activeTheme.accentFrom, color: activeTheme.isDark ? '#0f172a' : '#ffffff' }}
+            title="Newly spawned tile"
+          >
+            +
+          </span>
+        )}
         {tile.frozen && (
           <Snowflake size={9} className="absolute top-0.5 right-0.5 text-sky-300" />
         )}
@@ -288,6 +323,18 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
                   </span>
                 </div>
 
+                {inspectedMistake && inspectedMistake.moveNumber - 1 === safeFrameIndex && (
+                  <div className="px-3 py-2 rounded-xl bg-amber-500/12 border border-amber-500/30 text-xs flex items-center justify-between gap-2">
+                    <span style={{ color: 'var(--text-primary)' }}>
+                      Played <strong className="text-red-500">{inspectedMistake.playedDir}</strong> · AI preferred{' '}
+                      <strong className="text-emerald-600 dark:text-emerald-400">{inspectedMistake.bestDir}</strong>
+                    </span>
+                    <span className="font-mono text-[11px] font-semibold tabular-nums shrink-0" style={{ color: 'var(--accent)' }}>
+                      -{inspectedMistake.evalDelta}
+                    </span>
+                  </div>
+                )}
+
                 {/* Mini Replay Board */}
                 <div
                   className={`w-full max-w-[280px] mx-auto grid gap-1.5 p-2.5 ${boardRadius}`}
@@ -311,10 +358,11 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
                   value={safeFrameIndex}
                   onChange={(e) => {
                     setIsPlaying(false);
+                    setInspectedMistake(null);
                     setFrameIndex(Number(e.target.value));
                   }}
                   aria-label="Replay timeline position"
-                  className="w-full cursor-pointer"
+                  className="touch-range w-full cursor-pointer"
                   style={{ accentColor: activeTheme.accentFrom }}
                 />
 
@@ -325,10 +373,11 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
                       type="button"
                       onClick={() => {
                         setIsPlaying(false);
+                        setInspectedMistake(null);
                         setFrameIndex((p) => Math.max(0, p - 1));
                       }}
                       disabled={safeFrameIndex === 0}
-                      className="surface-raised w-9 h-9 inline-flex items-center justify-center rounded-lg disabled:opacity-40 cursor-pointer"
+                      className="surface-raised w-11 h-11 sm:w-9 sm:h-9 inline-flex items-center justify-center rounded-lg disabled:opacity-40 cursor-pointer"
                       style={{ color: 'var(--text-primary)' }}
                       aria-label="Previous move"
                     >
@@ -338,13 +387,14 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
                     <button
                       type="button"
                       onClick={() => {
+                        setInspectedMistake(null);
                         if (safeFrameIndex >= maxFrameIdx) {
                           setFrameIndex(0);
                         }
                         setIsPlaying((p) => !p);
                       }}
                       disabled={maxFrameIdx === 0}
-                      className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg text-xs font-medium hover:opacity-90 disabled:opacity-40 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 h-11 sm:h-9 px-4 sm:px-3.5 rounded-lg text-xs font-medium hover:opacity-90 disabled:opacity-40 cursor-pointer"
                       style={{
                         backgroundColor: 'var(--text-primary)',
                         color: 'var(--bg-page)',
@@ -358,10 +408,11 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
                       type="button"
                       onClick={() => {
                         setIsPlaying(false);
+                        setInspectedMistake(null);
                         setFrameIndex((p) => Math.min(maxFrameIdx, p + 1));
                       }}
                       disabled={safeFrameIndex >= maxFrameIdx}
-                      className="surface-raised w-9 h-9 inline-flex items-center justify-center rounded-lg disabled:opacity-40 cursor-pointer"
+                      className="surface-raised w-11 h-11 sm:w-9 sm:h-9 inline-flex items-center justify-center rounded-lg disabled:opacity-40 cursor-pointer"
                       style={{ color: 'var(--text-primary)' }}
                       aria-label="Next move"
                     >
@@ -437,10 +488,11 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
                     type="button"
                     onClick={() => {
                       setIsPlaying(false);
+                      setInspectedMistake(mistake);
                       setFrameIndex(Math.max(0, mistake.moveNumber - 1));
                       setTab('replay');
                     }}
-                    className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg text-xs font-medium shrink-0 hover:opacity-90 cursor-pointer"
+                    className="inline-flex items-center gap-1 h-9 sm:h-8 px-3 sm:px-2.5 rounded-lg text-xs font-medium shrink-0 hover:opacity-90 cursor-pointer"
                     style={{
                       backgroundColor: 'var(--text-primary)',
                       color: 'var(--bg-page)',

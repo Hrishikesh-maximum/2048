@@ -31,7 +31,7 @@ export function buildShareSummary(params: {
   const url =
     typeof window !== 'undefined' && window.location?.origin
       ? window.location.origin
-      : 'https://2048-game-soulbeast.vercel.app';
+      : 'https://2048-online-leaderboard.vercel.app';
 
   return [
     `🎮 2048 Modern (${params.gridSize}×${params.gridSize} • ${modeLabel})`,

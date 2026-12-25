@@ -51,6 +51,8 @@ describe('Game-Focused Header, Controls & Menu Accessibility', () => {
     }
     container.remove();
     vi.doUnmock('../utils/api');
+    vi.doUnmock('./LeaderboardModal');
+    vi.doUnmock('../utils/replayAndAnalysis');
     vi.unstubAllGlobals();
     vi.resetModules();
   });
@@ -375,5 +377,540 @@ describe('Game-Focused Header, Controls & Menu Accessibility', () => {
     expect(fibTab.getAttribute('aria-pressed')).toBe('true');
     expect(container.querySelector('[aria-label="Fibonacci mode board preview"]')).not.toBeNull();
     expect(container.textContent).toContain('2584');
+  });
+
+  it('traps Tab focus inside dialogs, restores focus on close, and guards Space AI auto-pilot', async () => {
+    vi.doMock('../utils/api', () => ({
+      fetchSession: vi.fn().mockResolvedValue({ ok: true, user: null }),
+      loginWithGmail: vi.fn(),
+      logoutSession: vi.fn().mockResolvedValue(undefined),
+      fetchLeaderboard: vi.fn().mockResolvedValue({ ok: true, leaderboard: [] }),
+      submitHighscore: vi.fn().mockResolvedValue({ ok: true }),
+      fetchPlayerStats: vi.fn().mockResolvedValue({ ok: false }),
+      syncPlayerStats: vi.fn().mockResolvedValue({ ok: true }),
+      fetchCloudProfile: vi.fn().mockResolvedValue({ ok: false }),
+      syncCloudProfile: vi.fn().mockResolvedValue({ ok: true }),
+    }));
+
+    const { default: App } = await import('../App');
+
+    await act(async () => {
+      root!.render(<App />);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // Plain Space without Shift does not start AI Auto-Pilot
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+    });
+    expect(container.textContent).not.toContain('Stop AI');
+
+    // Opening Replay dialog via shortcut focuses dialog and traps Tab inside
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true }));
+    });
+    const dialog = container.querySelector<HTMLDivElement>('[role="dialog"]')!;
+    expect(dialog).not.toBeNull();
+    expect(document.activeElement).toBe(dialog);
+
+    const dialogFocusables = Array.from(
+      dialog.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled])')
+    );
+    expect(dialogFocusables.length).toBeGreaterThan(1);
+
+    // Shift+Tab from dialog root wraps to last focusable element inside modal
+    act(() => {
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true })
+      );
+    });
+    expect(document.activeElement).toBe(dialogFocusables[dialogFocusables.length - 1]);
+
+    // Closing dialog dismisses cleanly
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+
+    // Opening and closing full-screen Settings restores focus back to Open Settings trigger
+    const settingsBtn = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Open Settings"]'
+    )!;
+    await act(async () => {
+      settingsBtn.focus();
+      settingsBtn.click();
+      await vi.dynamicImportSettled();
+    });
+    const backBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+      b.textContent?.includes('Back to Game')
+    );
+    expect(backBtn).toBeDefined();
+    act(() => {
+      backBtn!.click();
+    });
+    expect(document.activeElement).toBe(
+      container.querySelector<HTMLButtonElement>('button[aria-label="Open Settings"]')
+    );
+  });
+
+  it('clears pointerStartRef when activePowerUpTool engages while preserving drags across ordinary rebinds, avoids inline 285px subtraction, and keeps status badges non-overlapping', async () => {
+    const { Board } = await import('./Board');
+    const makePointerEvent = (
+      type: string,
+      opts: { pointerId: number; clientX: number; clientY: number; button?: number; pointerType?: string }
+    ) => {
+      const ev = new Event(type, { bubbles: true, cancelable: true });
+      return Object.assign(ev, {
+        pointerId: opts.pointerId,
+        clientX: opts.clientX,
+        clientY: opts.clientY,
+        button: opts.button ?? 0,
+        pointerType: opts.pointerType ?? 'mouse',
+      });
+    };
+
+    const onMove1 = vi.fn();
+    const onMove2 = vi.fn();
+    const onMove3 = vi.fn();
+    const baseTiles = [{ id: 't1', value: 2, row: 0, col: 0 }];
+
+    act(() => {
+      root!.render(
+        <Board
+          tiles={baseTiles}
+          isDark={false}
+          gridSize={4}
+          hintDirection={null}
+          onMove={onMove1}
+          comboStreak={4}
+          showDPad={true}
+          activePowerUpTool={null}
+        />
+      );
+    });
+
+    const stage = container.querySelector<HTMLDivElement>('.board-stage-with-dpad');
+    expect(stage).not.toBeNull();
+    expect(stage!.style.maxWidth).toBe('');
+
+    const boardTray = container.querySelector<HTMLDivElement>('[class*="aspect-square"]')!;
+    act(() => {
+      boardTray.dispatchEvent(
+        makePointerEvent('pointerdown', { pointerId: 1, clientX: 15, clientY: 15 })
+      );
+    });
+
+    // Rebinding onMove while tracking remains enabled preserves active drag
+    act(() => {
+      root!.render(
+        <Board
+          tiles={baseTiles}
+          isDark={false}
+          gridSize={4}
+          hintDirection={null}
+          onMove={onMove2}
+          comboStreak={4}
+          showDPad={true}
+          activePowerUpTool={null}
+        />
+      );
+    });
+    act(() => {
+      window.dispatchEvent(
+        makePointerEvent('pointerup', { pointerId: 1, clientX: 120, clientY: 15 })
+      );
+    });
+    expect(onMove2).toHaveBeenCalledWith('RIGHT');
+
+    // Enabling activePowerUpTool cancels/clears pointerStartRef so stale coords cannot fire later
+    act(() => {
+      boardTray.dispatchEvent(
+        makePointerEvent('pointerdown', { pointerId: 2, clientX: 15, clientY: 15 })
+      );
+    });
+    act(() => {
+      root!.render(
+        <Board
+          tiles={baseTiles}
+          isDark={false}
+          gridSize={4}
+          hintDirection={null}
+          onMove={onMove3}
+          comboStreak={4}
+          showDPad={true}
+          activePowerUpTool="hammer"
+          onCancelPowerUp={() => undefined}
+        />
+      );
+    });
+
+    // Status strip keeps armed power-up badge shrinkable next to Combo badge without whitespace-nowrap collisions
+    const hammerText = Array.from(container.querySelectorAll('span')).find((el) =>
+      el.textContent?.includes('Tap tile to smash')
+    );
+    expect(hammerText).toBeDefined();
+    expect(hammerText!.className).toContain('truncate');
+    expect(hammerText!.parentElement!.className).not.toContain('whitespace-nowrap');
+    expect(container.textContent).toContain('Combo 4×');
+
+    act(() => {
+      root!.render(
+        <Board
+          tiles={baseTiles}
+          isDark={false}
+          gridSize={4}
+          hintDirection={null}
+          onMove={onMove3}
+          comboStreak={4}
+          showDPad={true}
+          activePowerUpTool={null}
+        />
+      );
+    });
+    act(() => {
+      window.dispatchEvent(
+        makePointerEvent('pointerup', { pointerId: 2, clientX: 150, clientY: 15 })
+      );
+    });
+    expect(onMove3).not.toHaveBeenCalled();
+  });
+
+  it('skips controls hidden by ancestor wrappers in Header focus trap', () => {
+    const styleEl = document.createElement('style');
+    styleEl.textContent = '.sm\\:hidden { display: none !important; }';
+    container.appendChild(styleEl);
+
+    const mountNode = document.createElement('div');
+    container.appendChild(mountNode);
+    const localRoot = createRoot(mountNode);
+
+    act(() => {
+      localRoot.render(
+        <Header
+          score={0}
+          bestScore={0}
+          scorePopups={[]}
+          gridSize={4}
+          spawnMode="progressive"
+          playMode="standard"
+          dailyDate="2026-12-21"
+          duel={null}
+          onChangeGridSize={() => undefined}
+          onChangeSpawnMode={() => undefined}
+          onToggleDaily={() => undefined}
+          onChallengeFriend={() => undefined}
+        />
+      );
+    });
+
+    const trigger = mountNode.querySelector<HTMLButtonElement>(
+      'button[aria-label="Choose board size and game mode"]'
+    )!;
+    act(() => {
+      trigger.click();
+    });
+
+    const dialog = mountNode.querySelector<HTMLDivElement>(
+      '[aria-label="Board size and mode selector"]'
+    )!;
+    const hiddenMobileClose = dialog.querySelector<HTMLButtonElement>(
+      'button[aria-label="Close board selector"]'
+    )!;
+    expect(hiddenMobileClose).not.toBeNull();
+
+    const firstVisibleBtn = Array.from(dialog.querySelectorAll<HTMLButtonElement>('button')).find(
+      (b) => b.textContent?.includes('4×4')
+    )!;
+    const challengeBtn = Array.from(dialog.querySelectorAll<HTMLButtonElement>('button')).find(
+      (b) => b.textContent?.includes('Friend Duel')
+    )!;
+
+    act(() => {
+      challengeBtn.focus();
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+    });
+    expect(document.activeElement).toBe(firstVisibleBtn);
+
+    act(() => {
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true })
+      );
+    });
+    expect(document.activeElement).toBe(challengeBtn);
+
+    act(() => {
+      localRoot.unmount();
+    });
+  });
+
+  it('clears inspectedMistake on Space playback, isolates stacked dialog Tab traps, and enforces >=44px mobile hit areas on Victory/GameOver sign-in buttons', async () => {
+    vi.doMock('../utils/replayAndAnalysis', async () => {
+      const actual = await vi.importActual<typeof import('../utils/replayAndAnalysis')>(
+        '../utils/replayAndAnalysis'
+      );
+      return {
+        ...actual,
+        analyzeTopMistakes: () => [
+          {
+            moveNumber: 1,
+            playedDir: 'DOWN' as const,
+            bestDir: 'LEFT' as const,
+            evalDelta: 25,
+            scoreBefore: 0,
+            tilesBefore: [],
+          },
+        ],
+      };
+    });
+
+    const { VictoryModal, GameOverModal } = await import('./Modals');
+    const { ReplayAndMistakesModal } = await import('./ReplayAndMistakesModal');
+    const { getThemeById } = await import('../utils/themes');
+    const React = await import('react');
+
+    const Harness: React.FC = () => {
+      const [replayOpen, setReplayOpen] = React.useState(false);
+      return (
+        <>
+          <VictoryModal
+            isOpen={true}
+            score={2048}
+            biggestTile={2048}
+            moves={120}
+            timer={90}
+            gridSize={4}
+            spawnMode="progressive"
+            playMode="standard"
+            isLoggedIn={false}
+            onContinue={() => undefined}
+            onNewGame={() => undefined}
+            onOpenReplay={() => setReplayOpen(true)}
+            onOpenLogin={() => undefined}
+          />
+          <GameOverModal
+            isOpen={false}
+            score={1024}
+            bestScore={2048}
+            biggestTile={1024}
+            moves={80}
+            timer={60}
+            gridSize={4}
+            spawnMode="progressive"
+            playMode="standard"
+            isLoggedIn={false}
+            canUndo={false}
+            onUndo={() => undefined}
+            onNewGame={() => undefined}
+            onOpenLogin={() => undefined}
+          />
+          <ReplayAndMistakesModal
+            isOpen={replayOpen}
+            onClose={() => setReplayOpen(false)}
+            initialTiles={[
+              { v: 2, r: 0, c: 0 },
+              { v: 2, r: 0, c: 1 },
+            ]}
+            replayEvents={[{ kind: 'move', dir: 'DOWN', scoreAfter: 0 }]}
+            gridSize={4}
+            spawnMode="progressive"
+            activeTheme={getThemeById('classic-light')}
+            tileShape="rounded"
+            tileFont="sans"
+            tileSkin="numbers"
+            highContrast={false}
+          />
+        </>
+      );
+    };
+
+    act(() => {
+      root!.render(<Harness />);
+    });
+
+    const victorySignInBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+      (b) => b.textContent?.includes('Sign in with Gmail to save score globally')
+    )!;
+    expect(victorySignInBtn.className).toContain('min-h-11');
+
+    const replayTrigger = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+      (b) => b.textContent?.includes('Watch Replay & Review Mistakes')
+    )!;
+    act(() => {
+      replayTrigger.click();
+    });
+
+    const dialogs = container.querySelectorAll<HTMLDivElement>('[role="dialog"]');
+    expect(dialogs.length).toBe(2);
+    const replayDialog = dialogs[1];
+    expect(document.activeElement).toBe(replayDialog);
+
+    // Tab inside topmost Replay modal stays inside Replay modal instead of fighting Victory modal's trap
+    const replayFocusables = Array.from(
+      replayDialog.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled])')
+    );
+    const lastReplayFocusable = replayFocusables[replayFocusables.length - 1];
+    act(() => {
+      lastReplayFocusable.focus();
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+    });
+    expect(document.activeElement).toBe(replayFocusables[0]);
+
+    // Switch to Mistake Review tab and click Inspect
+    const mistakeTabBtn = Array.from(replayDialog.querySelectorAll<HTMLButtonElement>('button')).find(
+      (b) => b.textContent?.includes('Mistake Review')
+    )!;
+    act(() => {
+      mistakeTabBtn.click();
+    });
+    const inspectBtn = Array.from(replayDialog.querySelectorAll<HTMLButtonElement>('button')).find(
+      (b) => b.textContent?.includes('Inspect')
+    )!;
+    act(() => {
+      inspectBtn.click();
+    });
+    expect(replayDialog.textContent).toContain('AI preferred LEFT');
+
+    // Space toggles playback cleanly AND clears inspectedMistake banner
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+    });
+    expect(replayDialog.textContent).not.toContain('AI preferred LEFT');
+    expect(replayDialog.textContent).toContain('Pause');
+
+    // Closing Replay removes top stack entry so VictoryModal can still focus/handle Tab
+    act(() => {
+      replayDialog.querySelector<HTMLButtonElement>('button[aria-label="Close modal"]')!.click();
+    });
+    expect(container.querySelectorAll('[role="dialog"]').length).toBe(1);
+
+    // Also confirm GameOverModal sign-in button uses min-h-11
+    act(() => {
+      root!.render(
+        <GameOverModal
+          isOpen={true}
+          score={1024}
+          bestScore={2048}
+          biggestTile={1024}
+          moves={80}
+          timer={60}
+          gridSize={4}
+          spawnMode="progressive"
+          playMode="standard"
+          isLoggedIn={false}
+          canUndo={false}
+          onUndo={() => undefined}
+          onNewGame={() => undefined}
+          onOpenLogin={() => undefined}
+        />
+      );
+    });
+    const gameOverSignInBtn = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('button')
+    ).find((b) => b.textContent?.includes('Sign in with Gmail to save score globally'))!;
+    expect(gameOverSignInBtn.className).toContain('min-h-11');
+  });
+
+  it('gives ModalSuspenseFallback dialog focus containment & restoration and enforces >=44px mobile hit targets on rail toggle', async () => {
+    let resolveLeaderboardModule!: () => void;
+    const leaderboardPromise = new Promise<{ LeaderboardModal: React.FC<{ isOpen: boolean; onClose: () => void }> }>(
+      (resolve) => {
+        resolveLeaderboardModule = () =>
+          resolve({
+            LeaderboardModal: ({ onClose }) => (
+              <div role="dialog" aria-modal="true" aria-label="Global Highscores Modal" tabIndex={-1}>
+                <button type="button" onClick={onClose}>
+                  Close Highscores
+                </button>
+              </div>
+            ),
+          });
+      }
+    );
+
+    vi.doMock('./LeaderboardModal', () => leaderboardPromise);
+    vi.doMock('../utils/api', () => ({
+      fetchSession: vi.fn().mockResolvedValue({ ok: true, user: null }),
+      loginWithGmail: vi.fn(),
+      logoutSession: vi.fn().mockResolvedValue(undefined),
+      fetchLeaderboard: vi.fn().mockResolvedValue({ ok: true, leaderboard: [] }),
+      submitHighscore: vi.fn().mockResolvedValue({ ok: true }),
+      fetchPlayerStats: vi.fn().mockResolvedValue({ ok: false }),
+      syncPlayerStats: vi.fn().mockResolvedValue({ ok: true }),
+      fetchCloudProfile: vi.fn().mockResolvedValue({ ok: false }),
+      syncCloudProfile: vi.fn().mockResolvedValue({ ok: true }),
+    }));
+
+    const { default: App } = await import('../App');
+
+    await act(async () => {
+      root!.render(<App />);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // Mobile side-rail toggle has >= 44px mobile touch height
+    const railToggle = container.querySelector<HTMLButtonElement>('aside button[aria-expanded]');
+    expect(railToggle).not.toBeNull();
+    expect(railToggle!.className).toContain('min-h-11');
+
+    // Focus and open Leaderboard while lazy chunk is suspended
+    const leaderboardBtn = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Global Highscores"]'
+    )!;
+    act(() => {
+      leaderboardBtn.focus();
+      leaderboardBtn.click();
+    });
+
+    const loadingDialog = container.querySelector<HTMLDivElement>(
+      '[role="dialog"][aria-label="Loading Global Highscores"]'
+    );
+    expect(loadingDialog).not.toBeNull();
+    expect(loadingDialog!.querySelector('[role="status"]')?.textContent).toContain(
+      'Loading Global Highscores'
+    );
+    expect(document.activeElement).toBe(loadingDialog);
+
+    // Tab wraps within the loading dialog
+    const loadingCloseBtn = loadingDialog!.querySelector<HTMLButtonElement>(
+      'button[aria-label="Close"]'
+    )!;
+    expect(loadingCloseBtn.className).toContain('min-w-11');
+    expect(loadingCloseBtn.className).toContain('min-h-11');
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+    });
+    expect(document.activeElement).toBe(loadingCloseBtn);
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+    });
+    expect(document.activeElement).toBe(loadingCloseBtn);
+
+    // Escape closes suspended dialog and restores focus back to Leaderboard trigger
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(
+      container.querySelector('[role="dialog"][aria-label="Loading Global Highscores"]')
+    ).toBeNull();
+    expect(document.activeElement).toBe(leaderboardBtn);
+
+    // Opening again and resolving module cleanly swaps fallback for loaded Leaderboard dialog
+    act(() => {
+      leaderboardBtn.click();
+    });
+    expect(
+      container.querySelector('[role="dialog"][aria-label="Loading Global Highscores"]')
+    ).not.toBeNull();
+
+    await act(async () => {
+      resolveLeaderboardModule();
+      await leaderboardPromise;
+      await Promise.resolve();
+    });
+    expect(
+      container.querySelector('[role="dialog"][aria-label="Global Highscores Modal"]')
+    ).not.toBeNull();
   });
 });

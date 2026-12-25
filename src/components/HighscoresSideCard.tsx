@@ -8,6 +8,8 @@ interface HighscoresSideCardProps {
   gridSize: GridSize;
   mode: LeaderboardMode;
   offline: boolean;
+  isLocalOnlyMode?: boolean;
+  activeModeLabel?: string;
   onOpenLeaderboard: () => void;
 }
 
@@ -16,6 +18,8 @@ export const HighscoresSideCard: React.FC<HighscoresSideCardProps> = ({
   gridSize,
   mode,
   offline,
+  isLocalOnlyMode = false,
+  activeModeLabel,
   onOpenLeaderboard,
 }) => {
   const title =
@@ -23,17 +27,17 @@ export const HighscoresSideCard: React.FC<HighscoresSideCardProps> = ({
       ? 'Daily top'
       : mode === 'classic'
       ? `Classic ${gridSize}×${gridSize}`
-      : `Top ${gridSize}×${gridSize}`;
+      : `Modern ${gridSize}×${gridSize}`;
 
   return (
     <section
       aria-label="Top highscores"
       className="surface-card w-full rounded-2xl p-3.5"
     >
-      <div className="flex items-center justify-between gap-2 mb-2.5">
-        <div className="flex items-center gap-1.5">
-          <Trophy size={14} strokeWidth={1.6} style={{ color: 'var(--text-muted)' }} />
-          <span className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
+      <div className="flex items-center justify-between gap-2 mb-2">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <Trophy size={14} strokeWidth={1.6} className="shrink-0" style={{ color: 'var(--text-muted)' }} />
+          <span className="text-xs font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
             {title}
           </span>
         </div>
@@ -41,13 +45,19 @@ export const HighscoresSideCard: React.FC<HighscoresSideCardProps> = ({
         <button
           type="button"
           onClick={onOpenLeaderboard}
-          className="inline-flex items-center gap-0.5 text-xs font-medium hover:underline cursor-pointer"
+          className="inline-flex items-center gap-0.5 min-h-10 sm:min-h-0 px-2 -mr-2 sm:px-0 sm:mr-0 text-xs font-medium hover:underline cursor-pointer shrink-0"
           style={{ color: 'var(--text-secondary)' }}
         >
           <span>View all</span>
           <ChevronRight size={13} strokeWidth={1.6} />
         </button>
       </div>
+
+      {isLocalOnlyMode && activeModeLabel && (
+        <p className="text-[11px] mb-2 leading-snug" style={{ color: 'var(--text-muted)' }}>
+          {activeModeLabel} saves locally · Global ranks cover Modern, Classic &amp; Daily.
+        </p>
+      )}
 
       {offline ? (
         <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>

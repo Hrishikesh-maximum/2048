@@ -195,7 +195,7 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
       </header>
 
       {/* Main Two-Column Stage: Left Showcase & Ranks | Right Sign-In Gate */}
-      <main className="w-full max-w-[920px] my-auto py-4 grid grid-cols-1 md:grid-cols-[1.08fr_0.92fr] gap-6 items-start md:items-center">
+      <main className="w-full max-w-[920px] my-2 md:my-auto py-3 md:py-4 grid grid-cols-1 md:grid-cols-[1.08fr_0.92fr] gap-5 md:gap-6 items-start md:items-center">
         {/* Left Column (desktop): Tactile Game Preview + Live Highscores */}
         <div className="order-2 md:order-1 flex flex-col gap-4">
           {/* Interactive Board Craft Showcase */}

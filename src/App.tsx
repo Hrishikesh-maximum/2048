@@ -18,6 +18,7 @@ import {
   Moon,
   HelpCircle,
   X,
+  ChevronDown,
 } from 'lucide-react';
 import { useGame } from './hooks/useGame';
 import { useStats } from './hooks/useStats';
@@ -69,6 +70,9 @@ import { GmailLoginPage } from './components/GmailLoginPage';
 import { StatsModal } from './components/StatsModal';
 import { AchievementsModal } from './components/AchievementsModal';
 import { ReplayAndMistakesModal } from './components/ReplayAndMistakesModal';
+import { ChunkErrorBoundary } from './components/ErrorBoundary';
+import { pickReadableInk } from './utils/contrast';
+import { useDialogA11y } from './utils/dialogA11y';
 
 const SettingsPage = lazy(() =>
   import('./components/SettingsPage').then((m) => ({ default: m.SettingsPage }))
@@ -83,7 +87,64 @@ import {
   GameOverModal,
 } from './components/Modals';
 
-const STORAGE_KEY_GUEST = '2048_guest_mode';
+const SuspenseFallback: React.FC<{ label?: string }> = ({ label = 'Loading…' }) => (
+  <div
+    role="status"
+    className="min-h-dvh flex items-center justify-center text-xs font-medium"
+    style={{ background: 'var(--bg-page)', color: 'var(--text-muted)' }}
+  >
+    <span className="surface-card px-4 py-2 rounded-xl">{label}</span>
+  </div>
+);
+
+const ModalSuspenseFallback: React.FC<{ onClose: () => void; label?: string }> = ({
+  onClose,
+  label = 'Loading…',
+}) => {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogA11y(true, dialogRef);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onClose]);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 animate-modal-backdrop"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={label}
+        tabIndex={-1}
+        className="surface-card px-5 py-3 rounded-xl text-xs font-medium outline-none flex items-center gap-2.5"
+        style={{ color: 'var(--text-muted)', boxShadow: 'var(--modal-shadow)' }}
+      >
+        <span role="status">{label}</span>
+        <button
+          type="button"
+          onClick={onClose}
+          className="min-w-11 min-h-11 w-11 h-11 sm:min-w-0 sm:min-h-0 sm:w-6 sm:h-6 inline-flex items-center justify-center rounded-lg hover:bg-[var(--surface-raised)] cursor-pointer"
+          style={{ color: 'var(--text-secondary)' }}
+          aria-label="Close"
+        >
+          <X size={14} />
+        </button>
+      </div>
+    </div>
+  );
+};
 
 export const App: React.FC = () => {
   const {
@@ -100,14 +161,8 @@ export const App: React.FC = () => {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [hydratedUserId, setHydratedUserId] = useState<number | null>(null);
   const activeLoginSeqRef = useRef(0);
-  const [isGuest, setIsGuest] = useState<boolean>(() => {
-    try {
-      return sessionStorage.getItem(STORAGE_KEY_GUEST) === 'true';
-    } catch {
-      return false;
-    }
-  });
-  const [authChecked, setAuthChecked] = useState(false);
+  const [isLoginOpen, setIsLoginOpen] = useState(false);
+  const [isMobileRailOpen, setIsMobileRailOpen] = useState(false);
 
   const [sideLeaderboard, setSideLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [dbOffline, setDbOffline] = useState(false);
@@ -239,6 +294,7 @@ export const App: React.FC = () => {
   }, []);
 
   const isAnyOverlayOpen =
+    isLoginOpen ||
     isSettingsOpen ||
     isConfirmRestartOpen ||
     isHowToPlayOpen ||
@@ -250,6 +306,7 @@ export const App: React.FC = () => {
 
   const {
     gameState,
+    displayTiles,
     gridSize,
     spawnMode,
     playMode,
@@ -274,6 +331,7 @@ export const App: React.FC = () => {
     startDuel,
     exitDuel,
     activatePowerUp,
+    cancelPowerUp,
     handleTileClick,
     requestHint,
     toggleAutoPlay,
@@ -362,7 +420,6 @@ export const App: React.FC = () => {
       } else {
         setHydratedUserId(null);
       }
-      setAuthChecked(true);
     });
     return () => {
       cancelled = true;
@@ -376,8 +433,6 @@ export const App: React.FC = () => {
   }, [leaderboardGridSize, activeLeaderboardMode, dailyDate]);
 
   useEffect(() => {
-    if (!authChecked) return;
-    if (!user && !isGuest) return;
     let cancelled = false;
     fetchLeaderboard(leaderboardGridSize, activeLeaderboardMode, dailyDate).then((res) => {
       if (cancelled) return;
@@ -387,7 +442,7 @@ export const App: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [authChecked, user, isGuest, leaderboardGridSize, activeLeaderboardMode, dailyDate]);
+  }, [leaderboardGridSize, activeLeaderboardMode, dailyDate]);
 
   // Debounced sync of highscores to MySQL when signed in
   const lastSyncedRef = useRef<{
@@ -490,12 +545,7 @@ export const App: React.FC = () => {
       const seq = ++activeLoginSeqRef.current;
       setHydratedUserId(null);
       setUser(loggedInUser);
-      setIsGuest(false);
-      try {
-        sessionStorage.removeItem(STORAGE_KEY_GUEST);
-      } catch {
-        // ignore
-      }
+      setIsLoginOpen(false);
       mergeRemoteBestScores(remoteBests.best4, remoteBests.best6);
       lastSyncedRef.current = {
         score: 0,
@@ -521,16 +571,15 @@ export const App: React.FC = () => {
     [mergeRemoteBestScores, mergeRemoteStats, applyCloudProfile, gridSize, activeLeaderboardMode]
   );
 
-  const handlePlayAsGuest = useCallback(() => {
-    setIsGuest(true);
-    try {
-      sessionStorage.setItem(STORAGE_KEY_GUEST, 'true');
-    } catch {
-      // ignore
-    }
+  const settingsButtonRef = useRef<HTMLButtonElement>(null);
+  const signInButtonRef = useRef<HTMLButtonElement>(null);
+  const returnFocusToRef = useRef<'settings' | 'login' | null>(null);
+
+  const handleCloseLogin = useCallback(() => {
+    setIsLoginOpen(false);
   }, []);
 
-  const handleSwitchToLogin = useCallback(async () => {
+  const handleSignOut = useCallback(async () => {
     activeLoginSeqRef.current += 1;
     stopAutoPlay();
     setIsMoreMenuOpen(false);
@@ -539,22 +588,39 @@ export const App: React.FC = () => {
       await logoutSession();
       setUser(null);
     }
-    setIsGuest(false);
-    try {
-      sessionStorage.removeItem(STORAGE_KEY_GUEST);
-    } catch {
-      // ignore
-    }
   }, [user, stopAutoPlay]);
 
-  const showLoginPage = authChecked && !user && !isGuest;
+  const handleOpenLogin = useCallback(() => {
+    stopAutoPlay();
+    setIsMoreMenuOpen(false);
+    returnFocusToRef.current = 'login';
+    setIsLoginOpen(true);
+  }, [stopAutoPlay]);
+
+  const handleOpenSettings = useCallback(() => {
+    if (!isLoginOpen) {
+      returnFocusToRef.current = 'settings';
+    }
+    setIsSettingsOpen(true);
+  }, [isLoginOpen]);
 
   useEffect(() => {
-    if (showLoginPage && !isSettingsOpen) return;
+    if (isSettingsOpen || isLoginOpen) return;
+    const target = returnFocusToRef.current;
+    if (!target) return;
+    returnFocusToRef.current = null;
+    if (target === 'settings') {
+      settingsButtonRef.current?.focus();
+    } else if (target === 'login') {
+      signInButtonRef.current?.focus();
+    }
+  }, [isSettingsOpen, isLoginOpen]);
 
+  useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (isAnyOverlayOpen) {
         if (e.key === 'Escape') {
+          setIsLoginOpen(false);
           setIsSettingsOpen(false);
           setIsConfirmRestartOpen(false);
           setIsHowToPlayOpen(false);
@@ -571,7 +637,12 @@ export const App: React.FC = () => {
         return;
       }
 
-      if (showLoginPage) return;
+      if (e.key === 'Escape' && activePowerUpTool) {
+        e.preventDefault();
+        cancelPowerUp();
+        return;
+      }
+
       if (e.ctrlKey || e.metaKey) {
         if ((e.key === 'z' || e.key === 'Z') && canUndo) {
           e.preventDefault();
@@ -624,8 +695,10 @@ export const App: React.FC = () => {
         case ' ':
           if (!settings.hintsEnabled) return;
           if (document.activeElement?.tagName === 'BUTTON') return;
-          e.preventDefault();
-          toggleAutoPlay();
+          if (e.shiftKey || isAutoPlaying) {
+            e.preventDefault();
+            toggleAutoPlay();
+          }
           return;
         case '1':
           if (spawnMode === 'arcade') {
@@ -674,11 +747,12 @@ export const App: React.FC = () => {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
-    showLoginPage,
-    isSettingsOpen,
     isAnyOverlayOpen,
     isModeMenuOpen,
     isMoreMenuOpen,
+    isAutoPlaying,
+    activePowerUpTool,
+    cancelPowerUp,
     settings.wasdEnabled,
     settings.hintsEnabled,
     spawnMode,
@@ -795,55 +869,50 @@ export const App: React.FC = () => {
     };
   }, [clearLocalSavedData, resetLocalStats, gridSize, activeLeaderboardMode]);
 
-  if (!authChecked) {
-    return (
-      <div
-        className="min-h-screen flex items-center justify-center text-sm font-medium"
-        style={{ background: 'var(--bg-page)', color: 'var(--text-secondary)' }}
-      >
-        Loading
-      </div>
-    );
-  }
-
   if (isSettingsOpen) {
     return (
-      <Suspense fallback={null}>
-        <SettingsPage
-          settings={settings}
-          activeTheme={activeTheme}
-          user={user}
-          backLabel={showLoginPage ? 'Back to Sign In' : 'Back to Game'}
-          showGameShortcuts={!showLoginPage}
-          onClose={() => setIsSettingsOpen(false)}
-          onSelectTheme={setThemeId}
-          onToggleLightDark={toggleLightDark}
-          onUpdateSetting={updateSetting}
-          onResetSettings={resetSettings}
-          onClearLocalScores={handleClearLocalScores}
-          onExportBackup={handleExportBackup}
-          onImportBackup={handleImportBackup}
-          onOpenLogin={() => {
-            setIsSettingsOpen(false);
-            handleSwitchToLogin();
-          }}
-          onOpenStats={() => setIsStatsOpen(true)}
-          onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
-          onOpenHowToPlay={() => setIsHowToPlayOpen(true)}
-        />
-      </Suspense>
+      <ChunkErrorBoundary onReset={() => setIsSettingsOpen(false)}>
+        <Suspense fallback={<SuspenseFallback label="Loading settings…" />}>
+          <SettingsPage
+            settings={settings}
+            activeTheme={activeTheme}
+            user={user}
+            backLabel={isLoginOpen ? 'Back to Sign In' : 'Back to Game'}
+            showGameShortcuts={!isLoginOpen}
+            onClose={() => setIsSettingsOpen(false)}
+            onSelectTheme={setThemeId}
+            onToggleLightDark={toggleLightDark}
+            onUpdateSetting={updateSetting}
+            onResetSettings={resetSettings}
+            onClearLocalScores={handleClearLocalScores}
+            onExportBackup={handleExportBackup}
+            onImportBackup={handleImportBackup}
+            onOpenLogin={() => {
+              setIsSettingsOpen(false);
+              if (user) {
+                void handleSignOut();
+              } else {
+                handleOpenLogin();
+              }
+            }}
+            onOpenStats={() => setIsStatsOpen(true)}
+            onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
+            onOpenHowToPlay={() => setIsHowToPlayOpen(true)}
+          />
+        </Suspense>
+      </ChunkErrorBoundary>
     );
   }
 
-  if (showLoginPage) {
+  if (isLoginOpen) {
     return (
       <GmailLoginPage
         isDarkTheme={activeTheme.isDark}
         themeId={activeTheme.id}
         onToggleTheme={toggleLightDark}
-        onOpenSettings={() => setIsSettingsOpen(true)}
+        onOpenSettings={handleOpenSettings}
         onLoginSuccess={handleLoginSuccess}
-        onPlayAsGuest={handlePlayAsGuest}
+        onPlayAsGuest={handleCloseLogin}
       />
     );
   }
@@ -859,37 +928,58 @@ export const App: React.FC = () => {
 
   return (
     <div
-      className="relative min-h-dvh flex flex-col items-center px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-5 transition-colors duration-200 overflow-x-hidden"
+      className="relative min-h-dvh flex flex-col items-center px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-5 transition-colors duration-200 overflow-x-hidden"
       style={{ background: 'var(--bg-page)', color: 'var(--text-primary)' }}
     >
-      {/* Achievement & Duel Toasts */}
-      <div className="fixed top-4 right-4 z-40 flex flex-col gap-2 max-w-xs pointer-events-none">
+      {/* Achievement & Duel Toasts (docked at bottom so top Score/Best boxes are never covered) */}
+      <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-4 right-4 sm:left-auto sm:right-4 z-40 flex flex-col items-center sm:items-end gap-2 pointer-events-none">
         {achievementToast && (
-          <div className="surface-card pointer-events-auto flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl animate-modal-card">
+          <div className="surface-card pointer-events-auto flex items-center gap-2.5 pl-3 pr-1.5 py-2 rounded-xl max-w-xs w-full sm:w-auto animate-modal-card">
             <span
-              className="w-8 h-8 rounded-lg flex items-center justify-center text-white shrink-0"
-              style={{ backgroundColor: achievementToast.badgeColor }}
+              className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
+              style={{
+                backgroundColor: achievementToast.badgeColor,
+                color: pickReadableInk(achievementToast.badgeColor, '#ffffff', 4.5),
+              }}
             >
               <Award size={15} strokeWidth={1.75} />
             </span>
-            <div>
+            <div className="flex-1 min-w-0">
               <p className="text-xs font-medium" style={{ color: 'var(--accent)' }}>
                 Achievement unlocked
               </p>
-              <p className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
+              <p className="text-xs font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
                 {achievementToast.title}
               </p>
             </div>
+            <button
+              type="button"
+              onClick={() => setAchievementToast(null)}
+              className="min-w-11 min-h-11 w-11 h-11 sm:min-w-0 sm:min-h-0 sm:w-6 sm:h-6 inline-flex items-center justify-center rounded hover:bg-[var(--surface-raised)] shrink-0 cursor-pointer"
+              style={{ color: 'var(--text-muted)' }}
+              aria-label="Dismiss notification"
+            >
+              <X size={14} />
+            </button>
           </div>
         )}
 
         {duelToast && (
           <div
-            className="surface-card pointer-events-auto flex items-center gap-2 px-3.5 py-2.5 rounded-xl animate-modal-card text-xs font-medium"
+            className="surface-card pointer-events-auto flex items-center gap-2 pl-3 pr-1.5 py-2 rounded-xl max-w-xs w-full sm:w-auto animate-modal-card text-xs font-medium"
             style={{ color: 'var(--text-primary)' }}
           >
             <Swords size={15} strokeWidth={1.6} className="shrink-0" style={{ color: 'var(--accent)' }} />
-            <span>{duelToast}</span>
+            <span className="flex-1 min-w-0">{duelToast}</span>
+            <button
+              type="button"
+              onClick={() => setDuelToast(null)}
+              className="min-w-11 min-h-11 w-11 h-11 sm:min-w-0 sm:min-h-0 sm:w-6 sm:h-6 inline-flex items-center justify-center rounded hover:bg-[var(--surface-raised)] shrink-0 cursor-pointer"
+              style={{ color: 'var(--text-muted)' }}
+              aria-label="Dismiss notification"
+            >
+              <X size={14} />
+            </button>
           </div>
         )}
       </div>
@@ -921,9 +1011,10 @@ export const App: React.FC = () => {
           )}
 
           <button
+            ref={signInButtonRef}
             type="button"
-            onClick={handleSwitchToLogin}
-            className="inline-flex items-center gap-1 text-xs font-medium hover:underline transition-opacity shrink-0 cursor-pointer"
+            onClick={user ? handleSignOut : handleOpenLogin}
+            className="inline-flex items-center gap-1 min-h-10 sm:min-h-0 px-2 -ml-2 sm:px-0 sm:ml-0 text-xs font-medium hover:underline transition-opacity shrink-0 cursor-pointer"
             style={{ color: 'var(--text-secondary)' }}
           >
             {user ? (
@@ -965,8 +1056,9 @@ export const App: React.FC = () => {
           </button>
 
           <button
+            ref={settingsButtonRef}
             type="button"
-            onClick={() => setIsSettingsOpen(true)}
+            onClick={handleOpenSettings}
             className="inline-flex items-center justify-center w-10 h-10 sm:w-8 sm:h-8 rounded-lg hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
             style={{ color: 'var(--text-secondary)' }}
             title="Settings & 18 Themes"
@@ -1011,7 +1103,7 @@ export const App: React.FC = () => {
                   role="menu"
                   aria-label="Game menu"
                   onKeyDown={handleMoreMenuKeyDown}
-                  className="surface-card fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] sm:inset-x-auto sm:bottom-auto sm:absolute sm:right-0 sm:top-full sm:mt-1.5 z-50 sm:w-56 rounded-2xl p-2 sm:p-1.5 animate-modal-card max-h-[80dvh] overflow-y-auto"
+                  className="surface-card fixed inset-x-0 bottom-0 pb-[max(0.75rem,env(safe-area-inset-bottom))] rounded-t-2xl sm:rounded-2xl sm:inset-x-auto sm:bottom-auto sm:pb-1.5 sm:absolute sm:right-0 sm:top-full sm:mt-1.5 z-50 sm:w-56 p-2 sm:p-1.5 animate-modal-card max-h-[82dvh] overflow-y-auto"
                   style={{ boxShadow: 'var(--modal-shadow)' }}
                 >
                   <div className="flex items-center justify-between gap-2 px-2 pb-1.5 mb-1 sm:hidden" style={{ borderBottom: '1px solid var(--border-hairline)' }}>
@@ -1021,7 +1113,7 @@ export const App: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => closeMoreMenu(true)}
-                      className="w-8 h-8 inline-flex items-center justify-center rounded-lg hover:bg-[var(--surface-raised)] cursor-pointer"
+                      className="w-11 h-11 -mr-1 inline-flex items-center justify-center rounded-lg hover:bg-[var(--surface-raised)] cursor-pointer"
                       style={{ color: 'var(--text-muted)' }}
                       aria-label="Close menu"
                     >
@@ -1070,7 +1162,7 @@ export const App: React.FC = () => {
                         )}
                         <span>{isAutoPlaying ? 'Stop AI Auto-Pilot' : 'AI Auto-Pilot'}</span>
                       </span>
-                      <kbd className="keycap hidden sm:inline-flex">Space</kbd>
+                      <kbd className="keycap hidden sm:inline-flex">Shift+Space</kbd>
                     </button>
                   )}
 
@@ -1172,14 +1264,14 @@ export const App: React.FC = () => {
 
       {/* Main Centered Game Board + Optional Side Rail Layout */}
       <main
-        className={`relative z-10 w-full mx-auto my-auto grid grid-cols-1 gap-4 items-start ${
+        className={`game-main relative z-10 w-full mx-auto my-auto grid grid-cols-1 gap-4 items-start ${
           hasSidebarCards
             ? 'max-w-[500px] md:max-w-[780px] md:grid-cols-[minmax(0,500px)_252px] md:gap-x-7 md:gap-y-0'
             : 'max-w-[500px]'
         }`}
       >
         {/* Row 1, Col 1: Header (Title, Mode Pill, Score/Best) + Play Bar (Moves/Time, Hint/Undo/New) */}
-        <div className="w-full">
+        <div className="game-main-controls w-full">
           <Header
             score={gameState.score}
             bestScore={bestScore}
@@ -1225,12 +1317,12 @@ export const App: React.FC = () => {
         </div>
 
         {/* Row 1, Col 2 Spacer on desktop so Side Rail aligns cleanly with the top of the Grid */}
-        {hasSidebarCards && <div className="hidden md:block" aria-hidden="true" />}
+        {hasSidebarCards && <div className="game-main-spacer hidden md:block" aria-hidden="true" />}
 
         {/* Row 2, Col 1: Primary 2048 Game Board */}
-        <div className="w-full">
+        <div className="game-main-board w-full">
           <Board
-            tiles={gameState.tiles}
+            tiles={displayTiles}
             isDark={activeTheme.isDark}
             gridSize={gridSize}
             spawnMode={spawnMode}
@@ -1254,9 +1346,7 @@ export const App: React.FC = () => {
             swapFirstTileId={swapFirstTileId}
             freezeActive={gameState.freezeActive}
             onTileClick={handleTileClick}
-            onCancelPowerUp={() => {
-              if (activePowerUpTool) activatePowerUp(activePowerUpTool);
-            }}
+            onCancelPowerUp={cancelPowerUp}
           />
 
           {settings.showKeyboardHint && (
@@ -1296,34 +1386,75 @@ export const App: React.FC = () => {
           )}
         </div>
 
-        {/* Row 2, Col 2: Compact Secondary Side Rail */}
+        {/* Row 2, Col 2: Compact Secondary Side Rail (collapsible summary on mobile, full cards on desktop) */}
         {hasSidebarCards && (
-          <aside className="w-full flex flex-col gap-3">
-            {settings.showBiggestBlockCard && (
-              <BiggestBlockSign
-                tiles={gameState.tiles}
-                isDark={activeTheme.isDark}
-                gridSize={gridSize}
-                spawnMode={spawnMode}
-                playMode={playMode}
-                themeId={activeTheme.id}
-                highContrast={settings.highContrastTiles}
-                tileShape={settings.tileShape}
-                tileFont={settings.tileFont}
-                tileSkin={settings.tileSkin}
-                animationsEnabled={settings.animationsEnabled}
+          <aside className="game-main-rail w-full flex flex-col gap-3">
+            <button
+              type="button"
+              onClick={() => setIsMobileRailOpen((o) => !o)}
+              aria-expanded={isMobileRailOpen}
+              className="surface-card md:hidden w-full min-h-11 flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs font-medium cursor-pointer"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              <span className="truncate tabular-nums">
+                {settings.showBiggestBlockCard && <>Peak {biggestTile}</>}
+                {settings.showBiggestBlockCard && settings.showHighscoresCard && ' · '}
+                {settings.showHighscoresCard &&
+                  (sideLeaderboard[0]
+                    ? `Top #1 ${sideLeaderboard[0].bestScore.toLocaleString()}`
+                    : 'Highscores')}
+              </span>
+              <ChevronDown
+                size={15}
+                strokeWidth={1.75}
+                className={`shrink-0 transition-transform duration-150 ${
+                  isMobileRailOpen ? 'rotate-180' : ''
+                }`}
+                style={{ color: 'var(--text-muted)' }}
               />
-            )}
+            </button>
 
-            {settings.showHighscoresCard && (
-              <HighscoresSideCard
-                entries={sideLeaderboard}
-                gridSize={leaderboardGridSize}
-                mode={activeLeaderboardMode}
-                offline={dbOffline}
-                onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
-              />
-            )}
+            <div className={`${isMobileRailOpen ? 'flex' : 'hidden'} md:flex flex-col gap-3 w-full`}>
+              {settings.showBiggestBlockCard && (
+                <BiggestBlockSign
+                  tiles={gameState.tiles}
+                  isDark={activeTheme.isDark}
+                  gridSize={gridSize}
+                  spawnMode={spawnMode}
+                  playMode={playMode}
+                  themeId={activeTheme.id}
+                  highContrast={settings.highContrastTiles}
+                  tileShape={settings.tileShape}
+                  tileFont={settings.tileFont}
+                  tileSkin={settings.tileSkin}
+                  animationsEnabled={settings.animationsEnabled}
+                />
+              )}
+
+              {settings.showHighscoresCard && (
+                <HighscoresSideCard
+                  entries={sideLeaderboard}
+                  gridSize={leaderboardGridSize}
+                  mode={activeLeaderboardMode}
+                  offline={dbOffline}
+                  isLocalOnlyMode={!supportsCloudLeaderboard}
+                  activeModeLabel={
+                    gridSize === 5
+                      ? '5×5'
+                      : spawnMode === 'fibonacci'
+                      ? 'Fibonacci'
+                      : spawnMode === 'arcade'
+                      ? 'Arcade'
+                      : spawnMode === 'blitz'
+                      ? 'Blitz'
+                      : spawnMode === 'maze'
+                      ? 'Maze'
+                      : undefined
+                  }
+                  onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
+                />
+              )}
+            </div>
           </aside>
         )}
       </main>
@@ -1395,16 +1526,28 @@ export const App: React.FC = () => {
       )}
 
       {isLeaderboardOpen && (
-        <Suspense fallback={null}>
-          <LeaderboardModal
-            isOpen={isLeaderboardOpen}
-            onClose={() => setIsLeaderboardOpen(false)}
-            initialGridSize={leaderboardGridSize}
-            initialMode={activeLeaderboardMode}
-            user={user}
-            onOpenLogin={handleSwitchToLogin}
-          />
-        </Suspense>
+        <ChunkErrorBoundary onReset={() => setIsLeaderboardOpen(false)}>
+          <Suspense
+            fallback={
+              <ModalSuspenseFallback
+                onClose={() => setIsLeaderboardOpen(false)}
+                label="Loading Global Highscores"
+              />
+            }
+          >
+            <LeaderboardModal
+              isOpen={isLeaderboardOpen}
+              onClose={() => setIsLeaderboardOpen(false)}
+              initialGridSize={leaderboardGridSize}
+              initialMode={activeLeaderboardMode}
+              user={user}
+              onOpenLogin={() => {
+                setIsLeaderboardOpen(false);
+                handleOpenLogin();
+              }}
+            />
+          </Suspense>
+        </ChunkErrorBoundary>
       )}
 
       <VictoryModal
@@ -1416,10 +1559,12 @@ export const App: React.FC = () => {
         gridSize={gridSize}
         spawnMode={spawnMode}
         playMode={playMode}
+        isLoggedIn={Boolean(user)}
         onContinue={continuePlaying}
         onNewGame={resetGame}
         onOpenReplay={() => setIsReplayOpen(true)}
         onChallengeFriend={handleChallengeFriend}
+        onOpenLogin={handleOpenLogin}
       />
 
       <GameOverModal
@@ -1433,11 +1578,13 @@ export const App: React.FC = () => {
         gridSize={gridSize}
         spawnMode={spawnMode}
         playMode={playMode}
+        isLoggedIn={Boolean(user)}
         canUndo={canUndo}
         onUndo={undoLastMove}
         onNewGame={resetGame}
         onOpenReplay={() => setIsReplayOpen(true)}
         onChallengeFriend={handleChallengeFriend}
+        onOpenLogin={handleOpenLogin}
       />
     </div>
   );

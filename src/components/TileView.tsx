@@ -80,8 +80,8 @@ export const TileView: React.FC<TileViewProps> = React.memo(
     if (tileSkin === 'cosmic' && display.main.length >= 5) {
       effectiveFontSize =
         gridSize === 6
-          ? 'text-[9px] sm:text-xs font-semibold tracking-normal'
-          : 'text-xs sm:text-base font-semibold tracking-normal';
+          ? 'text-[8px] sm:text-xs font-semibold tracking-tight leading-tight px-0.5 text-center max-w-full truncate'
+          : 'text-[11px] sm:text-base font-semibold tracking-normal leading-tight px-1 text-center max-w-full truncate';
     } else if (tileSkin === 'elements') {
       effectiveFontSize =
         gridSize === 6
@@ -157,16 +157,20 @@ export const TileView: React.FC<TileViewProps> = React.memo(
           {tile.frozen && (
             <span
               title="Frozen tile — merge adjacent to thaw or use Hammer"
-              className="absolute top-1 right-1 w-4 h-4 rounded-sm bg-sky-600 text-white flex items-center justify-center"
+              className={`absolute top-0.5 right-0.5 sm:top-1 sm:right-1 ${
+                gridSize === 6 ? 'w-3 h-3 sm:w-4 sm:h-4' : 'w-4 h-4'
+              } rounded-sm bg-sky-600 text-white flex items-center justify-center`}
             >
-              <Snowflake size={10} strokeWidth={1.75} />
+              <Snowflake size={gridSize === 6 ? 8 : 10} strokeWidth={1.75} />
             </span>
           )}
 
           {tile.multiplier === 2 && !tile.frozen && (
             <span
               title="2× Score Multiplier — next merge gives double points"
-              className="absolute top-1 left-1 px-1 py-0.5 rounded-sm bg-amber-300 text-stone-950 text-[9px] font-bold leading-none tabular-nums"
+              className={`absolute top-0.5 left-0.5 sm:top-1 sm:left-1 ${
+                gridSize === 6 ? 'px-0.5 text-[8px] sm:px-1 sm:text-[9px]' : 'px-1 text-[9px]'
+              } py-0.5 rounded-sm bg-amber-300 text-stone-950 font-bold leading-none tabular-nums`}
             >
               2×
             </span>

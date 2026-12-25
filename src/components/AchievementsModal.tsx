@@ -1,7 +1,9 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useRef } from 'react';
 import { Award, X, Lock, CheckCircle2 } from 'lucide-react';
 import type { UnlockedAchievementsMap } from '../types/game';
 import { ACHIEVEMENTS } from '../utils/achievements';
+import { useDialogA11y } from '../utils/dialogA11y';
+import { pickReadableInk } from '../utils/contrast';
 
 interface AchievementsModalProps {
   isOpen: boolean;
@@ -16,11 +18,7 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
 }) => {
   const dialogRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (isOpen) {
-      dialogRef.current?.focus();
-    }
-  }, [isOpen]);
+  useDialogA11y(isOpen, dialogRef);
 
   if (!isOpen) return null;
 
@@ -105,9 +103,10 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
               >
                 <div className="flex items-start gap-2.5 min-w-0">
                   <span
-                    className="w-8 h-8 rounded-lg flex items-center justify-center text-white shrink-0 mt-0.5"
+                    className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5"
                     style={{
-                      backgroundColor: isUnlocked ? badge.badgeColor : '#64748b',
+                      backgroundColor: isUnlocked ? badge.badgeColor : '#475569',
+                      color: isUnlocked ? pickReadableInk(badge.badgeColor, '#ffffff', 4.5) : '#ffffff',
                     }}
                   >
                     {isUnlocked ? (

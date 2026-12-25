@@ -26,15 +26,19 @@ describe('Tile Colors & Styling', () => {
 
     const tile128 = getTileStyle(128, false);
     expect(tile128.background).toBe('#edcf72');
+    expect(tile128.color).toBe('#292018');
 
     const tile256 = getTileStyle(256, false);
     expect(tile256.background).toBe('#edcc61');
+    expect(tile256.color).toBe('#292018');
 
     const tile512 = getTileStyle(512, false);
     expect(tile512.background).toBe('#edc850');
+    expect(tile512.color).toBe('#292018');
 
     const tile1024 = getTileStyle(1024, false);
     expect(tile1024.background).toBe('#edc53f');
+    expect(tile1024.color).toBe('#292018');
 
     const tile2048 = getTileStyle(2048, false);
     expect(tile2048.background).toContain('linear-gradient');

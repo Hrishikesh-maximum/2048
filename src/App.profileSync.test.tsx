@@ -170,6 +170,19 @@ describe('App Cloud Profile Hydration Gate', () => {
       await Promise.resolve();
     });
 
+    // App lands directly on the playable board without an upfront login wall
+    expect(container.querySelector('#gmail-input')).toBeNull();
+    const signInBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+      (b) => b.textContent?.trim() === 'Sign in'
+    )!;
+    expect(signInBtn).toBeDefined();
+
+    await act(async () => {
+      signInBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
     const emailInput = container.querySelector<HTMLInputElement>('#gmail-input')!;
     const form = emailInput.closest('form')!;
 

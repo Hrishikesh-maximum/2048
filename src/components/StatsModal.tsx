@@ -1,8 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { BarChart3, X, Trophy, Clock, Crown, Gamepad2, Share2, Check, Film } from 'lucide-react';
 import type { BestReplayRecord, GridSize, PlayerStatsMap } from '../types/game';
 import { createEmptyModeStats } from '../hooks/useStats';
 import { copyShareSummary } from '../utils/share';
+import { useDialogA11y } from '../utils/dialogA11y';
 
 interface StatsModalProps {
   isOpen: boolean;
@@ -25,11 +26,7 @@ export const StatsModal: React.FC<StatsModalProps> = ({
   const [copied, setCopied] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (isOpen) {
-      dialogRef.current?.focus();
-    }
-  }, [isOpen]);
+  useDialogA11y(isOpen, dialogRef);
 
   if (!isOpen) return null;
 
@@ -50,7 +47,7 @@ export const StatsModal: React.FC<StatsModalProps> = ({
     const url =
       typeof window !== 'undefined' && window.location?.origin
         ? window.location.origin
-        : 'https://2048-game-soulbeast.vercel.app';
+        : 'https://2048-online-leaderboard.vercel.app';
     const text = [
       `2048 Stats (${selectedGrid}×${selectedGrid})`,
       `Best Score: ${current.bestScore.toLocaleString()} | Peak Tile: ${current.biggestTile}`,
@@ -177,7 +174,7 @@ export const StatsModal: React.FC<StatsModalProps> = ({
 
           <div className="surface-subtle p-3 rounded-xl">
             <span className="text-xs block" style={{ color: 'var(--text-muted)' }}>
-              2048 wins ({winRate}%)
+              Wins 2048/2584 ({winRate}%)
             </span>
             <span
               className="block text-lg font-semibold tabular-nums mt-0.5"
