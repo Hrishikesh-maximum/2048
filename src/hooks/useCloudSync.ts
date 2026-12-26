@@ -70,6 +70,9 @@ export function useCloudSync({
 }: UseCloudSyncOptions) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [hydratedUserId, setHydratedUserId] = useState<number | null>(null);
+  const [googleOAuthEnabled, setGoogleOAuthEnabled] = useState<boolean>(() =>
+    Boolean((import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim())
+  );
   const [sideLeaderboard, setSideLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [dbOffline, setDbOffline] = useState(false);
 
@@ -162,6 +165,9 @@ export function useCloudSync({
     const seq = ++activeLoginSeqRef.current;
     fetchSession().then(async (res) => {
       if (cancelled || seq !== activeLoginSeqRef.current) return;
+      if (res.oauthProviders && typeof res.oauthProviders.google === 'boolean') {
+        setGoogleOAuthEnabled(res.oauthProviders.google);
+      }
       if (res.user) {
         setHydratedUserId(null);
         setUser(res.user);
@@ -330,6 +336,7 @@ export function useCloudSync({
 
   return {
     user,
+    googleOAuthEnabled,
     sideLeaderboard,
     dbOffline,
     handleLoginSuccess,

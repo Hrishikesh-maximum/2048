@@ -79,7 +79,32 @@ export const App: React.FC = () => {
     resetSettings,
   } = useSettings();
 
-  const [isLoginOpen, setIsLoginOpen] = useState(false);
+  const [oauthLoginError, setOauthLoginError] = useState<string | null>(() => {
+    if (typeof window === 'undefined' || !window.location.search) return null;
+    const authError = new URLSearchParams(window.location.search).get('authError');
+    if (!authError) return null;
+    const errorMessages = new Map<string, string>([
+      ['access_denied', 'Google sign-in was cancelled. You can retry or continue as Guest.'],
+      ['oauth_not_configured', 'Google OAuth 2.0 is not configured on this server.'],
+      ['invalid_oauth_state', 'Sign-in session expired or did not match. Please try again.'],
+      ['email_not_verified', 'Please use a Google account with a verified email address.'],
+      [
+        'ownership_proof_required',
+        'Existing account requires verified domain authority or active-session link confirmation.',
+      ],
+      [
+        'oauth_account_conflict',
+        'This email is already linked to a different Google account.',
+      ],
+      [
+        'database_offline',
+        'Leaderboard database is temporarily unavailable. Play as Guest to save locally.',
+      ],
+      ['oauth_failed', 'Google sign-in could not be completed. Please try again.'],
+    ]);
+    return errorMessages.get(authError) ?? errorMessages.get('oauth_failed')!;
+  });
+  const [isLoginOpen, setIsLoginOpen] = useState<boolean>(() => Boolean(oauthLoginError));
   const [isMobileRailOpen, setIsMobileRailOpen] = useState(false);
 
   const [unlockedAchievements, setUnlockedAchievements] = useState<UnlockedAchievementsMap>(() =>
@@ -249,6 +274,7 @@ export const App: React.FC = () => {
 
   const {
     user,
+    googleOAuthEnabled,
     sideLeaderboard,
     dbOffline,
     handleLoginSuccess: completeCloudLogin,
@@ -280,17 +306,29 @@ export const App: React.FC = () => {
 
   const handleLoginSuccess = useCallback(
     async (loggedInUser: AuthUser, remoteBests: UserBestScores) => {
+      setOauthLoginError(null);
       setIsLoginOpen(false);
       await completeCloudLogin(loggedInUser, remoteBests);
     },
     [completeCloudLogin]
   );
 
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.location.search) return;
+    const params = new URLSearchParams(window.location.search);
+    if (!params.has('authError')) return;
+    params.delete('authError');
+    const cleanQuery = params.toString();
+    const nextUrl = `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ''}${window.location.hash}`;
+    window.history.replaceState({}, '', nextUrl);
+  }, []);
+
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
   const signInButtonRef = useRef<HTMLButtonElement>(null);
   const returnFocusToRef = useRef<'settings' | 'login' | null>(null);
 
   const handleCloseLogin = useCallback(() => {
+    setOauthLoginError(null);
     setIsLoginOpen(false);
   }, []);
 
@@ -614,6 +652,8 @@ export const App: React.FC = () => {
       <GmailLoginPage
         isDarkTheme={activeTheme.isDark}
         themeId={activeTheme.id}
+        googleOAuthEnabled={googleOAuthEnabled}
+        initialError={oauthLoginError}
         onToggleTheme={toggleLightDark}
         onOpenSettings={handleOpenSettings}
         onLoginSuccess={handleLoginSuccess}

@@ -37,6 +37,70 @@ export function getQueryParam(req: IncomingMessage, key: string): string | null 
   }
 }
 
+export function sendRedirect(
+  res: ServerResponse,
+  location: string,
+  extraHeaders: Record<string, string | string[]> = {}
+): void {
+  res.statusCode = 302;
+  res.setHeader('Location', location);
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  for (const [key, value] of Object.entries(extraHeaders)) {
+    res.setHeader(key, value);
+  }
+  res.end();
+}
+
+export function getValidatedHostHeader(req: IncomingMessage): string {
+  const trustedProxy = process.env.VERCEL === '1' || process.env.TRUST_PROXY === 'true';
+  const rawHost = req.headers.host;
+  const forwardedHost = trustedProxy ? req.headers['x-forwarded-host'] : undefined;
+  const rawHostCandidate =
+    (typeof rawHost === 'string' && rawHost.trim()) ||
+    (typeof forwardedHost === 'string' && forwardedHost.trim()
+      ? forwardedHost.split(',')[0].trim()
+      : '');
+  if (!rawHostCandidate || /[\s,/\\@?#]/.test(rawHostCandidate)) {
+    return '';
+  }
+  for (let i = 0; i < rawHostCandidate.length; i++) {
+    const code = rawHostCandidate.charCodeAt(i);
+    if (code <= 31 || code === 127) return '';
+  }
+  return rawHostCandidate.toLowerCase();
+}
+
+export function getTrustedRequestOrigin(req: IncomingMessage): string | null {
+  const host = getValidatedHostHeader(req);
+  if (!host) return null;
+  if (!/^(\[[a-f0-9:]+\]|[a-z0-9.-]+)(:\d{1,5})?$/.test(host)) {
+    return null;
+  }
+
+  const hostnameOnly = host.startsWith('[')
+    ? host.slice(0, host.indexOf(']') + 1)
+    : host.split(':')[0];
+  const isLoopback =
+    hostnameOnly === 'localhost' || hostnameOnly === '127.0.0.1' || hostnameOnly === '[::1]';
+
+  const forwardedProto = req.headers['x-forwarded-proto'];
+  const proto =
+    process.env.VERCEL === '1'
+      ? 'https'
+      : typeof forwardedProto === 'string' && forwardedProto.split(',')[0].trim().toLowerCase() === 'https'
+      ? 'https'
+      : isLoopback
+      ? 'http'
+      : process.env.NODE_ENV === 'production'
+      ? 'https'
+      : 'http';
+
+  return `${proto}://${host}`;
+}
+
 export function verifySameOrigin(req: IncomingMessage, res: ServerResponse): boolean {
   const secFetchSite = req.headers['sec-fetch-site'];
   if (
@@ -48,26 +112,7 @@ export function verifySameOrigin(req: IncomingMessage, res: ServerResponse): boo
     return false;
   }
 
-  const trustedProxy = process.env.VERCEL === '1' || process.env.TRUST_PROXY === 'true';
-  const rawHost = req.headers.host;
-  const forwardedHost = trustedProxy ? req.headers['x-forwarded-host'] : undefined;
-  const rawHostCandidate =
-    (typeof rawHost === 'string' && rawHost.trim()) ||
-    (typeof forwardedHost === 'string' && forwardedHost.trim()
-      ? forwardedHost.split(',')[0].trim()
-      : '');
-  const hasInvalidHostChar = (val: string): boolean => {
-    if (/[\s,/\\@?#]/.test(val)) return true;
-    for (let i = 0; i < val.length; i++) {
-      const code = val.charCodeAt(i);
-      if (code <= 31 || code === 127) return true;
-    }
-    return false;
-  };
-  const hostHeader =
-    rawHostCandidate && !hasInvalidHostChar(rawHostCandidate)
-      ? rawHostCandidate.toLowerCase()
-      : '';
+  const hostHeader = getValidatedHostHeader(req);
 
   const checkOriginUrl = (candidate: string): boolean => {
     if (!hostHeader) {

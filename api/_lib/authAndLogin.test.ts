@@ -167,14 +167,69 @@ describe('Auth, Session Cookies, Google OAuth & Login/Logout Endpoints', () => {
       // Optional GOOGLE_CLIENT_ID requires & verifies Google ID tokens
       process.env.GOOGLE_CLIENT_ID = 'client-123.apps.googleusercontent.com';
       const executedQueries: Array<{ sql: string; params: unknown[] }> = [];
+      const userRows: Array<{
+        id: number;
+        email: string;
+        google_sub: string | null;
+        display_name: string;
+      }> = [
+        {
+          id: 303,
+          email: 'verified@gmail.com',
+          google_sub: null,
+          display_name: 'VerifiedPro',
+        },
+        {
+          id: 304,
+          email: 'legacy@external-org.org',
+          google_sub: null,
+          display_name: 'LegacyExternal',
+        },
+      ];
       vi.resetModules();
       vi.doMock('./db.js', () => ({
         DatabaseNotConfiguredError: MockDbNotConfigured,
         getPool: async () => ({
           async execute(sql: string, params: unknown[] = []) {
             executedQueries.push({ sql, params });
-            if (sql.includes('SELECT id, email, display_name FROM users')) {
-              return [[{ id: 303, email: 'verified@gmail.com', display_name: 'VerifiedPro' }]];
+            if (sql.includes('WHERE google_sub = ?')) {
+              const row = userRows.find((u) => u.google_sub === params[0]);
+              return [row ? [{ ...row }] : []];
+            }
+            if (sql.includes('WHERE email = ?')) {
+              const row = userRows.find((u) => u.email === params[0]);
+              return [row ? [{ ...row }] : []];
+            }
+            if (sql.includes('UPDATE users') && sql.includes('WHERE id = ? AND google_sub IS NULL')) {
+              const [sub, nextName, id] = params as [string, string, number];
+              const row = userRows.find((u) => u.id === id && u.google_sub === null);
+              if (row) {
+                row.google_sub = sub;
+                row.display_name = nextName;
+                return [{ affectedRows: 1 }];
+              }
+              return [{ affectedRows: 0 }];
+            }
+            if (sql.includes('UPDATE users') && sql.includes('WHERE id = ? AND google_sub = ?')) {
+              const [nextEmail, nextName, id, sub] = params as [string, string, number, string];
+              const row = userRows.find((u) => u.id === id && u.google_sub === sub);
+              if (row) {
+                row.email = nextEmail;
+                row.display_name = nextName;
+                return [{ affectedRows: 1 }];
+              }
+              return [{ affectedRows: 0 }];
+            }
+            if (sql.includes('INSERT INTO users')) {
+              const [email, sub, name] = params as [string, string, string];
+              const newRow = {
+                id: 300 + userRows.length + 1,
+                email,
+                google_sub: sub,
+                display_name: name,
+              };
+              userRows.push(newRow);
+              return [{ insertId: newRow.id }];
             }
             return [[]];
           },
@@ -185,32 +240,52 @@ describe('Auth, Session Cookies, Google OAuth & Login/Logout Endpoints', () => {
       await oauthLogin(createJsonPostReq({ email: 'verified@gmail.com', displayName: 'Fake' }, '198.51.105.2'), noToken.res);
       expect(noToken.getStatus()).toBe(401);
 
+      let tokenInfoPayload: Record<string, unknown> = {
+        aud: 'client-123.apps.googleusercontent.com',
+        sub: 'google-sub-303',
+        email: 'verified@gmail.com',
+        email_verified: 'true',
+        name: 'VerifiedPro',
+      };
       globalThis.fetch = vi.fn().mockImplementation(async () =>
-        new Response(
-          JSON.stringify({
-            aud: 'client-123.apps.googleusercontent.com',
-            email: 'verified@gmail.com',
-            email_verified: 'true',
-            name: 'VerifiedPro',
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } }
-        )
+        new Response(JSON.stringify(tokenInfoPayload), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
       ) as unknown as typeof fetch;
 
-      // Returning OAuth login with omitted displayName preserves existing DB display_name while inserting verified hint for new users
+      // Authoritative Gmail links legacy row atomically by sub while preserving existing display_name when displayName omitted
       const preservedOAuth = createMockResponse();
       await oauthLogin(createJsonPostReq({ idToken: 'jwt-ok' }, '198.51.105.3'), preservedOAuth.res);
       expect(preservedOAuth.getStatus()).toBe(200);
-      expect(executedQueries[0].sql).not.toContain('display_name = VALUES(display_name)');
-      expect(executedQueries[0].params).toEqual(['verified@gmail.com', 'VerifiedPro']);
+      expect(userRows[0].google_sub).toBe('google-sub-303');
+      expect(userRows[0].display_name).toBe('VerifiedPro');
 
-      // Explicit replacement displayName on OAuth updates display_name
-      executedQueries.length = 0;
+      // Non-authoritative consumer Google identity linking to existing email-keyed row requires ownership proof
+      tokenInfoPayload = {
+        aud: 'client-123.apps.googleusercontent.com',
+        sub: 'google-sub-untrusted',
+        email: 'legacy@external-org.org',
+        email_verified: 'true',
+        name: 'ExternalClaimer',
+      };
+      const blockedNonAuth = createMockResponse();
+      await oauthLogin(createJsonPostReq({ idToken: 'jwt-untrusted' }, '198.51.105.31'), blockedNonAuth.res);
+      expect(blockedNonAuth.getStatus()).toBe(403);
+      expect(userRows[1].google_sub).toBeNull();
+
+      // Explicit replacement displayName on linked OAuth updates display_name without touching other fields
+      tokenInfoPayload = {
+        aud: 'client-123.apps.googleusercontent.com',
+        sub: 'google-sub-303',
+        email: 'verified@gmail.com',
+        email_verified: 'true',
+        name: 'VerifiedPro',
+      };
       const validOAuth = createMockResponse();
       await oauthLogin(createJsonPostReq({ idToken: 'jwt-ok', displayName: 'CustomAce' }, '198.51.105.30'), validOAuth.res);
       expect(validOAuth.getStatus()).toBe(200);
-      expect(executedQueries[0].sql).toContain('display_name = VALUES(display_name)');
-      expect(executedQueries[0].params).toEqual(['verified@gmail.com', 'CustomAce']);
+      expect(userRows[0].display_name).toBe('CustomAce');
 
       // Zero-OAuth keeps existing display_name without overwrite
       delete process.env.GOOGLE_CLIENT_ID;
@@ -237,6 +312,416 @@ describe('Auth, Session Cookies, Google OAuth & Login/Logout Endpoints', () => {
       globalThis.fetch = prevFetch;
       if (prevGoogleClient === undefined) delete process.env.GOOGLE_CLIENT_ID;
       else process.env.GOOGLE_CLIENT_ID = prevGoogleClient;
+      vi.doUnmock('./db.js');
+      vi.resetModules();
+    }
+  });
+
+  it('executes full Google OAuth 2.0 Authorization Code + PKCE flow cleanly with CSRF state & Workspace emails', async () => {
+    const prevClientId = process.env.GOOGLE_CLIENT_ID;
+    const prevClientSecret = process.env.GOOGLE_CLIENT_SECRET;
+    const prevRedirect = process.env.GOOGLE_REDIRECT_URI;
+    const prevFetch = globalThis.fetch;
+
+    try {
+      vi.resetModules();
+      delete process.env.GOOGLE_CLIENT_ID;
+      delete process.env.GOOGLE_CLIENT_SECRET;
+      delete process.env.GOOGLE_REDIRECT_URI;
+
+      vi.doMock('./db.js', () => ({
+        DatabaseNotConfiguredError: class extends Error {},
+        getPool: async () => ({ async execute() { return [[]]; } }),
+      }));
+
+      const { default: meDisabled } = await import('../auth/me');
+      const meOffRes = createMockResponse();
+      await meDisabled(
+        { method: 'GET', headers: { host: 'localhost:5173' }, socket: { remoteAddress: '198.51.108.1' } } as unknown as IncomingMessage,
+        meOffRes.res
+      );
+      expect(meOffRes.getJson()).toMatchObject({
+        ok: true,
+        user: null,
+        oauthProviders: { google: false },
+      });
+
+      const { default: googleStartOff } = await import('../auth/google');
+      const startOffRes = createMockResponse();
+      await googleStartOff(
+        { method: 'GET', headers: { host: 'localhost:5173' }, socket: { remoteAddress: '198.51.108.2' } } as unknown as IncomingMessage,
+        startOffRes.res
+      );
+      expect(startOffRes.getStatus()).toBe(302);
+      expect(startOffRes.getHeaders().location).toBe('/?authError=oauth_not_configured');
+
+      // Enable OAuth 2.0 client ID & secret
+      process.env.GOOGLE_CLIENT_ID = 'oauth2-client.apps.googleusercontent.com';
+      process.env.GOOGLE_CLIENT_SECRET = 'oauth2-secret-value';
+
+      const executedQueries: Array<{ sql: string; params: unknown[] }> = [];
+      const userRows: Array<{
+        id: number;
+        email: string;
+        google_sub: string | null;
+        display_name: string;
+      }> = [];
+      vi.resetModules();
+      vi.doMock('./db.js', () => ({
+        DatabaseNotConfiguredError: class extends Error {},
+        getPool: async () => ({
+          async execute(sql: string, params: unknown[] = []) {
+            executedQueries.push({ sql, params });
+            if (sql.includes('WHERE google_sub = ?')) {
+              const row = userRows.find((u) => u.google_sub === params[0]);
+              return [row ? [{ ...row }] : []];
+            }
+            if (sql.includes('WHERE email = ?')) {
+              const row = userRows.find((u) => u.email === params[0]);
+              return [row ? [{ ...row }] : []];
+            }
+            if (sql.includes('UPDATE users') && sql.includes('WHERE id = ? AND google_sub IS NULL')) {
+              const [sub, nextName, id] = params as [string, string, number];
+              const row = userRows.find((u) => u.id === id && u.google_sub === null);
+              if (row) {
+                row.google_sub = sub;
+                row.display_name = nextName;
+                return [{ affectedRows: 1 }];
+              }
+              return [{ affectedRows: 0 }];
+            }
+            if (sql.includes('UPDATE users') && sql.includes('WHERE id = ? AND google_sub = ?')) {
+              const [nextEmail, nextName, id, sub] = params as [string, string, number, string];
+              const row = userRows.find((u) => u.id === id && u.google_sub === sub);
+              if (row) {
+                row.email = nextEmail;
+                row.display_name = nextName;
+                return [{ affectedRows: 1 }];
+              }
+              return [{ affectedRows: 0 }];
+            }
+            if (sql.includes('INSERT INTO users')) {
+              const [email, sub, name] = params as [string, string, string];
+              const newRow = {
+                id: 909 + userRows.length,
+                email,
+                google_sub: sub,
+                display_name: name,
+              };
+              userRows.push(newRow);
+              return [{ insertId: newRow.id }];
+            }
+            return [[]];
+          },
+        }),
+      }));
+
+      const { default: meEnabled } = await import('../auth/me');
+      const meOnRes = createMockResponse();
+      await meEnabled(
+        { method: 'GET', headers: { host: 'localhost:5173' }, socket: { remoteAddress: '198.51.108.3' } } as unknown as IncomingMessage,
+        meOnRes.res
+      );
+      expect(meOnRes.getJson()).toMatchObject({
+        ok: true,
+        oauthProviders: { google: true },
+      });
+
+      const { default: googleStart } = await import('../auth/google');
+      const { default: googleCallback } = await import('../auth/google/callback');
+
+      // When GOOGLE_REDIRECT_URI is configured on another host, /api/auth/google canonicalizes BEFORE issuing state cookie
+      process.env.GOOGLE_REDIRECT_URI = 'https://2048-online-leaderboard.vercel.app/api/auth/google/callback';
+      const canonicalRes = createMockResponse();
+      await googleStart(
+        {
+          method: 'GET',
+          url: '/api/auth/google',
+          headers: { host: 'preview-branch.vercel.app', 'x-forwarded-proto': 'https' },
+          socket: { remoteAddress: '198.51.108.40' },
+        } as unknown as IncomingMessage,
+        canonicalRes.res
+      );
+      expect(canonicalRes.getStatus()).toBe(302);
+      expect(canonicalRes.getHeaders().location).toBe(
+        'https://2048-online-leaderboard.vercel.app/api/auth/google'
+      );
+      expect(canonicalRes.getHeaders()['set-cookie']).toBeUndefined();
+      delete process.env.GOOGLE_REDIRECT_URI;
+
+      // Rejects spoofed Host header on /api/auth/google
+      const badHostRes = createMockResponse();
+      await googleStart(
+        {
+          method: 'GET',
+          headers: { host: 'evil.com@2048-online-leaderboard.vercel.app' },
+          socket: { remoteAddress: '198.51.108.4' },
+        } as unknown as IncomingMessage,
+        badHostRes.res
+      );
+      expect(badHostRes.getStatus()).toBe(400);
+
+      // Start valid PKCE OAuth request
+      const startRes = createMockResponse();
+      await googleStart(
+        {
+          method: 'GET',
+          url: '/api/auth/google',
+          headers: { host: 'localhost:5173' },
+          socket: { remoteAddress: '198.51.108.5' },
+        } as unknown as IncomingMessage,
+        startRes.res
+      );
+      expect(startRes.getStatus()).toBe(302);
+      const authUrl = new URL(String(startRes.getHeaders().location));
+      expect(`${authUrl.origin}${authUrl.pathname}`).toBe(
+        'https://accounts.google.com/o/oauth2/v2/auth'
+      );
+      expect(authUrl.searchParams.get('client_id')).toBe('oauth2-client.apps.googleusercontent.com');
+      expect(authUrl.searchParams.get('redirect_uri')).toBe(
+        'http://localhost:5173/api/auth/google/callback'
+      );
+      expect(authUrl.searchParams.get('response_type')).toBe('code');
+      expect(authUrl.searchParams.get('code_challenge_method')).toBe('S256');
+      const state = authUrl.searchParams.get('state')!;
+      const codeChallenge = authUrl.searchParams.get('code_challenge')!;
+      expect(state.length).toBeGreaterThan(16);
+      expect(codeChallenge.length).toBeGreaterThan(30);
+
+      const rawStateCookie = String(startRes.getHeaders()['set-cookie']);
+      expect(rawStateCookie).toContain('HttpOnly');
+      expect(rawStateCookie).toContain('Path=/api/auth/google/callback');
+      const stateCookiePair = rawStateCookie.split(';')[0];
+
+      // Callback rejects CSRF state mismatch WITHOUT clearing the active OAuth state cookie
+      const mismatchRes = createMockResponse();
+      await googleCallback(
+        {
+          method: 'GET',
+          url: '/api/auth/google/callback?code=auth-code-1&state=wrong-state-value-123456',
+          headers: { host: 'localhost:5173', cookie: stateCookiePair },
+          socket: { remoteAddress: '198.51.108.6' },
+        } as unknown as IncomingMessage,
+        mismatchRes.res
+      );
+      expect(mismatchRes.getStatus()).toBe(302);
+      expect(mismatchRes.getHeaders().location).toBe('/?authError=invalid_oauth_state');
+      expect(mismatchRes.getHeaders()['set-cookie']).toBeUndefined();
+
+      // Unmatched provider error callback also MUST NOT clear active state cookie
+      const unmatchedErrRes = createMockResponse();
+      await googleCallback(
+        {
+          method: 'GET',
+          url: '/api/auth/google/callback?error=access_denied&state=other-tab-state-999999',
+          headers: { host: 'localhost:5173', cookie: stateCookiePair },
+          socket: { remoteAddress: '198.51.108.61' },
+        } as unknown as IncomingMessage,
+        unmatchedErrRes.res
+      );
+      expect(unmatchedErrRes.getStatus()).toBe(302);
+      expect(unmatchedErrRes.getHeaders().location).toBe('/?authError=invalid_oauth_state');
+      expect(unmatchedErrRes.getHeaders()['set-cookie']).toBeUndefined();
+
+      // Matched provider error clears the active state cookie and reports access_denied
+      const cancelRes = createMockResponse();
+      await googleCallback(
+        {
+          method: 'GET',
+          url: `/api/auth/google/callback?error=access_denied&state=${encodeURIComponent(state)}`,
+          headers: { host: 'localhost:5173', cookie: stateCookiePair },
+          socket: { remoteAddress: '198.51.108.7' },
+        } as unknown as IncomingMessage,
+        cancelRes.res
+      );
+      expect(cancelRes.getStatus()).toBe(302);
+      expect(cancelRes.getHeaders().location).toBe('/?authError=access_denied');
+      expect(String(cancelRes.getHeaders()['set-cookie'])).toContain('Max-Age=0');
+
+      // Callback rejects unverified email claim in id_token
+      const makeMockJwt = (claims: Record<string, unknown>) =>
+        `e30.${Buffer.from(JSON.stringify(claims), 'utf8').toString('base64url')}.sig`;
+
+      globalThis.fetch = vi.fn().mockImplementation(async () =>
+        new Response(
+          JSON.stringify({
+            id_token: makeMockJwt({
+              iss: 'https://accounts.google.com',
+              aud: 'oauth2-client.apps.googleusercontent.com',
+              exp: Math.floor(Date.now() / 1000) + 300,
+              sub: 'sub-alice-909',
+              email: 'alice@acme-corp.io',
+              email_verified: false,
+              hd: 'acme-corp.io',
+              name: 'Alice Corp',
+            }),
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      ) as unknown as typeof fetch;
+
+      const unverifiedRes = createMockResponse();
+      await googleCallback(
+        {
+          method: 'GET',
+          url: `/api/auth/google/callback?code=code-unverified&state=${encodeURIComponent(state)}`,
+          headers: { host: 'localhost:5173', cookie: stateCookiePair },
+          socket: { remoteAddress: '198.51.108.8' },
+        } as unknown as IncomingMessage,
+        unverifiedRes.res
+      );
+      expect(unverifiedRes.getStatus()).toBe(302);
+      expect(unverifiedRes.getHeaders().location).toBe('/?authError=email_not_verified');
+
+      // Valid PKCE exchange with authoritative Workspace identity verifies challenge, persists google_sub, and issues cookie
+      let capturedTokenForm = '';
+      globalThis.fetch = vi.fn().mockImplementation(async (_url, init) => {
+        capturedTokenForm = String(init?.body ?? '');
+        return new Response(
+          JSON.stringify({
+            id_token: makeMockJwt({
+              iss: 'https://accounts.google.com',
+              aud: 'oauth2-client.apps.googleusercontent.com',
+              exp: Math.floor(Date.now() / 1000) + 300,
+              sub: 'sub-alice-909',
+              email: "o'connor@acme-corp.io",
+              email_verified: true,
+              hd: 'acme-corp.io',
+              name: 'Alice Corp',
+            }),
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }) as unknown as typeof fetch;
+
+      const okRes = createMockResponse();
+      await googleCallback(
+        {
+          method: 'GET',
+          url: `/api/auth/google/callback?code=valid-auth-code&state=${encodeURIComponent(state)}`,
+          headers: { host: 'localhost:5173', cookie: stateCookiePair },
+          socket: { remoteAddress: '198.51.108.9' },
+        } as unknown as IncomingMessage,
+        okRes.res
+      );
+
+      expect(okRes.getStatus()).toBe(302);
+      expect(okRes.getHeaders().location).toBe('/');
+      const tokenParams = new URLSearchParams(capturedTokenForm);
+      expect(tokenParams.get('code')).toBe('valid-auth-code');
+      expect(tokenParams.get('client_secret')).toBe('oauth2-secret-value');
+      const codeVerifier = tokenParams.get('code_verifier')!;
+      expect(crypto.createHash('sha256').update(codeVerifier).digest('base64url')).toBe(
+        codeChallenge
+      );
+
+      expect(userRows[0]).toMatchObject({
+        id: 909,
+        email: "o'connor@acme-corp.io",
+        google_sub: 'sub-alice-909',
+        display_name: 'Alice Corp',
+      });
+
+      const setCookies = okRes.getHeaders()['set-cookie'] as string[];
+      expect(Array.isArray(setCookies)).toBe(true);
+      const sessionCookie = setCookies.find((c) => c.startsWith('game2048_session='))!;
+      expect(sessionCookie).toContain('HttpOnly');
+      expect(setCookies.some((c) => c.includes('game2048_oauth_state=') && c.includes('Max-Age=0'))).toBe(
+        true
+      );
+
+      const { getSessionFromRequest: verifyCookie } = await import('./auth');
+      const verifiedSession = verifyCookie({
+        headers: { cookie: sessionCookie.split(';')[0] },
+      } as unknown as IncomingMessage);
+      expect(verifiedSession?.userId).toBe(909);
+      expect(verifiedSession?.email).toBe("o'connor@acme-corp.io");
+
+      // Re-login via userinfo fallback after Workspace email change looks up by google_sub & updates email on same user ID
+      globalThis.fetch = vi.fn().mockImplementation(async (url) => {
+        if (String(url).includes('oauth2.googleapis.com/token')) {
+          return new Response(JSON.stringify({ access_token: 'access-tok-1' }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            sub: 'sub-alice-909',
+            email: 'alice.renamed@acme-corp.io',
+            email_verified: true,
+            hd: 'acme-corp.io',
+            name: 'ChangedNameIgnored',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }) as unknown as typeof fetch;
+
+      const renameRes = createMockResponse();
+      await googleCallback(
+        {
+          method: 'GET',
+          url: `/api/auth/google/callback?code=rename-code&state=${encodeURIComponent(state)}`,
+          headers: { host: 'localhost:5173', cookie: stateCookiePair },
+          socket: { remoteAddress: '198.51.108.10' },
+        } as unknown as IncomingMessage,
+        renameRes.res
+      );
+      expect(renameRes.getStatus()).toBe(302);
+      expect(renameRes.getHeaders().location).toBe('/');
+      expect(userRows).toHaveLength(1);
+      expect(userRows[0]).toMatchObject({
+        id: 909,
+        email: 'alice.renamed@acme-corp.io',
+        google_sub: 'sub-alice-909',
+        display_name: 'Alice Corp',
+      });
+
+      // Blocks non-authoritative consumer account from silently taking over an unlinked email-keyed row
+      userRows.push({
+        id: 950,
+        email: 'legacy@otherdomain.org',
+        google_sub: null,
+        display_name: 'ExistingOther',
+      });
+      globalThis.fetch = vi.fn().mockImplementation(async () =>
+        new Response(
+          JSON.stringify({
+            id_token: makeMockJwt({
+              iss: 'https://accounts.google.com',
+              aud: 'oauth2-client.apps.googleusercontent.com',
+              exp: Math.floor(Date.now() / 1000) + 300,
+              sub: 'sub-consumer-untrusted',
+              email: 'legacy@otherdomain.org',
+              email_verified: true,
+              name: 'Hijacker',
+            }),
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      ) as unknown as typeof fetch;
+
+      const linkBlockedRes = createMockResponse();
+      await googleCallback(
+        {
+          method: 'GET',
+          url: `/api/auth/google/callback?code=untrusted-link&state=${encodeURIComponent(state)}`,
+          headers: { host: 'localhost:5173', cookie: stateCookiePair },
+          socket: { remoteAddress: '198.51.108.11' },
+        } as unknown as IncomingMessage,
+        linkBlockedRes.res
+      );
+      expect(linkBlockedRes.getStatus()).toBe(302);
+      expect(linkBlockedRes.getHeaders().location).toBe('/?authError=ownership_proof_required');
+      expect(userRows.find((u) => u.id === 950)?.google_sub).toBeNull();
+    } finally {
+      globalThis.fetch = prevFetch;
+      if (prevClientId === undefined) delete process.env.GOOGLE_CLIENT_ID;
+      else process.env.GOOGLE_CLIENT_ID = prevClientId;
+      if (prevClientSecret === undefined) delete process.env.GOOGLE_CLIENT_SECRET;
+      else process.env.GOOGLE_CLIENT_SECRET = prevClientSecret;
+      if (prevRedirect === undefined) delete process.env.GOOGLE_REDIRECT_URI;
+      else process.env.GOOGLE_REDIRECT_URI = prevRedirect;
       vi.doUnmock('./db.js');
       vi.resetModules();
     }

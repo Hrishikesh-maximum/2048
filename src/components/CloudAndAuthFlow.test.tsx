@@ -228,119 +228,97 @@ describe('Cloud Best-Replay Ownership, Classic Sync & Gmail Handle Notice', () =
     );
   });
 
-  it('waits for existing GIS script load, omits empty displayName, and survives theme changes during pending OAuth login', async () => {
-    vi.stubEnv('VITE_GOOGLE_CLIENT_ID', 'oauth-client-id.apps.googleusercontent.com');
+  it('replaces unverified email typing with Continue with Google OAuth 2.0 button, honors explicit false override, and rejects inherited authError keys', async () => {
+    const onGoogleOAuthStart = vi.fn();
 
-    const existingScript = document.createElement('script');
-    existingScript.src = 'https://accounts.google.com/gsi/client';
-    document.head.appendChild(existingScript);
-
-    let capturedCallback: ((resp: { credential?: string }) => void) | undefined;
-    const renderButton = vi.fn();
-    let resolveLoginFetch!: (res: Response) => void;
-    const loginFetchPromise = new Promise<Response>((resolve) => {
-      resolveLoginFetch = resolve;
-    });
-    const fetchMock = vi.fn((input: RequestInfo | URL, _init?: RequestInit) => {
-      const url = String(input);
-      if (url.includes('/api/scores')) {
-        return Promise.resolve(
-          new Response(JSON.stringify({ ok: true, leaderboard: [] }), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-          })
-        );
-      }
-      return loginFetchPromise;
-    });
-    vi.stubGlobal('fetch', fetchMock);
-
-    const onLoginSuccess = vi.fn();
-    const { GmailLoginPage: OAuthLoginPage } = await import('./GmailLoginPage');
-
-    try {
-      await act(async () => {
-        root!.render(
-          <OAuthLoginPage
-            isDarkTheme={true}
-            themeId="midnight-slate"
-            onToggleTheme={() => undefined}
-            onOpenSettings={() => undefined}
-            onLoginSuccess={onLoginSuccess}
-            onPlayAsGuest={() => undefined}
-          />
-        );
-        await Promise.resolve();
-      });
-
-      expect(renderButton).not.toHaveBeenCalled();
-
-      (window as unknown as { google?: unknown }).google = {
-        accounts: {
-          id: {
-            initialize: (cfg: { callback: (resp: { credential?: string }) => void }) => {
-              capturedCallback = cfg.callback;
-            },
-            renderButton,
-          },
-        },
-      };
-
-      await act(async () => {
-        existingScript.dispatchEvent(new Event('load'));
-        await Promise.resolve();
-      });
-
-      expect(renderButton).toHaveBeenCalled();
-      expect(capturedCallback).toBeDefined();
-
-      // Trigger Google sign-in callback, toggle theme while request is in flight, then resolve
-      act(() => {
-        capturedCallback!({ credential: 'google-id-token-123' });
-      });
-
-      const loginCall = fetchMock.mock.calls.find(([url]) => String(url).includes('/api/auth/login'));
-      expect(loginCall).toBeDefined();
-      const sentBody = JSON.parse(String((loginCall![1] as RequestInit).body));
-      expect(sentBody).toEqual({ email: '', idToken: 'google-id-token-123' });
-      expect(Object.hasOwn(sentBody, 'displayName')).toBe(false);
-
-      await act(async () => {
-        root!.render(
-          <OAuthLoginPage
-            isDarkTheme={false}
-            themeId="classic-light"
-            onToggleTheme={() => undefined}
-            onOpenSettings={() => undefined}
-            onLoginSuccess={onLoginSuccess}
-            onPlayAsGuest={() => undefined}
-          />
-        );
-        await Promise.resolve();
-      });
-
-      await act(async () => {
-        resolveLoginFetch(
-          new Response(
-            JSON.stringify({
-              ok: true,
-              user: { id: 777, email: 'oauth@gmail.com', displayName: 'GooglePro' },
-              bestScores: { best4: 100, biggest4: 16, best6: 0, biggest6: 2 },
-            }),
-            { status: 200, headers: { 'Content-Type': 'application/json' } }
-          )
-        );
-        await Promise.resolve();
-        await Promise.resolve();
-      });
-
-      expect(onLoginSuccess).toHaveBeenCalledWith(
-        expect.objectContaining({ id: 777, displayName: 'GooglePro' }),
-        { best4: 100, biggest4: 16, best6: 0, biggest6: 2 }
+    // Explicit googleOAuthEnabled={false} disables OAuth UI even when VITE_GOOGLE_CLIENT_ID is configured
+    vi.stubEnv('VITE_GOOGLE_CLIENT_ID', 'env-client-id.apps.googleusercontent.com');
+    await act(async () => {
+      root!.render(
+        <GmailLoginPage
+          isDarkTheme={true}
+          themeId="midnight-slate"
+          googleOAuthEnabled={false}
+          onToggleTheme={() => undefined}
+          onOpenSettings={() => undefined}
+          onLoginSuccess={() => undefined}
+          onPlayAsGuest={() => undefined}
+        />
       );
+      await Promise.resolve();
+    });
+    expect(container.querySelector('#gmail-input')).not.toBeNull();
+    vi.stubEnv('VITE_GOOGLE_CLIENT_ID', '');
+
+    await act(async () => {
+      root!.render(
+        <GmailLoginPage
+          isDarkTheme={true}
+          themeId="midnight-slate"
+          googleOAuthEnabled={true}
+          initialError="Google sign-in was cancelled. You can retry or continue as Guest."
+          onGoogleOAuthStart={onGoogleOAuthStart}
+          onToggleTheme={() => undefined}
+          onOpenSettings={() => undefined}
+          onLoginSuccess={() => undefined}
+          onPlayAsGuest={() => undefined}
+        />
+      );
+      await Promise.resolve();
+    });
+
+    // Unverified manual email/name form must NOT render when OAuth 2.0 is active
+    expect(container.querySelector('#gmail-input')).toBeNull();
+    expect(container.querySelector('#name-input')).toBeNull();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      'Google sign-in was cancelled.'
+    );
+
+    const googleBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+      (b) => b.textContent?.includes('Continue with Google')
+    )!;
+    expect(googleBtn).toBeDefined();
+    act(() => {
+      googleBtn.click();
+    });
+    expect(onGoogleOAuthStart).toHaveBeenCalledTimes(1);
+
+    // App rejects inherited prototype keys like ?authError=__proto__ cleanly using oauth_failed fallback
+    try {
+      window.history.replaceState({}, '', '/?authError=__proto__&seed=NOVA-1234');
+      vi.doMock('../utils/api', () => ({
+        fetchSession: vi.fn().mockResolvedValue({
+          ok: true,
+          user: null,
+          oauthProviders: { google: true },
+        }),
+        loginWithGmail: vi.fn(),
+        logoutSession: vi.fn().mockResolvedValue(undefined),
+        fetchLeaderboard: vi.fn().mockResolvedValue({ ok: true, leaderboard: [] }),
+        submitHighscore: vi.fn().mockResolvedValue({ ok: true }),
+        fetchPlayerStats: vi.fn().mockResolvedValue({ ok: false }),
+        syncPlayerStats: vi.fn().mockResolvedValue({ ok: true }),
+        fetchCloudProfile: vi.fn().mockResolvedValue({ ok: false }),
+        syncCloudProfile: vi.fn().mockResolvedValue({ ok: true }),
+      }));
+
+      const { default: App } = await import('../App');
+      await act(async () => {
+        root!.render(<App />);
+        await vi.advanceTimersByTimeAsync(100);
+      });
+
+      expect(window.location.search).toBe('?seed=NOVA-1234');
+      expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+        'Google sign-in could not be completed. Please try again.'
+      );
+      expect(
+        Array.from(container.querySelectorAll<HTMLButtonElement>('button')).some((b) =>
+          b.textContent?.includes('Continue with Google')
+        )
+      ).toBe(true);
     } finally {
-      existingScript.remove();
-      delete (window as unknown as { google?: unknown }).google;
+      window.history.replaceState({}, '', '/');
     }
   });
 

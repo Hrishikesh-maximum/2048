@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Mail,
   Trophy,
@@ -19,6 +19,9 @@ import { getTileStyle } from '../utils/tileColors';
 interface GmailLoginPageProps {
   isDarkTheme: boolean;
   themeId?: ThemeId;
+  googleOAuthEnabled?: boolean;
+  initialError?: string | null;
+  onGoogleOAuthStart?: () => void;
   onToggleTheme: () => void;
   onOpenSettings: () => void;
   onLoginSuccess: (user: AuthUser, bestScores: UserBestScores) => void;
@@ -70,6 +73,9 @@ const SHOWCASE_PRESETS: Record<
 export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
   isDarkTheme,
   themeId,
+  googleOAuthEnabled,
+  initialError = null,
+  onGoogleOAuthStart,
   onToggleTheme,
   onOpenSettings,
   onLoginSuccess,
@@ -78,7 +84,7 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
   const [email, setEmail] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null | undefined>(undefined);
 
   const [previewPreset, setPreviewPreset] = useState<PreviewPreset>('progressive');
   const [previewGrid, setPreviewGrid] = useState<GridSize>(4);
@@ -86,26 +92,9 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
   const [loadingBoard, setLoadingBoard] = useState(true);
   const [dbOffline, setDbOffline] = useState(false);
 
-  const googleBtnRef = useRef<HTMLDivElement>(null);
   const googleClientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() || '';
-  const isMountedRef = useRef(true);
-  const displayNameRef = useRef(displayName);
-  const onLoginSuccessRef = useRef(onLoginSuccess);
-
-  useEffect(() => {
-    displayNameRef.current = displayName;
-  }, [displayName]);
-
-  useEffect(() => {
-    onLoginSuccessRef.current = onLoginSuccess;
-  }, [onLoginSuccess]);
-
-  useEffect(() => {
-    isMountedRef.current = true;
-    return () => {
-      isMountedRef.current = false;
-    };
-  }, []);
+  const isGoogleOAuthActive = googleOAuthEnabled ?? Boolean(googleClientId);
+  const displayError = error !== undefined ? error : initialError;
 
   useEffect(() => {
     let active = true;
@@ -120,102 +109,15 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
     };
   }, [previewGrid]);
 
-  useEffect(() => {
-    if (!googleClientId) return;
-    let buttonRenderCancelled = false;
-
-    const getGoogleId = () =>
-      (
-        window as unknown as {
-          google?: {
-            accounts?: {
-              id?: {
-                initialize: (cfg: {
-                  client_id: string;
-                  callback: (resp: { credential?: string }) => void;
-                }) => void;
-                renderButton: (el: HTMLElement, opts: Record<string, unknown>) => void;
-              };
-            };
-          };
-        }
-      ).google?.accounts?.id;
-
-    const initGoogleButton = () => {
-      if (buttonRenderCancelled || !googleBtnRef.current) return false;
-      const googleId = getGoogleId();
-      if (!googleId) return false;
-
-      googleId.initialize({
-        client_id: googleClientId,
-        callback: async ({ credential }) => {
-          if (!credential || !isMountedRef.current) return;
-          setError(null);
-          setIsSubmitting(true);
-          const trimmedName = displayNameRef.current.trim();
-          const result = await loginWithGmail('', trimmedName || undefined, credential);
-          if (!isMountedRef.current) return;
-          setIsSubmitting(false);
-          if (!result.ok || !result.user) {
-            setError(result.error || 'Google verification failed. You can continue playing as Guest.');
-            return;
-          }
-          onLoginSuccessRef.current(
-            result.user,
-            result.bestScores || { best4: 0, biggest4: 2, best6: 0, biggest6: 2 }
-          );
-        },
-      });
-      googleBtnRef.current.innerHTML = '';
-      googleId.renderButton(googleBtnRef.current, {
-        theme: isDarkTheme ? 'filled_black' : 'outline',
-        size: 'large',
-        width: 320,
-      });
-      return true;
-    };
-
-    if (initGoogleButton()) {
-      return () => {
-        buttonRenderCancelled = true;
-      };
+  const handleGoogleOAuth = () => {
+    setError(null);
+    setIsSubmitting(true);
+    if (onGoogleOAuthStart) {
+      onGoogleOAuthStart();
+      return;
     }
-
-    const existing = document.querySelector<HTMLScriptElement>(
-      'script[src="https://accounts.google.com/gsi/client"]'
-    );
-    const script = existing ?? document.createElement('script');
-
-    const handleLoad = () => {
-      if (!buttonRenderCancelled) {
-        initGoogleButton();
-      }
-    };
-
-    const handleError = () => {
-      if (!buttonRenderCancelled && isMountedRef.current) {
-        setError('Google Sign-In failed to load. Please check your connection and try again.');
-      }
-    };
-
-    script.addEventListener('load', handleLoad);
-    script.addEventListener('error', handleError);
-
-    if (!existing) {
-      script.src = 'https://accounts.google.com/gsi/client';
-      script.async = true;
-      script.defer = true;
-      document.head.appendChild(script);
-    } else {
-      initGoogleButton();
-    }
-
-    return () => {
-      buttonRenderCancelled = true;
-      script.removeEventListener('load', handleLoad);
-      script.removeEventListener('error', handleError);
-    };
-  }, [googleClientId, isDarkTheme]);
+    window.location.assign('/api/auth/google');
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -568,24 +470,60 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
               className="text-xl sm:text-2xl font-semibold tracking-tight leading-tight"
               style={{ color: 'var(--text-primary)' }}
             >
-              Sign in with Gmail
+              {isGoogleOAuthActive ? 'Sign in with Google' : 'Sign in with Gmail'}
             </h1>
             <p className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-              {googleClientId
-                ? 'Verify your Google account to sync scores, badges, and preferences.'
+              {isGoogleOAuthActive
+                ? 'Verify any Google or Gmail account with OAuth 2.0 to sync highscores, badges, and themes.'
                 : 'Nickname & profile sync across devices — enter your Gmail handle to save scores to the leaderboard.'}
             </p>
           </div>
 
-          {googleClientId ? (
-            <div className="space-y-3 mb-4">
-              <div ref={googleBtnRef} className="flex justify-center min-h-11" />
-              {error && (
+          {isGoogleOAuthActive ? (
+            <div className="space-y-3 mb-2">
+              <button
+                type="button"
+                onClick={handleGoogleOAuth}
+                disabled={isSubmitting}
+                className="w-full min-h-11 px-4 py-2.5 rounded-lg font-medium text-sm hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] duration-150 flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60"
+                style={{
+                  backgroundColor: 'var(--text-primary)',
+                  color: 'var(--bg-page)',
+                }}
+              >
+                <svg
+                  aria-hidden="true"
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  className="shrink-0"
+                >
+                  <path
+                    fill="#EA4335"
+                    d="M12 5c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 1.09 14.97 0 12 0 7.31 0 3.26 2.69 1.29 6.61l3.66 2.84C5.82 6.86 8.66 5 12 5z"
+                  />
+                  <path
+                    fill="#4285F4"
+                    d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58l3.7 2.87c2.16-2 3.72-4.94 3.72-8.69z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M4.95 14.55c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09L1.29 7.53C.47 9.16 0 11 0 12.46s.47 3.3 1.29 4.93l3.66-2.84z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.7-2.87c-1.08.72-2.45 1.16-4.23 1.16-3.34 0-6.18-1.86-7.05-4.45l-3.66 2.84C3.26 21.31 7.31 24 12 24z"
+                  />
+                </svg>
+                <span>{isSubmitting ? 'Redirecting to Google' : 'Continue with Google'}</span>
+              </button>
+
+              {displayError && (
                 <div
                   role="alert"
                   className="p-3 rounded-lg bg-red-500/10 border border-red-500/25 text-xs font-medium text-red-600 dark:text-red-400"
                 >
-                  {error}
+                  {displayError}
                 </div>
               )}
             </div>
@@ -652,12 +590,12 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
                 </p>
               </div>
 
-              {error && (
+              {displayError && (
                 <div
                   role="alert"
                   className="p-3 rounded-lg bg-red-500/10 border border-red-500/25 text-xs font-medium text-red-600 dark:text-red-400"
                 >
-                  {error}
+                  {displayError}
                 </div>
               )}
 
@@ -698,7 +636,7 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
             style={{ color: 'var(--text-muted)' }}
           >
             <ShieldCheck size={14} strokeWidth={1.6} className="shrink-0" />
-            <span>Your Gmail stays private and never appears on public boards</span>
+            <span>Your email stays private and never appears on public boards</span>
           </p>
         </section>
       </main>

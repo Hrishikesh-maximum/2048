@@ -55,7 +55,7 @@ SESSION_SECRET=replace_with_a_long_random_secret_string
 
 Or pass a single `DATABASE_URL` connection string. Optional variables supported by `.env.example`:
 - `DB_AUTO_MIGRATE=false` — Skip cold-start schema migrations after applying [db/schema.sql](db/schema.sql).
-- `GOOGLE_CLIENT_ID` & `VITE_GOOGLE_CLIENT_ID` — Both variables are required together and must share the exact same Google OAuth Client ID. Setting them enables verified Google Identity sign-in and replaces email/handle sign-in rather than operating alongside it.
+- `GOOGLE_CLIENT_ID` & `GOOGLE_CLIENT_SECRET` (+ optional `GOOGLE_REDIRECT_URI` / `VITE_GOOGLE_CLIENT_ID`) — Enable full Google OAuth 2.0 Authorization Code + PKCE sign-in (`/api/auth/google` → `/api/auth/google/callback`). Setting `GOOGLE_CLIENT_ID` replaces unverified email typing with verified Google Sign-In for both `@gmail.com` and Google Workspace accounts.
 - `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` — Enable shared distributed rate limiting across serverless instances.
 
 ### 3. Scripts
@@ -72,7 +72,7 @@ npm run test:browser  # Run headless browser smoke checks against dist/
 
 ### 4. Deploy on Vercel
 
-1. Set `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_SSL=true` (or `DATABASE_URL`), and a strong `SESSION_SECRET` (plus optional `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `DB_AUTO_MIGRATE=false`, or both `GOOGLE_CLIENT_ID` and `VITE_GOOGLE_CLIENT_ID` with the same OAuth Client ID to replace handle sign-in with verified Google Sign-In) in **Vercel Project Settings → Environment Variables**.
+1. Set `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_SSL=true` (or `DATABASE_URL`), and a strong `SESSION_SECRET` (plus optional `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `DB_AUTO_MIGRATE=false`, and `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET` to replace handle sign-in with verified Google OAuth 2.0) in **Vercel Project Settings → Environment Variables**. Add `https://<your-domain>/api/auth/google/callback` (and `http://localhost:5173/api/auth/google/callback` for local dev) as an Authorized Redirect URI in Google Cloud Console.
 2. Deploy with Vercel (`vercel.json` configures the Vite build, `/api/*` functions, and security headers). If self-hosting behind another reverse proxy, set `TRUST_PROXY=true`.
 
 ## Project Structure
@@ -81,19 +81,23 @@ npm run test:browser  # Run headless browser smoke checks against dist/
 2048/
 ├── api/
 │   ├── _lib/
-│   │   ├── auth.test.ts            # Gmail validation & masking tests
-│   │   ├── auth.ts                 # Signed HttpOnly session cookies, OAuth & sanitization
-│   │   ├── authAndLogin.test.ts    # Login, session cookie, handle-lock & OAuth security tests
+│   │   ├── auth.test.ts            # Email, Workspace & session cookie tests
+│   │   ├── auth.ts                 # Signed HttpOnly session & OAuth PKCE state cookies
+│   │   ├── authAndLogin.test.ts    # OAuth 2.0 PKCE, session, handle-lock & logout tests
 │   │   ├── db.ts                   # MySQL/TiDB pool & auto-schema bootstrap
+│   │   ├── googleOAuth.ts          # Google OAuth 2.0 PKCE token exchange & upsert helper
 │   │   ├── http.ts                 # Same-origin CSRF, JSON limits & prototype stripping
 │   │   ├── httpAndRateLimit.test.ts# CSRF, payload limit & distributed rate-limit tests
 │   │   ├── rateLimit.ts            # Per-IP memory & Upstash Redis rate limiter
 │   │   ├── scoresService.ts        # Shared leaderboard/best-score queries (all grids & modes)
 │   │   └── testHelpers.ts          # Shared mock Req/Res helpers for API tests
 │   ├── auth/
+│   │   ├── google/
+│   │   │   └── callback.ts         # GET /api/auth/google/callback (PKCE code exchange)
+│   │   ├── google.ts               # GET /api/auth/google (OAuth 2.0 PKCE redirect)
 │   │   ├── login.ts                # POST /api/auth/login
 │   │   ├── logout.ts               # POST /api/auth/logout
-│   │   └── me.ts                   # GET /api/auth/me
+│   │   └── me.ts                   # GET /api/auth/me (session & oauthProviders state)
 │   ├── health.ts                   # GET /api/health
 │   ├── profile.test.ts             # Profile sync merge, sanitization & concurrency tests
 │   ├── profile.ts                  # GET/POST /api/profile

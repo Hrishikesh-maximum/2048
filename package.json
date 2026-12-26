@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "typecheck:api": "tsc --ignoreConfig --noEmit --module nodenext --moduleResolution nodenext --target es2022 --types node --strict --esModuleInterop --skipLibCheck api/health.ts api/scores.ts api/stats.ts api/profile.ts api/auth/login.ts api/auth/me.ts api/auth/logout.ts",
+    "typecheck:api": "tsc --ignoreConfig --noEmit --module nodenext --moduleResolution nodenext --target es2022 --types node --strict --esModuleInterop --skipLibCheck api/health.ts api/scores.ts api/stats.ts api/profile.ts api/auth/login.ts api/auth/google.ts api/auth/google/callback.ts api/auth/me.ts api/auth/logout.ts",
     "build": "tsc -b && npm run typecheck:api && vite build",
     "build:wasm": "cargo build --manifest-path rust/engine/Cargo.toml --target wasm32-unknown-unknown --release && node -e \"const fs=require('node:fs');fs.mkdirSync('src/wasm',{recursive:true});fs.copyFileSync('rust/engine/target/wasm32-unknown-unknown/release/game2048_engine.wasm','src/wasm/game2048_engine.wasm')\"",
     "lint": "oxlint",

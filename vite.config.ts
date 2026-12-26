@@ -9,6 +9,8 @@ import crypto from 'node:crypto'
 const API_ROUTE_MAP: Record<string, string> = {
   '/api/health': '/api/health.ts',
   '/api/auth/login': '/api/auth/login.ts',
+  '/api/auth/google': '/api/auth/google.ts',
+  '/api/auth/google/callback': '/api/auth/google/callback.ts',
   '/api/auth/me': '/api/auth/me.ts',
   '/api/auth/logout': '/api/auth/logout.ts',
   '/api/scores': '/api/scores.ts',

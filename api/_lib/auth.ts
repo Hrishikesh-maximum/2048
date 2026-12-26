@@ -2,11 +2,20 @@ import crypto from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 
 const COOKIE_NAME = 'game2048_session';
+const OAUTH_STATE_COOKIE_NAME = 'game2048_oauth_state';
+const OAUTH_STATE_COOKIE_PATH = '/api/auth/google/callback';
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30; // 30 days
+const OAUTH_STATE_TTL_SECONDS = 60 * 10; // 10 minutes
 
 export interface SessionPayload {
   userId: number;
   email: string;
+  exp: number;
+}
+
+export interface OAuthStatePayload {
+  state: string;
+  codeVerifier: string;
   exp: number;
 }
 
@@ -50,14 +59,41 @@ function getSessionSecret(): string {
   return globalForSecret.__game2048EphemeralSecret;
 }
 
+export function normalizeAndValidateEmail(rawEmail: unknown): string | null {
+  if (typeof rawEmail !== 'string') return null;
+  const email = rawEmail.trim().toLowerCase();
+  if (email.length === 0 || email.length > 254) return null;
+
+  const atIdx = email.indexOf('@');
+  if (atIdx <= 0 || atIdx !== email.lastIndexOf('@')) return null;
+  const local = email.slice(0, atIdx);
+  const domain = email.slice(atIdx + 1);
+
+  if (
+    local.length === 0 ||
+    local.length > 64 ||
+    local.startsWith('.') ||
+    local.endsWith('.') ||
+    local.includes('..') ||
+    !/^[a-z0-9._+'-]+$/.test(local)
+  ) {
+    return null;
+  }
+
+  if (!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(domain)) {
+    return null;
+  }
+
+  return email;
+}
+
 export function normalizeAndValidateGmail(rawEmail: unknown): string | null {
   if (typeof rawEmail !== 'string') return null;
   const email = rawEmail.trim().toLowerCase();
   if (email.length === 0 || email.length > 254) return null;
 
   const gmailRegex = /^[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?@gmail\.com$/;
-  if (!gmailRegex.test(email)) return null;
-  if (email.includes('..')) return null;
+  if (!gmailRegex.test(email) || email.includes('..')) return null;
 
   return email;
 }
@@ -103,7 +139,7 @@ export function maskEmail(email: string): string {
   return `${local[0]}***${local[local.length - 1]}@${domain}`;
 }
 
-function signToken(payload: SessionPayload): string {
+function signPayload<T extends object>(payload: T): string {
   const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
   const signature = crypto
     .createHmac('sha256', getSessionSecret())
@@ -112,7 +148,7 @@ function signToken(payload: SessionPayload): string {
   return `${encoded}.${signature}`;
 }
 
-function verifyToken(token: string): SessionPayload | null {
+function verifySignedPayload<T>(token: string): T | null {
   if (!token || token.length > 2048) return null;
   const parts = token.split('.');
   if (parts.length !== 2) return null;
@@ -132,25 +168,51 @@ function verifyToken(token: string): SessionPayload | null {
   if (!crypto.timingSafeEqual(sigBuf, expectedBuf)) return null;
 
   try {
-    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as SessionPayload;
-    if (
-      typeof parsed.userId !== 'number' ||
-      !Number.isInteger(parsed.userId) ||
-      parsed.userId <= 0 ||
-      typeof parsed.email !== 'string' ||
-      !normalizeAndValidateGmail(parsed.email) ||
-      typeof parsed.exp !== 'number' ||
-      !Number.isFinite(parsed.exp)
-    ) {
-      return null;
-    }
-    if (Date.now() / 1000 > parsed.exp) {
-      return null;
-    }
-    return parsed;
+    return JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as T;
   } catch {
     return null;
   }
+}
+
+function verifyToken(token: string): SessionPayload | null {
+  const parsed = verifySignedPayload<SessionPayload>(token);
+  if (
+    !parsed ||
+    typeof parsed.userId !== 'number' ||
+    !Number.isInteger(parsed.userId) ||
+    parsed.userId <= 0 ||
+    typeof parsed.email !== 'string' ||
+    !normalizeAndValidateEmail(parsed.email) ||
+    typeof parsed.exp !== 'number' ||
+    !Number.isFinite(parsed.exp)
+  ) {
+    return null;
+  }
+  if (Date.now() / 1000 > parsed.exp) {
+    return null;
+  }
+  return parsed;
+}
+
+function extractSingleCookie(req: IncomingMessage, cookieName: string): string | null {
+  const cookieHeader = req.headers.cookie;
+  if (!cookieHeader || cookieHeader.length > 4096) return null;
+
+  let matchedValue: string | null = null;
+  const cookies = cookieHeader.split(';');
+  for (const cookie of cookies) {
+    const idx = cookie.indexOf('=');
+    if (idx === -1) continue;
+    const name = cookie.slice(0, idx).trim();
+    if (name === cookieName) {
+      if (matchedValue !== null) {
+        // Reject ambiguous duplicate cookies
+        return null;
+      }
+      matchedValue = cookie.slice(idx + 1).trim();
+    }
+  }
+  return matchedValue;
 }
 
 function isHttpsRequest(req: IncomingMessage): boolean {
@@ -166,7 +228,7 @@ function isHttpsRequest(req: IncomingMessage): boolean {
 
 export function buildSessionCookie(req: IncomingMessage, userId: number, email: string): string {
   const exp = Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS;
-  const token = signToken({ userId, email, exp });
+  const token = signPayload<SessionPayload>({ userId, email, exp });
   const parts = [
     `${COOKIE_NAME}=${token}`,
     'Path=/',
@@ -195,22 +257,61 @@ export function buildClearSessionCookie(req: IncomingMessage): string {
 }
 
 export function getSessionFromRequest(req: IncomingMessage): SessionPayload | null {
-  const cookieHeader = req.headers.cookie;
-  if (!cookieHeader || cookieHeader.length > 4096) return null;
+  const value = extractSingleCookie(req, COOKIE_NAME);
+  return value ? verifyToken(value) : null;
+}
 
-  let matchedValue: string | null = null;
-  const cookies = cookieHeader.split(';');
-  for (const cookie of cookies) {
-    const idx = cookie.indexOf('=');
-    if (idx === -1) continue;
-    const name = cookie.slice(0, idx).trim();
-    if (name === COOKIE_NAME) {
-      if (matchedValue !== null) {
-        // Reject ambiguous duplicate session cookies
-        return null;
-      }
-      matchedValue = cookie.slice(idx + 1).trim();
-    }
+export function buildOAuthStateCookie(
+  req: IncomingMessage,
+  state: string,
+  codeVerifier: string
+): string {
+  const exp = Math.floor(Date.now() / 1000) + OAUTH_STATE_TTL_SECONDS;
+  const token = signPayload<OAuthStatePayload>({ state, codeVerifier, exp });
+  const parts = [
+    `${OAUTH_STATE_COOKIE_NAME}=${token}`,
+    `Path=${OAUTH_STATE_COOKIE_PATH}`,
+    'HttpOnly',
+    'SameSite=Lax',
+    `Max-Age=${OAUTH_STATE_TTL_SECONDS}`,
+  ];
+  if (isHttpsRequest(req)) {
+    parts.push('Secure');
   }
-  return matchedValue ? verifyToken(matchedValue) : null;
+  return parts.join('; ');
+}
+
+export function buildClearOAuthStateCookie(req: IncomingMessage): string {
+  const parts = [
+    `${OAUTH_STATE_COOKIE_NAME}=`,
+    `Path=${OAUTH_STATE_COOKIE_PATH}`,
+    'HttpOnly',
+    'SameSite=Lax',
+    'Max-Age=0',
+  ];
+  if (isHttpsRequest(req)) {
+    parts.push('Secure');
+  }
+  return parts.join('; ');
+}
+
+export function getOAuthStateFromRequest(req: IncomingMessage): OAuthStatePayload | null {
+  const value = extractSingleCookie(req, OAUTH_STATE_COOKIE_NAME);
+  if (!value) return null;
+  const parsed = verifySignedPayload<OAuthStatePayload>(value);
+  if (
+    !parsed ||
+    typeof parsed.state !== 'string' ||
+    !/^[A-Za-z0-9_-]{16,128}$/.test(parsed.state) ||
+    typeof parsed.codeVerifier !== 'string' ||
+    !/^[A-Za-z0-9._~-]{43,128}$/.test(parsed.codeVerifier) ||
+    typeof parsed.exp !== 'number' ||
+    !Number.isFinite(parsed.exp)
+  ) {
+    return null;
+  }
+  if (Date.now() / 1000 > parsed.exp) {
+    return null;
+  }
+  return parsed;
 }

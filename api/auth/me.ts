@@ -23,9 +23,14 @@ export default async function handler(
 
   if (!(await enforceDistributedRateLimit(req, res, 'auth-me', 60, 60_000))) return;
 
+  const googleOAuthEnabled = Boolean(process.env.GOOGLE_CLIENT_ID?.trim());
   const session = getSessionFromRequest(req);
   if (!session) {
-    sendJson(res, 200, { ok: true, user: null });
+    sendJson(res, 200, {
+      ok: true,
+      user: null,
+      oauthProviders: { google: googleOAuthEnabled },
+    });
     return;
   }
 
@@ -41,7 +46,11 @@ export default async function handler(
       sendJson(
         res,
         200,
-        { ok: true, user: null },
+        {
+          ok: true,
+          user: null,
+          oauthProviders: { google: googleOAuthEnabled },
+        },
         { 'Set-Cookie': buildClearSessionCookie(req) }
       );
       return;
@@ -56,13 +65,23 @@ export default async function handler(
         displayName: user.display_name,
       },
       bestScores,
+      oauthProviders: { google: googleOAuthEnabled },
     });
   } catch (err) {
     if (err instanceof DatabaseNotConfiguredError) {
-      sendJson(res, 503, { ok: false, offline: true, user: null });
+      sendJson(res, 503, {
+        ok: false,
+        offline: true,
+        user: null,
+        oauthProviders: { google: googleOAuthEnabled },
+      });
       return;
     }
     console.error('Session lookup error:', err);
-    sendJson(res, 500, { ok: false, user: null });
+    sendJson(res, 500, {
+      ok: false,
+      user: null,
+      oauthProviders: { google: googleOAuthEnabled },
+    });
   }
 }

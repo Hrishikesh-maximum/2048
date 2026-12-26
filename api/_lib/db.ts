@@ -71,10 +71,14 @@ function getDbConfig(): DbConfig {
   };
 }
 
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 
 interface TableCountRow extends RowDataPacket {
   table_count: number;
+}
+
+interface ColumnCountRow extends RowDataPacket {
+  col_count: number;
 }
 
 const globalForDb = globalThis as typeof globalThis & {
@@ -97,9 +101,11 @@ async function createTables(conn: mysql.Connection): Promise<void> {
     CREATE TABLE IF NOT EXISTS users (
       id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
       email VARCHAR(254) NOT NULL UNIQUE,
+      google_sub VARCHAR(255) NULL,
       display_name VARCHAR(80) NOT NULL,
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      last_login_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+      last_login_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_users_google_sub (google_sub)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
@@ -213,6 +219,20 @@ async function ensureSchemaOnPool(pool: Pool, config: DbConfig): Promise<void> {
     );
     const tableCount = Number(rows[0]?.table_count ?? 0);
     if (tableCount >= 7) {
+      const [subCols] = await pool.query<ColumnCountRow[]>(
+        `SELECT COUNT(*) AS col_count
+         FROM information_schema.columns
+         WHERE table_schema = DATABASE()
+           AND table_name = 'users'
+           AND column_name = 'google_sub'`
+      );
+      if (Number(subCols[0]?.col_count ?? 0) === 0) {
+        await pool.query(
+          `ALTER TABLE users
+           ADD COLUMN google_sub VARCHAR(255) NULL AFTER email,
+           ADD UNIQUE KEY uq_users_google_sub (google_sub)`
+        );
+      }
       return;
     }
 

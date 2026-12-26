@@ -5,6 +5,9 @@ export interface SessionResponse {
   ok: boolean;
   user: AuthUser | null;
   bestScores?: UserBestScores;
+  oauthProviders?: {
+    google: boolean;
+  };
   offline?: boolean;
   error?: string;
 }
