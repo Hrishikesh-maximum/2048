@@ -81,6 +81,10 @@ interface ColumnCountRow extends RowDataPacket {
   col_count: number;
 }
 
+interface IndexCountRow extends RowDataPacket {
+  idx_count: number;
+}
+
 const globalForDb = globalThis as typeof globalThis & {
   __game2048Pool?: Pool;
   __game2048SchemaReady?: Promise<void>;
@@ -205,6 +209,50 @@ async function createTables(conn: mysql.Connection): Promise<void> {
   `);
 }
 
+async function ensureGoogleSubColumn(
+  executor: Pick<Pool, 'query'> | Pick<mysql.Connection, 'query'>
+): Promise<void> {
+  const [subCols] = await executor.query<ColumnCountRow[]>(
+    `SELECT COUNT(*) AS col_count
+     FROM information_schema.columns
+     WHERE table_schema = DATABASE()
+       AND LOWER(table_name) = 'users'
+       AND LOWER(column_name) = 'google_sub'`
+  );
+  if (Number(subCols[0]?.col_count ?? 0) === 0) {
+    try {
+      // Separate DDL statements required by TiDB Serverless (no multi-schema ALTER TABLE).
+      await executor.query(`ALTER TABLE users ADD COLUMN google_sub VARCHAR(255) NULL`);
+    } catch (err) {
+      const mysqlErr = err as { code?: string; errno?: number };
+      if (mysqlErr.code !== 'ER_DUP_FIELDNAME' && mysqlErr.errno !== 1060) {
+        throw err;
+      }
+    }
+  }
+
+  const [subIdx] = await executor.query<IndexCountRow[]>(
+    `SELECT COUNT(*) AS idx_count
+     FROM information_schema.statistics
+     WHERE table_schema = DATABASE()
+       AND LOWER(table_name) = 'users'
+       AND LOWER(column_name) = 'google_sub'
+       AND non_unique = 0`
+  );
+  if (Number(subIdx[0]?.idx_count ?? 0) === 0) {
+    try {
+      await executor.query(
+        `ALTER TABLE users ADD UNIQUE KEY uq_users_google_sub (google_sub)`
+      );
+    } catch (err) {
+      const mysqlErr = err as { code?: string; errno?: number };
+      if (mysqlErr.code !== 'ER_DUP_KEYNAME' && mysqlErr.errno !== 1061) {
+        throw err;
+      }
+    }
+  }
+}
+
 async function ensureSchemaOnPool(pool: Pool, config: DbConfig): Promise<void> {
   if (process.env.DB_AUTO_MIGRATE === 'false') {
     return;
@@ -219,26 +267,14 @@ async function ensureSchemaOnPool(pool: Pool, config: DbConfig): Promise<void> {
     );
     const tableCount = Number(rows[0]?.table_count ?? 0);
     if (tableCount >= 7) {
-      const [subCols] = await pool.query<ColumnCountRow[]>(
-        `SELECT COUNT(*) AS col_count
-         FROM information_schema.columns
-         WHERE table_schema = DATABASE()
-           AND table_name = 'users'
-           AND column_name = 'google_sub'`
-      );
-      if (Number(subCols[0]?.col_count ?? 0) === 0) {
-        await pool.query(
-          `ALTER TABLE users
-           ADD COLUMN google_sub VARCHAR(255) NULL AFTER email,
-           ADD UNIQUE KEY uq_users_google_sub (google_sub)`
-        );
-      }
+      await ensureGoogleSubColumn(pool);
       return;
     }
 
     const conn = await pool.getConnection();
     try {
       await createTables(conn);
+      await ensureGoogleSubColumn(conn);
       return;
     } finally {
       conn.release();
@@ -257,7 +293,7 @@ async function ensureSchemaOnPool(pool: Pool, config: DbConfig): Promise<void> {
     user: config.user,
     password: config.password,
     ...getConnectionSecurityOptions(config),
-    connectTimeout: 5000,
+    connectTimeout: 8000,
   });
 
   try {
@@ -266,6 +302,7 @@ async function ensureSchemaOnPool(pool: Pool, config: DbConfig): Promise<void> {
     );
     await bootstrapConn.query(`USE \`${config.database}\``);
     await createTables(bootstrapConn);
+    await ensureGoogleSubColumn(bootstrapConn);
   } finally {
     await bootstrapConn.end();
   }
@@ -284,7 +321,7 @@ export async function getPool(): Promise<Pool> {
       waitForConnections: true,
       connectionLimit: 5,
       queueLimit: 0,
-      connectTimeout: 5000,
+      connectTimeout: 8000,
       ...getConnectionSecurityOptions(config),
     };
     globalForDb.__game2048Pool = mysql.createPool(poolOptions);

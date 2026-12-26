@@ -23,6 +23,7 @@ export default async function handler(
       sendJson(res, 503, { ok: false, database: 'not_configured' });
       return;
     }
+    console.error('Health DB check failed:', err instanceof Error ? err.message : err);
     sendJson(res, 503, { ok: false, database: 'unavailable' });
   }
 }

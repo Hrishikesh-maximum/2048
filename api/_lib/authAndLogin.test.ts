@@ -726,4 +726,91 @@ describe('Auth, Session Cookies, Google OAuth & Login/Logout Endpoints', () => {
       vi.resetModules();
     }
   });
+
+  it('migrates users.google_sub with separate single-operation ALTER TABLE DDLs safe for TiDB Serverless', async () => {
+    const prevHost = process.env.DB_HOST;
+    const prevUser = process.env.DB_USER;
+    const prevPass = process.env.DB_PASSWORD;
+    const prevName = process.env.DB_NAME;
+    const prevAuto = process.env.DB_AUTO_MIGRATE;
+    const globalForDb = globalThis as {
+      __game2048Pool?: unknown;
+      __game2048SchemaReady?: Promise<void>;
+      __game2048SchemaVersion?: number;
+    };
+
+    try {
+      process.env.DB_HOST = 'gateway01.ap-southeast-1.prod.aws.tidbcloud.com';
+      process.env.DB_USER = 'tester';
+      process.env.DB_PASSWORD = 'pw';
+      process.env.DB_NAME = 'game2048';
+      delete process.env.DB_AUTO_MIGRATE;
+
+      delete globalForDb.__game2048Pool;
+      delete globalForDb.__game2048SchemaReady;
+      delete globalForDb.__game2048SchemaVersion;
+
+      const ddls: string[] = [];
+      let hasGoogleSubCol = false;
+      let hasGoogleSubIdx = false;
+
+      vi.resetModules();
+      vi.doMock('mysql2/promise', () => ({
+        default: {
+          createPool: () => ({
+            async query(sql: string) {
+              const clean = sql.replace(/\s+/g, ' ').trim();
+              if (clean.includes('information_schema.tables')) {
+                return [[{ table_count: 7 }]];
+              }
+              if (clean.includes('information_schema.columns')) {
+                return [[{ col_count: hasGoogleSubCol ? 1 : 0 }]];
+              }
+              if (clean.includes('information_schema.statistics')) {
+                return [[{ idx_count: hasGoogleSubIdx ? 1 : 0 }]];
+              }
+              if (clean.startsWith('ALTER TABLE users')) {
+                ddls.push(clean);
+                if (clean.includes('ADD COLUMN')) {
+                  if (clean.includes('ADD UNIQUE')) {
+                    throw new Error('Unsupported multi schema change');
+                  }
+                  hasGoogleSubCol = true;
+                }
+                if (clean.includes('ADD UNIQUE KEY')) {
+                  hasGoogleSubIdx = true;
+                }
+                return [{}];
+              }
+              return [[]];
+            },
+          }),
+        },
+      }));
+
+      const { getPool } = await import('./db');
+      await getPool();
+
+      expect(ddls).toEqual([
+        'ALTER TABLE users ADD COLUMN google_sub VARCHAR(255) NULL',
+        'ALTER TABLE users ADD UNIQUE KEY uq_users_google_sub (google_sub)',
+      ]);
+    } finally {
+      delete globalForDb.__game2048Pool;
+      delete globalForDb.__game2048SchemaReady;
+      delete globalForDb.__game2048SchemaVersion;
+      if (prevHost === undefined) delete process.env.DB_HOST;
+      else process.env.DB_HOST = prevHost;
+      if (prevUser === undefined) delete process.env.DB_USER;
+      else process.env.DB_USER = prevUser;
+      if (prevPass === undefined) delete process.env.DB_PASSWORD;
+      else process.env.DB_PASSWORD = prevPass;
+      if (prevName === undefined) delete process.env.DB_NAME;
+      else process.env.DB_NAME = prevName;
+      if (prevAuto === undefined) delete process.env.DB_AUTO_MIGRATE;
+      else process.env.DB_AUTO_MIGRATE = prevAuto;
+      vi.doUnmock('mysql2/promise');
+      vi.resetModules();
+    }
+  });
 });
