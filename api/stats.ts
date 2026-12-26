@@ -1,6 +1,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
-import { getSessionFromRequest } from './_lib/auth.js';
+import {
+  buildClearSessionCookie,
+  getSessionFromRequest,
+  verifySessionCredentials,
+} from './_lib/auth.js';
 import { DatabaseNotConfiguredError, getPool } from './_lib/db.js';
 import {
   methodNotAllowed,
@@ -74,6 +78,15 @@ export default async function handler(
     if (!(await enforceDistributedRateLimit(req, res, 'stats-get', 60, 60_000))) return;
     try {
       const pool = await getPool();
+      if (!(await verifySessionCredentials(pool, session))) {
+        sendJson(
+          res,
+          401,
+          { ok: false, error: 'Sign in again to continue.' },
+          { 'Set-Cookie': buildClearSessionCookie(req) }
+        );
+        return;
+      }
       const [rows] = await pool.execute<StatsRow[]>(
         `SELECT grid_size, games_played, wins_2048, fastest_win_seconds,
                 total_score, total_moves, best_score, biggest_tile
@@ -190,6 +203,15 @@ export default async function handler(
 
     try {
       const pool = await getPool();
+      if (!(await verifySessionCredentials(pool, session))) {
+        sendJson(
+          res,
+          401,
+          { ok: false, error: 'Sign in again to continue.' },
+          { 'Set-Cookie': buildClearSessionCookie(req) }
+        );
+        return;
+      }
       await pool.execute<ResultSetHeader>(
         `INSERT INTO player_stats
            (user_id, grid_size, games_played, wins_2048, fastest_win_seconds, total_score, total_moves, best_score, biggest_tile)

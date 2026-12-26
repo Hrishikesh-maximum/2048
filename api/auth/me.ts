@@ -1,6 +1,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { RowDataPacket } from 'mysql2/promise';
-import { buildClearSessionCookie, getSessionFromRequest } from '../_lib/auth.js';
+import {
+  buildClearSessionCookie,
+  computeCredentialVersion,
+  getSessionFromRequest,
+} from '../_lib/auth.js';
 import { DatabaseNotConfiguredError, getPool } from '../_lib/db.js';
 import { methodNotAllowed, sendJson } from '../_lib/http.js';
 import { enforceDistributedRateLimit } from '../_lib/rateLimit.js';
@@ -9,6 +13,8 @@ import { fetchUserBestScores } from '../_lib/scoresService.js';
 interface UserRow extends RowDataPacket {
   id: number;
   email: string;
+  google_sub?: string | null;
+  password_hash?: string | null;
   display_name: string;
 }
 
@@ -37,12 +43,16 @@ export default async function handler(
   try {
     const pool = await getPool();
     const [rows] = await pool.execute<UserRow[]>(
-      'SELECT id, email, display_name FROM users WHERE id = ? AND email = ? LIMIT 1',
+      'SELECT id, email, google_sub, password_hash, display_name FROM users WHERE id = ? AND email = ? LIMIT 1',
       [session.userId, session.email]
     );
 
     const user = rows[0];
-    if (!user) {
+    const credentialValid =
+      user &&
+      (session.cv === undefined ||
+        computeCredentialVersion(user.password_hash, user.google_sub) === session.cv);
+    if (!user || !credentialValid) {
       sendJson(
         res,
         200,

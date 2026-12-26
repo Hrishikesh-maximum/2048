@@ -3,10 +3,13 @@ import { describe, it, expect } from 'vitest';
 import {
   buildSessionCookie,
   getSessionFromRequest,
+  hashPassword,
   normalizeAndValidateEmail,
   normalizeAndValidateGmail,
   sanitizeDisplayName,
   maskEmail,
+  validatePasswordInput,
+  verifyPassword,
 } from './auth';
 
 describe('Gmail & Google OAuth Auth Utilities', () => {
@@ -43,6 +46,7 @@ describe('Gmail & Google OAuth Auth Utilities', () => {
     expect(sanitizeDisplayName('  <b>Alice</b>  ')).toBe('bAlice/b');
     expect(sanitizeDisplayName('   Alex   Player  ')).toBe('Alex Player');
     expect(sanitizeDisplayName('', 'coolgamer@gmail.com')).toBe('coolgamer');
+    expect(sanitizeDisplayName('', 'a@company.io')).toBe('Player');
     expect(sanitizeDisplayName('A')).toBeNull();
   });
 
@@ -57,5 +61,22 @@ describe('Gmail & Google OAuth Auth Utilities', () => {
     const parsed = getSessionFromRequest({ headers: { cookie } } as unknown as IncomingMessage);
     expect(parsed?.userId).toBe(515);
     expect(parsed?.email).toBe('alice@acme-corp.io');
+  });
+
+  it('hashes passwords with unique per-user scrypt salts and verifies safely', async () => {
+    expect(validatePasswordInput('', true)).toBeTruthy();
+    expect(validatePasswordInput('short', true)).toBeTruthy();
+    expect(validatePasswordInput('short', false)).toBeNull();
+    expect(validatePasswordInput('strong-pass-2048', true)).toBeNull();
+
+    const hashA = await hashPassword('strong-pass-2048');
+    const hashB = await hashPassword('strong-pass-2048');
+    expect(hashA).not.toBe(hashB);
+    expect(hashA.startsWith('scrypt$')).toBe(true);
+
+    expect(await verifyPassword('strong-pass-2048', hashA)).toBe(true);
+    expect(await verifyPassword('wrong-pass-2048', hashA)).toBe(false);
+    expect(await verifyPassword('strong-pass-2048', null)).toBe(false);
+    expect(await verifyPassword('strong-pass-2048', 'invalid-hash')).toBe(false);
   });
 });

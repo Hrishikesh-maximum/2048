@@ -6,7 +6,7 @@ A modern, responsive 2048 puzzle game built with React, TypeScript, Tailwind CSS
 
 ## Features
 
-- **Play Immediately (Zero Login Gate)**: Opens directly onto the live `4×4` board with offline `localStorage` persistence. Optional `@gmail.com` sign-in is available anytime from the top bar, Settings, or end-of-game prompts for cloud leaderboards and profile sync.
+- **Play Immediately (Zero Login Gate)**: Opens directly onto the live `4×4` board with offline `localStorage` persistence. Optional Email + Password (`Log In` / `Sign Up`) and Google OAuth 2.0 sign-in are available anytime from the top bar, Settings, or end-of-game prompts for cloud leaderboards and profile sync.
 - **Grids & Modes**: Switch between **4×4**, **5×5**, and **6×6** boards across **Modern (Progressive)**, **Classic**, **Fibonacci**, **Arcade** (Hammer, Swap, Freeze power-ups, ice locks, `2×` tiles), **Blitz** (2:00 timed run with merge time bonuses), **Maze** (stone blockers), **Daily Challenge**, and seeded **Friend Duels**.
 - **Hybrid Rust/Wasm Core & AI**: Stack-allocated `#![no_std]` Rust WebAssembly (`14.1 kB` raw / `6.75 kB` gzipped) accelerates board moves, game-over checks, Expectimax **Hint** & **AI Auto-Pilot**, and **Match Replay & Mistake Review**, with identical TypeScript fallback.
 - **Focused Board UI & Mobile Accessibility**: Zero-delay frame-1 tile slides with rapid input queueing, height-capped landscape/mobile board sizing inside `100dvh`, `44 px` touch targets, `6×6` compact badges, fixed non-overlapping status strip, bottom-docked dismissible toasts, collapsible mobile Peak/Leaderboard summary, ink-safe WCAG `--accent` & tile/badge contrast across all 18 themes, mouse/touch swipe + optional D-Pad, keyboard Replay controls, `ErrorBoundary`-protected lazy views, and dialog focus traps with focus restoration.
@@ -55,7 +55,7 @@ SESSION_SECRET=replace_with_a_long_random_secret_string
 
 Or pass a single `DATABASE_URL` connection string. Optional variables supported by `.env.example`:
 - `DB_AUTO_MIGRATE=false` — Skip cold-start schema migrations after applying [db/schema.sql](db/schema.sql).
-- `GOOGLE_CLIENT_ID` & `GOOGLE_CLIENT_SECRET` (+ optional `GOOGLE_REDIRECT_URI` / `VITE_GOOGLE_CLIENT_ID`) — Enable full Google OAuth 2.0 Authorization Code + PKCE sign-in (`/api/auth/google` → `/api/auth/google/callback`). Setting `GOOGLE_CLIENT_ID` replaces unverified email typing with verified Google Sign-In for both `@gmail.com` and Google Workspace accounts.
+- `GOOGLE_CLIENT_ID` & `GOOGLE_CLIENT_SECRET` (+ optional `GOOGLE_REDIRECT_URI` / `VITE_GOOGLE_CLIENT_ID`) — Enable Google OAuth 2.0 Authorization Code + PKCE sign-in (`/api/auth/google` → `/api/auth/google/callback`) alongside the Email + Password Log In / Sign Up UI for both `@gmail.com` and Google Workspace / custom-domain accounts. When OAuth is disabled (`GOOGLE_CLIENT_ID` unset), older passwordless `@gmail.com` handles (`google_sub` and `password_hash` both null) can recover via **Legacy Gmail handle (no password)** on the sign-in screen (password-protected or Google-linked accounts are rejected there); when OAuth is enabled, unverified prior registrations without active-session ownership proof are quarantined rather than linked in-place.
 - `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` — Enable shared distributed rate limiting across serverless instances.
 
 ### 3. Scripts
@@ -72,7 +72,7 @@ npm run test:browser  # Run headless browser smoke checks against dist/
 
 ### 4. Deploy on Vercel
 
-1. Set `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_SSL=true` (or `DATABASE_URL`), and a strong `SESSION_SECRET` (plus optional `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `DB_AUTO_MIGRATE=false`, and `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET` to replace handle sign-in with verified Google OAuth 2.0) in **Vercel Project Settings → Environment Variables**. Add `https://<your-domain>/api/auth/google/callback` (and `http://localhost:5173/api/auth/google/callback` for local dev) as an Authorized Redirect URI in Google Cloud Console.
+1. Set `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_SSL=true` (or `DATABASE_URL`), and a strong `SESSION_SECRET` (plus optional `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `DB_AUTO_MIGRATE=false`, and `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET` to add Continue with Google alongside Email + Password sign-in) in **Vercel Project Settings → Environment Variables**. Add `https://<your-domain>/api/auth/google/callback` (and `http://localhost:5173/api/auth/google/callback` for local dev) as an Authorized Redirect URI in Google Cloud Console.
 2. Deploy with Vercel (`vercel.json` configures the Vite build, `/api/*` functions, and security headers). If self-hosting behind another reverse proxy, set `TRUST_PROXY=true`.
 
 ## Project Structure

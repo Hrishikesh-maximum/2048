@@ -1,16 +1,118 @@
 import crypto from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
+import type { Pool, RowDataPacket } from 'mysql2/promise';
 
 const COOKIE_NAME = 'game2048_session';
 const OAUTH_STATE_COOKIE_NAME = 'game2048_oauth_state';
 const OAUTH_STATE_COOKIE_PATH = '/api/auth/google/callback';
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30; // 30 days
 const OAUTH_STATE_TTL_SECONDS = 60 * 10; // 10 minutes
+const SCRYPT_N = 16384;
+const SCRYPT_R = 8;
+const SCRYPT_P = 1;
+const SCRYPT_KEY_LEN = 64;
+const DUMMY_PASSWORD_SALT = Buffer.from('00112233445566778899aabbccddeeff', 'hex');
+
+function deriveScryptKey(password: string, salt: Buffer, n = SCRYPT_N, r = SCRYPT_R, p = SCRYPT_P): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(
+      password,
+      salt,
+      SCRYPT_KEY_LEN,
+      { N: n, r, p, maxmem: 32 * 1024 * 1024 },
+      (err, derivedKey) => {
+        if (err) reject(err);
+        else resolve(derivedKey);
+      }
+    );
+  });
+}
+
+export function validatePasswordInput(rawPassword: unknown, requireMinLength: boolean): string | null {
+  if (typeof rawPassword !== 'string') return 'Password is required.';
+  if (rawPassword.length > 128) return 'Password must be 128 characters or fewer.';
+  if (rawPassword.trim().length === 0) return 'Password cannot be blank.';
+  if (requireMinLength && rawPassword.length < 8) {
+    return 'Password must be at least 8 characters.';
+  }
+  return null;
+}
+
+export async function hashPassword(password: string): Promise<string> {
+  const salt = crypto.randomBytes(16);
+  const derived = await deriveScryptKey(password, salt);
+  return `scrypt$${SCRYPT_N}$${SCRYPT_R}$${SCRYPT_P}$${salt.toString('base64')}$${derived.toString('base64')}`;
+}
+
+export async function verifyPassword(
+  password: string,
+  storedHash: string | null | undefined
+): Promise<boolean> {
+  if (!password || password.length > 128) {
+    return false;
+  }
+  if (typeof storedHash !== 'string' || !storedHash.startsWith('scrypt$')) {
+    // Perform dummy derivation so missing-hash vs wrong-password timing stays uniform
+    await deriveScryptKey(password, DUMMY_PASSWORD_SALT);
+    return false;
+  }
+
+  const parts = storedHash.split('$');
+  if (parts.length !== 6) {
+    await deriveScryptKey(password, DUMMY_PASSWORD_SALT);
+    return false;
+  }
+
+  const n = Number.parseInt(parts[1], 10);
+  const r = Number.parseInt(parts[2], 10);
+  const p = Number.parseInt(parts[3], 10);
+  if (
+    !Number.isInteger(n) ||
+    !Number.isInteger(r) ||
+    !Number.isInteger(p) ||
+    n < 1024 ||
+    n > 65536 ||
+    r < 1 ||
+    r > 16 ||
+    p < 1 ||
+    p > 8
+  ) {
+    await deriveScryptKey(password, DUMMY_PASSWORD_SALT);
+    return false;
+  }
+
+  const salt = Buffer.from(parts[4], 'base64');
+  const expected = Buffer.from(parts[5], 'base64');
+  if (salt.length < 8 || expected.length !== SCRYPT_KEY_LEN) {
+    await deriveScryptKey(password, DUMMY_PASSWORD_SALT);
+    return false;
+  }
+
+  const actual = await deriveScryptKey(password, salt, n, r, p);
+  return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
+}
 
 export interface SessionPayload {
   userId: number;
   email: string;
+  cv?: string;
   exp: number;
+}
+
+export function computeCredentialVersion(
+  passwordHash?: string | null,
+  googleSub?: string | null
+): string {
+  const ph = typeof passwordHash === 'string' && passwordHash.length > 0 ? passwordHash : '';
+  const gs = typeof googleSub === 'string' && googleSub.length > 0 ? googleSub : '';
+  if (!ph && !gs) {
+    return 'unlinked';
+  }
+  return crypto
+    .createHmac('sha256', getSessionSecret())
+    .update(`${ph}\0${gs}`)
+    .digest('base64url')
+    .slice(0, 22);
 }
 
 export interface OAuthStatePayload {
@@ -120,7 +222,8 @@ export function sanitizeDisplayName(rawName: unknown, fallbackEmail?: string): s
     .trim();
 
   if (!candidate && fallbackEmail) {
-    candidate = fallbackEmail.split('@')[0].slice(0, 32);
+    const prefix = fallbackEmail.split('@')[0].slice(0, 32);
+    candidate = prefix.length >= 2 ? prefix : 'Player';
   }
 
   if (candidate.length < 2 || candidate.length > 40) {
@@ -183,6 +286,8 @@ function verifyToken(token: string): SessionPayload | null {
     parsed.userId <= 0 ||
     typeof parsed.email !== 'string' ||
     !normalizeAndValidateEmail(parsed.email) ||
+    (parsed.cv !== undefined &&
+      (typeof parsed.cv !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(parsed.cv))) ||
     typeof parsed.exp !== 'number' ||
     !Number.isFinite(parsed.exp)
   ) {
@@ -226,9 +331,20 @@ function isHttpsRequest(req: IncomingMessage): boolean {
   return process.env.NODE_ENV === 'production';
 }
 
-export function buildSessionCookie(req: IncomingMessage, userId: number, email: string): string {
+export function buildSessionCookie(
+  req: IncomingMessage,
+  userId: number,
+  email: string,
+  credentialVersion?: string
+): string {
   const exp = Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS;
-  const token = signPayload<SessionPayload>({ userId, email, exp });
+  const payload: SessionPayload = {
+    userId,
+    email,
+    ...(credentialVersion !== undefined ? { cv: credentialVersion } : {}),
+    exp,
+  };
+  const token = signPayload<SessionPayload>(payload);
   const parts = [
     `${COOKIE_NAME}=${token}`,
     'Path=/',
@@ -259,6 +375,35 @@ export function buildClearSessionCookie(req: IncomingMessage): string {
 export function getSessionFromRequest(req: IncomingMessage): SessionPayload | null {
   const value = extractSingleCookie(req, COOKIE_NAME);
   return value ? verifyToken(value) : null;
+}
+
+interface CredentialVersionRow extends RowDataPacket {
+  id: number;
+  email: string;
+  google_sub: string | null;
+  password_hash: string | null;
+}
+
+/**
+ * Verifies that a session cookie's embedded credential version (`cv`) still matches the
+ * row's `password_hash` and `google_sub` state in the database.
+ */
+export async function verifySessionCredentials(
+  pool: Pick<Pool, 'execute'>,
+  session: SessionPayload
+): Promise<boolean> {
+  if (session.cv === undefined) {
+    return true;
+  }
+  const [rows] = await pool.execute<CredentialVersionRow[]>(
+    'SELECT id, email, google_sub, password_hash FROM users WHERE id = ? AND email = ? LIMIT 1',
+    [session.userId, session.email]
+  );
+  const row = rows[0];
+  if (!row) {
+    return false;
+  }
+  return computeCredentialVersion(row.password_hash, row.google_sub) === session.cv;
 }
 
 export function buildOAuthStateCookie(

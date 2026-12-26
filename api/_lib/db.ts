@@ -71,7 +71,7 @@ function getDbConfig(): DbConfig {
   };
 }
 
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 6;
 
 interface TableCountRow extends RowDataPacket {
   table_count: number;
@@ -106,6 +106,7 @@ async function createTables(conn: mysql.Connection): Promise<void> {
       id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
       email VARCHAR(254) NOT NULL UNIQUE,
       google_sub VARCHAR(255) NULL,
+      password_hash VARCHAR(255) NULL,
       display_name VARCHAR(80) NOT NULL,
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
       last_login_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -247,6 +248,24 @@ async function ensureGoogleSubColumn(
     } catch (err) {
       const mysqlErr = err as { code?: string; errno?: number };
       if (mysqlErr.code !== 'ER_DUP_KEYNAME' && mysqlErr.errno !== 1061) {
+        throw err;
+      }
+    }
+  }
+
+  const [pwCols] = await executor.query<ColumnCountRow[]>(
+    `SELECT COUNT(*) AS col_count
+     FROM information_schema.columns
+     WHERE table_schema = DATABASE()
+       AND LOWER(table_name) = 'users'
+       AND LOWER(column_name) = 'password_hash'`
+  );
+  if (Number(pwCols[0]?.col_count ?? 0) === 0) {
+    try {
+      await executor.query(`ALTER TABLE users ADD COLUMN password_hash VARCHAR(255) NULL`);
+    } catch (err) {
+      const mysqlErr = err as { code?: string; errno?: number };
+      if (mysqlErr.code !== 'ER_DUP_FIELDNAME' && mysqlErr.errno !== 1060) {
         throw err;
       }
     }

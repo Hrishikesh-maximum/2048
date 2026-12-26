@@ -3,10 +3,12 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   buildClearOAuthStateCookie,
   buildSessionCookie,
+  computeCredentialVersion,
   getOAuthStateFromRequest,
   getSessionFromRequest,
+  verifySessionCredentials,
 } from '../../_lib/auth.js';
-import { DatabaseNotConfiguredError } from '../../_lib/db.js';
+import { DatabaseNotConfiguredError, getPool } from '../../_lib/db.js';
 import {
   exchangeGoogleAuthorizationCode,
   resolveGoogleRedirectInfo,
@@ -124,16 +126,25 @@ export default async function handler(
   }
 
   try {
-    const existingSession = getSessionFromRequest(req);
+    const pool = await getPool();
+    const rawSession = getSessionFromRequest(req);
+    const existingSession =
+      rawSession && (await verifySessionCredentials(pool, rawSession)) ? rawSession : null;
     const resolved = await upsertVerifiedGoogleUser(exchanged.identity, {
       authenticatedUserId: existingSession?.userId,
+      authenticatedEmail: existingSession?.email,
     });
     if (!resolved.ok) {
       redirectWithAuthError(req, res, resolved.code, true);
       return;
     }
 
-    const sessionCookie = buildSessionCookie(req, resolved.user.id, resolved.user.email);
+    const sessionCookie = buildSessionCookie(
+      req,
+      resolved.user.id,
+      resolved.user.email,
+      computeCredentialVersion(resolved.user.password_hash, resolved.user.google_sub)
+    );
     const clearStateCookie = buildClearOAuthStateCookie(req);
     sendRedirect(res, '/', {
       'Set-Cookie': [sessionCookie, clearStateCookie],

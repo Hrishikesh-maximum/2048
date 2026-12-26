@@ -121,7 +121,7 @@ describe('Auth, Session Cookies, Google OAuth & Login/Logout Endpoints', () => {
     const prevFetch = globalThis.fetch;
 
     try {
-      class MockDbNotConfigured extends Error {}
+      class MockDbNotConfigured extends Error { }
       vi.resetModules();
       vi.doMock('./db.js', () => ({
         DatabaseNotConfiguredError: MockDbNotConfigured,
@@ -134,10 +134,15 @@ describe('Auth, Session Cookies, Google OAuth & Login/Logout Endpoints', () => {
       const { default: logoutHandler } = await import('../auth/logout');
 
       for (let i = 0; i < 12; i++) {
+        const res = createMockResponse();
         await loginHandler(
           createJsonPostReq({ email: 'floodtarget@gmail.com', displayName: 'Tester' }, `198.51.101.${i + 1}`),
-          createMockResponse().res
+          res.res
         );
+        if (i === 0) {
+          expect(res.getStatus()).toBe(503);
+          expect(res.getJson()).toMatchObject({ ok: false, offline: true });
+        }
       }
       const flooded = createMockResponse();
       await loginHandler(
@@ -171,27 +176,57 @@ describe('Auth, Session Cookies, Google OAuth & Login/Logout Endpoints', () => {
         id: number;
         email: string;
         google_sub: string | null;
+        password_hash?: string | null;
         display_name: string;
       }> = [
-        {
-          id: 303,
-          email: 'verified@gmail.com',
-          google_sub: null,
-          display_name: 'VerifiedPro',
-        },
-        {
-          id: 304,
-          email: 'legacy@external-org.org',
-          google_sub: null,
-          display_name: 'LegacyExternal',
-        },
-      ];
+          {
+            id: 303,
+            email: 'verified@gmail.com',
+            google_sub: null,
+            password_hash: null,
+            display_name: 'VerifiedPro',
+          },
+          {
+            id: 304,
+            email: 'legacy@external-org.org',
+            google_sub: null,
+            password_hash: null,
+            display_name: 'LegacyExternal',
+          },
+          {
+            id: 305,
+            email: 'victim@gmail.com',
+            google_sub: null,
+            password_hash: 'scrypt$16384$8$1$abcdefghijklmnop$' + 'a'.repeat(86),
+            display_name: 'Hijacker',
+          },
+          {
+            id: 308,
+            email: 'dup-exhausted@gmail.com',
+            google_sub: null,
+            password_hash: null,
+            display_name: 'DupExhausted',
+          },
+          {
+            id: 309,
+            email: 'stale-link@gmail.com',
+            google_sub: null,
+            password_hash: null,
+            display_name: 'StaleLink',
+          },
+        ];
+      let forceIsolateDupCount = 0;
+      let staleEmailOnGoogleLinkId: number | null = null;
       vi.resetModules();
       vi.doMock('./db.js', () => ({
-        DatabaseNotConfiguredError: MockDbNotConfigured,
+        DatabaseNotConfiguredError: class extends Error { },
         getPool: async () => ({
           async execute(sql: string, params: unknown[] = []) {
             executedQueries.push({ sql, params });
+            if (sql.includes('SELECT') && sql.includes('WHERE id = ? AND email = ?')) {
+              const row = userRows.find((u) => u.id === params[0] && u.email === params[1]);
+              return [row ? [{ ...row }] : []];
+            }
             if (sql.includes('WHERE google_sub = ?')) {
               const row = userRows.find((u) => u.google_sub === params[0]);
               return [row ? [{ ...row }] : []];
@@ -200,10 +235,42 @@ describe('Auth, Session Cookies, Google OAuth & Login/Logout Endpoints', () => {
               const row = userRows.find((u) => u.email === params[0]);
               return [row ? [{ ...row }] : []];
             }
-            if (sql.includes('UPDATE users') && sql.includes('WHERE id = ? AND google_sub IS NULL')) {
-              const [sub, nextName, id] = params as [string, string, number];
-              const row = userRows.find((u) => u.id === id && u.google_sub === null);
+            if (sql.includes('UPDATE users') && sql.includes('WHERE id = ? AND google_sub IS NULL AND email = ?')) {
+              if (forceIsolateDupCount > 0) {
+                forceIsolateDupCount -= 1;
+                const dupErr = Object.assign(new Error('Duplicate email'), {
+                  code: 'ER_DUP_ENTRY',
+                  errno: 1062,
+                });
+                throw dupErr;
+              }
+              const [isolatedEmail, id, expectedEmail] = params as [string, number, string];
+              if (userRows.some((u) => u.email === isolatedEmail && u.id !== id)) {
+                const dupErr = Object.assign(new Error('Duplicate email'), {
+                  code: 'ER_DUP_ENTRY',
+                  errno: 1062,
+                });
+                throw dupErr;
+              }
+              const row = userRows.find(
+                (u) => u.id === id && u.google_sub === null && u.email === expectedEmail
+              );
               if (row) {
+                row.email = isolatedEmail;
+                return [{ affectedRows: 1 }];
+              }
+              return [{ affectedRows: 0 }];
+            }
+            if (
+              sql.includes('UPDATE users') &&
+              sql.includes('WHERE id = ? AND email = ? AND google_sub IS NULL')
+            ) {
+              const [sub, nextName, id, expectedEmail] = params as [string, string, number, string];
+              const row = userRows.find((u) => u.id === id);
+              if (row && staleEmailOnGoogleLinkId === id) {
+                row.email = 'changed-concurrently@gmail.com';
+              }
+              if (row && row.google_sub === null && row.email === expectedEmail) {
                 row.google_sub = sub;
                 row.display_name = nextName;
                 return [{ affectedRows: 1 }];
@@ -226,6 +293,7 @@ describe('Auth, Session Cookies, Google OAuth & Login/Logout Endpoints', () => {
                 id: 300 + userRows.length + 1,
                 email,
                 google_sub: sub,
+                password_hash: null,
                 display_name: name,
               };
               userRows.push(newRow);
@@ -236,6 +304,7 @@ describe('Auth, Session Cookies, Google OAuth & Login/Logout Endpoints', () => {
         }),
       }));
       const { default: oauthLogin } = await import('../auth/login');
+      const { default: meEndpoint } = await import('../auth/me');
       const noToken = createMockResponse();
       await oauthLogin(createJsonPostReq({ email: 'verified@gmail.com', displayName: 'Fake' }, '198.51.105.2'), noToken.res);
       expect(noToken.getStatus()).toBe(401);
@@ -254,12 +323,106 @@ describe('Auth, Session Cookies, Google OAuth & Login/Logout Endpoints', () => {
         })
       ) as unknown as typeof fetch;
 
-      // Authoritative Gmail links legacy row atomically by sub while preserving existing display_name when displayName omitted
+      // Authoritative Gmail WITH active-session ownership proof links legacy row atomically and preserves display_name
+      const ownerCookie = buildSessionCookie(
+        { headers: { host: 'localhost:5173' } } as unknown as IncomingMessage,
+        303,
+        'verified@gmail.com'
+      ).split(';')[0];
       const preservedOAuth = createMockResponse();
-      await oauthLogin(createJsonPostReq({ idToken: 'jwt-ok' }, '198.51.105.3'), preservedOAuth.res);
+      await oauthLogin(createJsonPostReq({ idToken: 'jwt-ok' }, '198.51.105.3', ownerCookie), preservedOAuth.res);
       expect(preservedOAuth.getStatus()).toBe(200);
       expect(userRows[0].google_sub).toBe('google-sub-303');
       expect(userRows[0].display_name).toBe('VerifiedPro');
+
+      // Authoritative Google login WITHOUT session ownership proof isolates unverified prior registrant credentials & session,
+      // even when an initial isolation attempt encounters ER_DUP_ENTRY on users.email
+      const priorSquatterCookie = buildSessionCookie(
+        { headers: { host: 'localhost:5173' } } as unknown as IncomingMessage,
+        305,
+        'victim@gmail.com'
+      ).split(';')[0];
+      forceIsolateDupCount = 1;
+      tokenInfoPayload = {
+        aud: 'client-123.apps.googleusercontent.com',
+        sub: 'google-sub-victim',
+        email: 'victim@gmail.com',
+        email_verified: 'true',
+        name: 'RealVictim',
+      };
+      const isolatedVictimRes = createMockResponse();
+      await oauthLogin(createJsonPostReq({ idToken: 'jwt-victim' }, '198.51.105.301'), isolatedVictimRes.res);
+      expect(forceIsolateDupCount).toBe(0);
+      expect(isolatedVictimRes.getStatus()).toBe(200);
+      expect(isolatedVictimRes.getJson()).toMatchObject({
+        ok: true,
+        user: { email: 'victim@gmail.com', displayName: 'RealVictim' },
+      });
+      const verifiedVictimId = isolatedVictimRes.getJson().user.id;
+      expect(verifiedVictimId).not.toBe(305);
+      expect(userRows.find((u) => u.id === 305)?.email).toMatch(
+        /^legacy\+305\.[0-9a-f]{16}@isolated\.invalid$/
+      );
+      expect(userRows.find((u) => u.id === 305)?.google_sub).toBeNull();
+      expect(userRows.find((u) => u.id === verifiedVictimId)?.password_hash).toBeNull();
+
+      // Persistent ER_DUP_ENTRY during isolation returns clean 409 conflict instead of leaking a 500 server error
+      forceIsolateDupCount = 3;
+      tokenInfoPayload = {
+        aud: 'client-123.apps.googleusercontent.com',
+        sub: 'google-sub-dup-exhausted',
+        email: 'dup-exhausted@gmail.com',
+        email_verified: 'true',
+        name: 'DupUser',
+      };
+      const dupExhaustedRes = createMockResponse();
+      await oauthLogin(createJsonPostReq({ idToken: 'jwt-dup-exhausted' }, '198.51.105.304'), dupExhaustedRes.res);
+      expect(forceIsolateDupCount).toBe(0);
+      expect(dupExhaustedRes.getStatus()).toBe(409);
+
+      // Google linking rejects stale email when row.email mutated concurrently after initial lookup
+      const staleLinkCookie = buildSessionCookie(
+        { headers: { host: 'localhost:5173' } } as unknown as IncomingMessage,
+        309,
+        'stale-link@gmail.com'
+      ).split(';')[0];
+      staleEmailOnGoogleLinkId = 309;
+      tokenInfoPayload = {
+        aud: 'client-123.apps.googleusercontent.com',
+        sub: 'google-sub-stale',
+        email: 'stale-link@gmail.com',
+        email_verified: 'true',
+        name: 'StaleUser',
+      };
+      const staleLinkRes = createMockResponse();
+      await oauthLogin(
+        createJsonPostReq({ idToken: 'jwt-stale' }, '198.51.105.305', staleLinkCookie),
+        staleLinkRes.res
+      );
+      expect(staleLinkRes.getStatus()).toBe(409);
+      expect(userRows.find((u) => u.id === 309)?.google_sub).toBeNull();
+      staleEmailOnGoogleLinkId = null;
+
+      // Prior registrant cannot read verified Google user's session via stale 30-day cookie
+      const squatterMeRes = createMockResponse();
+      await meEndpoint(
+        {
+          method: 'GET',
+          headers: { host: 'localhost:5173', cookie: priorSquatterCookie },
+          socket: { remoteAddress: '198.51.105.302' },
+        } as unknown as IncomingMessage,
+        squatterMeRes.res
+      );
+      expect(squatterMeRes.getJson()).toMatchObject({ ok: true, user: null });
+      expect(String(squatterMeRes.getHeaders()['set-cookie'])).toContain('Max-Age=0');
+
+      // Prior registrant's password cannot log into verified victim@gmail.com row
+      const squatterPwRes = createMockResponse();
+      await oauthLogin(
+        createJsonPostReq({ mode: 'login', email: 'victim@gmail.com', password: 'wrong-or-prior-password' }, '198.51.105.303'),
+        squatterPwRes.res
+      );
+      expect(squatterPwRes.getStatus()).toBe(401);
 
       // Non-authoritative consumer Google identity linking to existing email-keyed row requires ownership proof
       tokenInfoPayload = {
@@ -292,12 +455,12 @@ describe('Auth, Session Cookies, Google OAuth & Login/Logout Endpoints', () => {
       executedQueries.length = 0;
       vi.resetModules();
       vi.doMock('./db.js', () => ({
-        DatabaseNotConfiguredError: MockDbNotConfigured,
+        DatabaseNotConfiguredError: class extends Error { },
         getPool: async () => ({
           async execute(sql: string, params: unknown[] = []) {
             executedQueries.push({ sql, params });
-            if (sql.includes('SELECT id, email, display_name FROM users')) {
-              return [[{ id: 404, email: 'nick@gmail.com', display_name: 'OriginalOwner' }]];
+            if (sql.includes('SELECT id, email') && sql.includes('FROM users')) {
+              return [[{ id: 404, email: 'nick@gmail.com', google_sub: null, password_hash: null, display_name: 'OriginalOwner' }]];
             }
             return [[]];
           },
@@ -307,7 +470,8 @@ describe('Auth, Session Cookies, Google OAuth & Login/Logout Endpoints', () => {
       const nickRes = createMockResponse();
       await nickLogin(createJsonPostReq({ email: 'nick@gmail.com', displayName: 'AttemptOverwrite' }, '198.51.105.4'), nickRes.res);
       expect(nickRes.getStatus()).toBe(200);
-      expect(executedQueries[0].sql).not.toContain('display_name = VALUES(display_name)');
+      const insertSql = executedQueries.find((q) => q.sql.includes('INSERT INTO users'))?.sql ?? '';
+      expect(insertSql).not.toContain('display_name = VALUES(display_name)');
     } finally {
       globalThis.fetch = prevFetch;
       if (prevGoogleClient === undefined) delete process.env.GOOGLE_CLIENT_ID;
@@ -330,7 +494,7 @@ describe('Auth, Session Cookies, Google OAuth & Login/Logout Endpoints', () => {
       delete process.env.GOOGLE_REDIRECT_URI;
 
       vi.doMock('./db.js', () => ({
-        DatabaseNotConfiguredError: class extends Error {},
+        DatabaseNotConfiguredError: class extends Error { },
         getPool: async () => ({ async execute() { return [[]]; } }),
       }));
 
@@ -368,7 +532,7 @@ describe('Auth, Session Cookies, Google OAuth & Login/Logout Endpoints', () => {
       }> = [];
       vi.resetModules();
       vi.doMock('./db.js', () => ({
-        DatabaseNotConfiguredError: class extends Error {},
+        DatabaseNotConfiguredError: class extends Error { },
         getPool: async () => ({
           async execute(sql: string, params: unknown[] = []) {
             executedQueries.push({ sql, params });
@@ -753,6 +917,7 @@ describe('Auth, Session Cookies, Google OAuth & Login/Logout Endpoints', () => {
       const ddls: string[] = [];
       let hasGoogleSubCol = false;
       let hasGoogleSubIdx = false;
+      let hasPasswordHashCol = false;
 
       vi.resetModules();
       vi.doMock('mysql2/promise', () => ({
@@ -763,15 +928,18 @@ describe('Auth, Session Cookies, Google OAuth & Login/Logout Endpoints', () => {
               if (clean.includes('information_schema.tables')) {
                 return [[{ table_count: 7 }]];
               }
-              if (clean.includes('information_schema.columns')) {
+              if (clean.includes("column_name) = 'google_sub'")) {
                 return [[{ col_count: hasGoogleSubCol ? 1 : 0 }]];
               }
               if (clean.includes('information_schema.statistics')) {
                 return [[{ idx_count: hasGoogleSubIdx ? 1 : 0 }]];
               }
+              if (clean.includes("column_name) = 'password_hash'")) {
+                return [[{ col_count: hasPasswordHashCol ? 1 : 0 }]];
+              }
               if (clean.startsWith('ALTER TABLE users')) {
                 ddls.push(clean);
-                if (clean.includes('ADD COLUMN')) {
+                if (clean.includes('ADD COLUMN google_sub')) {
                   if (clean.includes('ADD UNIQUE')) {
                     throw new Error('Unsupported multi schema change');
                   }
@@ -779,6 +947,9 @@ describe('Auth, Session Cookies, Google OAuth & Login/Logout Endpoints', () => {
                 }
                 if (clean.includes('ADD UNIQUE KEY')) {
                   hasGoogleSubIdx = true;
+                }
+                if (clean.includes('ADD COLUMN password_hash')) {
+                  hasPasswordHashCol = true;
                 }
                 return [{}];
               }
@@ -794,6 +965,7 @@ describe('Auth, Session Cookies, Google OAuth & Login/Logout Endpoints', () => {
       expect(ddls).toEqual([
         'ALTER TABLE users ADD COLUMN google_sub VARCHAR(255) NULL',
         'ALTER TABLE users ADD UNIQUE KEY uq_users_google_sub (google_sub)',
+        'ALTER TABLE users ADD COLUMN password_hash VARCHAR(255) NULL',
       ]);
     } finally {
       delete globalForDb.__game2048Pool;
@@ -810,6 +982,391 @@ describe('Auth, Session Cookies, Google OAuth & Login/Logout Endpoints', () => {
       if (prevAuto === undefined) delete process.env.DB_AUTO_MIGRATE;
       else process.env.DB_AUTO_MIGRATE = prevAuto;
       vi.doUnmock('mysql2/promise');
+      vi.resetModules();
+    }
+  });
+
+  it('supports Email + Password Sign Up and Log In alongside Google OAuth while preventing account hijacking', async () => {
+    const prevGoogleClient = process.env.GOOGLE_CLIENT_ID;
+    const rows: Array<{
+      id: number;
+      email: string;
+      google_sub: string | null;
+      password_hash: string | null;
+      display_name: string;
+    }> = [
+        {
+          id: 10,
+          email: 'googleonly@gmail.com',
+          google_sub: 'sub-google-only',
+          password_hash: null,
+          display_name: 'GoogleAce',
+        },
+        {
+          id: 11,
+          email: 'legacy@gmail.com',
+          google_sub: null,
+          password_hash: null,
+          display_name: 'LegacyPlayer',
+        },
+      ];
+
+    try {
+      process.env.GOOGLE_CLIENT_ID = 'oauth2-client.apps.googleusercontent.com';
+      let simulateConcurrentPasswordAttach = false;
+      let simulateStaleEmailPasswordAttach = false;
+      vi.resetModules();
+      vi.doMock('./db.js', () => ({
+        DatabaseNotConfiguredError: class extends Error { },
+        getPool: async () => ({
+          async execute(sql: string, params: unknown[] = []) {
+            if (sql.includes('SELECT id, email') && sql.includes('WHERE email = ?')) {
+              const found = rows.find((r) => r.email === params[0]);
+              return [found ? [{ ...found }] : []];
+            }
+            if (sql.includes('INSERT INTO users (email, password_hash')) {
+              const [email, passwordHash, name] = params as [string, string, string];
+              const created = {
+                id: 100 + rows.length,
+                email,
+                google_sub: null,
+                password_hash: passwordHash,
+                display_name: name,
+              };
+              rows.push(created);
+              return [{ insertId: created.id }];
+            }
+            if (
+              sql.includes('UPDATE users') &&
+              sql.includes('SET password_hash = ?') &&
+              sql.includes('AND email = ?')
+            ) {
+              if (simulateConcurrentPasswordAttach) {
+                return [{ affectedRows: 0 }];
+              }
+              const [passwordHash, nextName, id, expectedEmail] = params as [
+                string,
+                string,
+                number,
+                string,
+              ];
+              const target = rows.find((r) => r.id === id);
+              if (target && simulateStaleEmailPasswordAttach) {
+                target.email = 'stale-mutated@gmail.com';
+              }
+              if (
+                !target ||
+                target.email !== expectedEmail ||
+                target.password_hash !== null ||
+                target.google_sub !== null
+              ) {
+                return [{ affectedRows: 0 }];
+              }
+              target.password_hash = passwordHash;
+              target.display_name = nextName;
+              return [{ affectedRows: 1 }];
+            }
+            return [[]];
+          },
+        }),
+      }));
+
+      const { default: loginHandler } = await import('../auth/login');
+
+      // Short password rejected on Sign Up
+      const weakRes = createMockResponse();
+      await loginHandler(
+        createJsonPostReq(
+          { mode: 'signup', email: 'newuser@company.io', password: '123', displayName: 'NewPro' },
+          '198.51.110.1'
+        ),
+        weakRes.res
+      );
+      expect(weakRes.getStatus()).toBe(400);
+
+      // Valid Sign Up with non-Gmail custom domain creates hashed account and sets session cookie
+      const signupRes = createMockResponse();
+      await loginHandler(
+        createJsonPostReq(
+          {
+            mode: 'signup',
+            email: "o'connor@company.io",
+            password: 'correct-horse-battery',
+            displayName: 'CustomDomainPro',
+          },
+          '198.51.110.2'
+        ),
+        signupRes.res
+      );
+      expect(signupRes.getStatus()).toBe(200);
+      expect(signupRes.getJson()).toMatchObject({
+        ok: true,
+        user: { email: "o'connor@company.io", displayName: 'CustomDomainPro' },
+      });
+      const created = rows.find((r) => r.email === "o'connor@company.io")!;
+      expect(created.password_hash).toMatch(/^scrypt\$/);
+
+      // Duplicate signup cannot hijack passworded, Google-only, or unlinked legacy accounts
+      for (const targetEmail of ["o'connor@company.io", 'googleonly@gmail.com', 'legacy@gmail.com']) {
+        const dupRes = createMockResponse();
+        await loginHandler(
+          createJsonPostReq(
+            { mode: 'signup', email: targetEmail, password: 'attacker-password-999' },
+            '198.51.110.3'
+          ),
+          dupRes.res
+        );
+        expect(dupRes.getStatus()).toBe(409);
+      }
+
+      // Concurrent password attachment conflict returns 409 when affectedRows === 0
+      const legacySessionCookie = buildSessionCookie(
+        { headers: { host: 'localhost:5173' } } as unknown as IncomingMessage,
+        11,
+        'legacy@gmail.com'
+      ).split(';')[0];
+      simulateConcurrentPasswordAttach = true;
+      const attachRaceRes = createMockResponse();
+      await loginHandler(
+        createJsonPostReq(
+          { mode: 'signup', email: 'legacy@gmail.com', password: 'new-password-2048' },
+          '198.51.110.301',
+          legacySessionCookie
+        ),
+        attachRaceRes.res
+      );
+      expect(attachRaceRes.getStatus()).toBe(409);
+      simulateConcurrentPasswordAttach = false;
+
+      // Stale email selection during password attachment is also rejected via WHERE ... AND email = ?
+      rows.push({
+        id: 12,
+        email: 'legacy-stale@gmail.com',
+        google_sub: null,
+        password_hash: null,
+        display_name: 'LegacyStale',
+      });
+      const legacyStaleCookie = buildSessionCookie(
+        { headers: { host: 'localhost:5173' } } as unknown as IncomingMessage,
+        12,
+        'legacy-stale@gmail.com'
+      ).split(';')[0];
+      simulateStaleEmailPasswordAttach = true;
+      const attachStaleRes = createMockResponse();
+      await loginHandler(
+        createJsonPostReq(
+          { mode: 'signup', email: 'legacy-stale@gmail.com', password: 'new-password-2048' },
+          '198.51.110.303',
+          legacyStaleCookie
+        ),
+        attachStaleRes.res
+      );
+      expect(attachStaleRes.getStatus()).toBe(409);
+      expect(rows.find((r) => r.id === 12)?.password_hash).toBeNull();
+      simulateStaleEmailPasswordAttach = false;
+
+      // Owner holding active legacy session attaches password successfully when affectedRows === 1
+      const attachOkRes = createMockResponse();
+      await loginHandler(
+        createJsonPostReq(
+          { mode: 'signup', email: 'legacy@gmail.com', password: 'new-password-2048' },
+          '198.51.110.302',
+          legacySessionCookie
+        ),
+        attachOkRes.res
+      );
+      expect(attachOkRes.getStatus()).toBe(200);
+      expect(rows.find((r) => r.id === 11)?.password_hash).toMatch(/^scrypt\$/);
+
+      // Log In succeeds with right password and fails generically on wrong password or Google-only account
+      const loginOkRes = createMockResponse();
+      await loginHandler(
+        createJsonPostReq(
+          { mode: 'login', email: "o'connor@company.io", password: 'correct-horse-battery' },
+          '198.51.110.4'
+        ),
+        loginOkRes.res
+      );
+      expect(loginOkRes.getStatus()).toBe(200);
+      expect(String(loginOkRes.getHeaders()['set-cookie'])).toContain('HttpOnly');
+
+      const loginBadPw = createMockResponse();
+      await loginHandler(
+        createJsonPostReq(
+          { mode: 'login', email: "o'connor@company.io", password: 'wrong-password-123' },
+          '198.51.110.5'
+        ),
+        loginBadPw.res
+      );
+      expect(loginBadPw.getStatus()).toBe(401);
+
+      const loginGoogleOnly = createMockResponse();
+      await loginHandler(
+        createJsonPostReq(
+          { mode: 'login', email: 'googleonly@gmail.com', password: 'some-password-123' },
+          '198.51.110.6'
+        ),
+        loginGoogleOnly.res
+      );
+      expect(loginGoogleOnly.getStatus()).toBe(401);
+
+      // Legacy passwordless fallback cannot bypass a password-protected account OR a concurrent password attachment race even when OAuth is off
+      delete process.env.GOOGLE_CLIENT_ID;
+      rows.push(
+        {
+          id: 205,
+          email: 'protected@gmail.com',
+          google_sub: null,
+          password_hash: created.password_hash,
+          display_name: 'ProtectedUser',
+        },
+        {
+          id: 206,
+          email: 'raced@gmail.com',
+          google_sub: null,
+          password_hash: null,
+          display_name: 'RacedUser',
+        },
+        {
+          id: 207,
+          email: 'truly-legacy@gmail.com',
+          google_sub: null,
+          password_hash: null,
+          display_name: 'TrulyLegacy',
+        },
+        {
+          id: 208,
+          email: 'midflight-race@gmail.com',
+          google_sub: null,
+          password_hash: null,
+          display_name: 'MidflightRace',
+        }
+      );
+      let racedSelectCount = 0;
+      let simulatePasswordAttachDuringBestScores = false;
+      vi.resetModules();
+      vi.doMock('./db.js', () => ({
+        DatabaseNotConfiguredError: class extends Error { },
+        getPool: async () => ({
+          async execute(sql: string, params: unknown[] = []) {
+            if (sql.includes('FROM highscores') && simulatePasswordAttachDuringBestScores) {
+              simulatePasswordAttachDuringBestScores = false;
+              const target = rows.find((r) => r.email === 'midflight-race@gmail.com');
+              if (target) target.password_hash = created.password_hash;
+              return [[]];
+            }
+            if (sql.includes('WHERE email = ?') || sql.includes('WHERE id = ? AND email = ?')) {
+              const targetEmail = sql.includes('WHERE id = ? AND email = ?') ? params[1] : params[0];
+              const found = rows.find(
+                (r) =>
+                  r.email === targetEmail &&
+                  (!sql.includes('WHERE id = ?') || r.id === params[0])
+              );
+              if (params[0] === 'raced@gmail.com') {
+                racedSelectCount += 1;
+                if (racedSelectCount >= 2 && found) {
+                  found.password_hash = created.password_hash;
+                }
+              }
+              return [found ? [{ ...found }] : []];
+            }
+            return [[]];
+          },
+        }),
+      }));
+      const { default: localHandler } = await import('../auth/login');
+      const { default: meHandler } = await import('../auth/me');
+      const { default: scoresHandler } = await import('../scores');
+      const { default: profileHandler } = await import('../profile');
+      const { default: statsHandler } = await import('../stats');
+      const bypassRes = createMockResponse();
+      await localHandler(
+        createJsonPostReq({ email: 'protected@gmail.com', displayName: 'Fake' }, '198.51.110.7'),
+        bypassRes.res
+      );
+      expect(bypassRes.getStatus()).toBe(401);
+
+      const postUpsertRaceRes = createMockResponse();
+      await localHandler(
+        createJsonPostReq({ email: 'raced@gmail.com' }, '198.51.110.8'),
+        postUpsertRaceRes.res
+      );
+      expect(postUpsertRaceRes.getStatus()).toBe(401);
+      expect(postUpsertRaceRes.getHeaders()['set-cookie']).toBeUndefined();
+
+      // Password attached while fetchUserBestScores is in flight inside sendSignedInUser MUST NOT issue a session
+      simulatePasswordAttachDuringBestScores = true;
+      const midflightRes = createMockResponse();
+      await localHandler(
+        createJsonPostReq({ email: 'midflight-race@gmail.com' }, '198.51.110.81'),
+        midflightRes.res
+      );
+      expect(midflightRes.getStatus()).toBe(401);
+      expect(midflightRes.getHeaders()['set-cookie']).toBeUndefined();
+
+      // Unlinked passwordless legacy handle (password_hash = null && google_sub = null) still signs in cleanly when OAuth is off
+      const legacyOkRes = createMockResponse();
+      await localHandler(
+        createJsonPostReq({ email: 'truly-legacy@gmail.com' }, '198.51.110.9'),
+        legacyOkRes.res
+      );
+      expect(legacyOkRes.getStatus()).toBe(200);
+      const legacyIssuedCookie = String(legacyOkRes.getHeaders()['set-cookie']).split(';')[0];
+      expect(String(legacyOkRes.getHeaders()['set-cookie'])).toContain('HttpOnly');
+
+      // Once a password is later attached to that legacy row, the previously issued legacy session cookie is rejected everywhere
+      const legacyRow = rows.find((r) => r.id === 207)!;
+      legacyRow.password_hash = created.password_hash;
+
+      const invalidatedMe = createMockResponse();
+      await meHandler(
+        {
+          method: 'GET',
+          headers: { host: 'localhost:5173', cookie: legacyIssuedCookie },
+          socket: { remoteAddress: '198.51.110.10' },
+        } as unknown as IncomingMessage,
+        invalidatedMe.res
+      );
+      expect(invalidatedMe.getJson()).toMatchObject({ ok: true, user: null });
+      expect(String(invalidatedMe.getHeaders()['set-cookie'])).toContain('Max-Age=0');
+
+      const invalidatedProfile = createMockResponse();
+      await profileHandler(
+        {
+          method: 'GET',
+          headers: { host: 'localhost:5173', cookie: legacyIssuedCookie },
+          socket: { remoteAddress: '198.51.110.11' },
+        } as unknown as IncomingMessage,
+        invalidatedProfile.res
+      );
+      expect(invalidatedProfile.getStatus()).toBe(401);
+      expect(String(invalidatedProfile.getHeaders()['set-cookie'])).toContain('Max-Age=0');
+
+      const invalidatedStats = createMockResponse();
+      await statsHandler(
+        {
+          method: 'GET',
+          headers: { host: 'localhost:5173', cookie: legacyIssuedCookie },
+          socket: { remoteAddress: '198.51.110.12' },
+        } as unknown as IncomingMessage,
+        invalidatedStats.res
+      );
+      expect(invalidatedStats.getStatus()).toBe(401);
+
+      const invalidatedScorePost = createMockResponse();
+      await scoresHandler(
+        createJsonPostReq(
+          { gridSize: 4, mode: 'progressive', score: 120, biggestTile: 32, moves: 20 },
+          '198.51.110.13',
+          legacyIssuedCookie
+        ),
+        invalidatedScorePost.res
+      );
+      expect(invalidatedScorePost.getStatus()).toBe(401);
+    } finally {
+      if (prevGoogleClient === undefined) delete process.env.GOOGLE_CLIENT_ID;
+      else process.env.GOOGLE_CLIENT_ID = prevGoogleClient;
+      vi.doUnmock('./db.js');
       vi.resetModules();
     }
   });

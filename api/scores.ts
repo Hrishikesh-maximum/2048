@@ -1,6 +1,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
-import { getSessionFromRequest } from './_lib/auth.js';
+import {
+  buildClearSessionCookie,
+  getSessionFromRequest,
+  verifySessionCredentials,
+} from './_lib/auth.js';
 import { DatabaseNotConfiguredError, getPool } from './_lib/db.js';
 import {
   getQueryParam,
@@ -197,7 +201,9 @@ export default async function handler(
 
     try {
       const pool = await getPool();
-      const session = getSessionFromRequest(req);
+      const rawSession = getSessionFromRequest(req);
+      const session =
+        rawSession && (await verifySessionCredentials(pool, rawSession)) ? rawSession : null;
 
       let rows: LeaderboardRow[] = [];
 
@@ -340,6 +346,15 @@ export default async function handler(
 
     try {
       const pool = await getPool();
+      if (!(await verifySessionCredentials(pool, session))) {
+        sendJson(
+          res,
+          401,
+          { ok: false, error: 'Sign in again to continue.' },
+          { 'Set-Cookie': buildClearSessionCookie(req) }
+        );
+        return;
+      }
 
       if (usesNormalizedModeTable(gridSize, mode)) {
         await pool.execute<ResultSetHeader>(

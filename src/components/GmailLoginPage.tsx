@@ -1,6 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import {
   Mail,
+  Lock,
+  Eye,
+  EyeOff,
   Trophy,
   ArrowRight,
   User,
@@ -70,6 +73,32 @@ const SHOWCASE_PRESETS: Record<
   },
 };
 
+function isValidEmailClient(raw: string): boolean {
+  const email = raw.trim().toLowerCase();
+  if (email.length === 0 || email.length > 254) return false;
+  const atIdx = email.indexOf('@');
+  if (atIdx <= 0 || atIdx !== email.lastIndexOf('@')) return false;
+  const local = email.slice(0, atIdx);
+  const domain = email.slice(atIdx + 1);
+  if (
+    local.length === 0 ||
+    local.length > 64 ||
+    local.startsWith('.') ||
+    local.endsWith('.') ||
+    local.includes('..') ||
+    !/^[a-z0-9._+'-]+$/.test(local)
+  ) {
+    return false;
+  }
+  return /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(domain);
+}
+
+function isValidGmailClient(raw: string): boolean {
+  const email = raw.trim().toLowerCase();
+  if (email.length === 0 || email.length > 254) return false;
+  return /^[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?@gmail\.com$/.test(email) && !email.includes('..');
+}
+
 export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
   isDarkTheme,
   themeId,
@@ -81,10 +110,17 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
   onLoginSuccess,
   onPlayAsGuest,
 }) => {
+  const [authMode, setAuthMode] = useState<'login' | 'signup' | 'legacy'>('login');
   const [email, setEmail] = useState('');
   const [displayName, setDisplayName] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState<string | null | undefined>(undefined);
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [submittingMethod, setSubmittingMethod] = useState<'google' | 'password' | 'legacy' | null>(
+    null
+  );
+  const isSubmitting = submittingMethod !== null;
+  const [error, setError] = useState<string | null>(null);
+  const [dismissedInitialError, setDismissedInitialError] = useState<string | null>(null);
 
   const [previewPreset, setPreviewPreset] = useState<PreviewPreset>('progressive');
   const [previewGrid, setPreviewGrid] = useState<GridSize>(4);
@@ -94,7 +130,15 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
 
   const googleClientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() || '';
   const isGoogleOAuthActive = googleOAuthEnabled ?? Boolean(googleClientId);
-  const displayError = error !== undefined ? error : initialError;
+  const effectiveMode: 'login' | 'signup' | 'legacy' =
+    isGoogleOAuthActive && authMode === 'legacy' ? 'login' : authMode;
+  const displayError =
+    error ?? (initialError && dismissedInitialError !== initialError ? initialError : null);
+
+  const clearErrors = () => {
+    setError(null);
+    setDismissedInitialError(initialError ?? null);
+  };
 
   useEffect(() => {
     let active = true;
@@ -110,8 +154,8 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
   }, [previewGrid]);
 
   const handleGoogleOAuth = () => {
-    setError(null);
-    setIsSubmitting(true);
+    clearErrors();
+    setSubmittingMethod('google');
     if (onGoogleOAuthStart) {
       onGoogleOAuthStart();
       return;
@@ -121,24 +165,84 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
+    clearErrors();
 
     const normalized = email.trim().toLowerCase();
-    const gmailRegex = /^[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?@gmail\.com$/;
-    if (!gmailRegex.test(normalized) || normalized.includes('..')) {
-      setError('Enter a valid Gmail address (for example player@gmail.com).');
+    const prefix = normalized.split('@')[0].slice(0, 32);
+
+    if (effectiveMode === 'legacy') {
+      if (!isValidGmailClient(normalized)) {
+        setError('Please enter a valid Gmail address (e.g., player@gmail.com).');
+        return;
+      }
+      const effectiveName = displayName.trim() || (prefix.length >= 2 ? prefix : 'Player');
+      if (effectiveName.length < 2 || effectiveName.length > 40) {
+        setError('Display name must be between 2 and 40 characters.');
+        return;
+      }
+
+      setSubmittingMethod('legacy');
+      const result = await loginWithGmail(normalized, effectiveName);
+      setSubmittingMethod(null);
+
+      if (!result.ok || !result.user) {
+        setError(result.error || 'Could not sign in. You can continue playing locally as Guest.');
+        return;
+      }
+
+      onLoginSuccess(
+        result.user,
+        result.bestScores || { best4: 0, biggest4: 2, best6: 0, biggest6: 2 }
+      );
       return;
     }
 
-    const effectiveName = displayName.trim() || normalized.split('@')[0].slice(0, 32);
-    if (effectiveName.length < 2 || effectiveName.length > 40) {
-      setError('Display name must be between 2 and 40 characters.');
+    if (!isValidEmailClient(normalized)) {
+      setError('Enter a valid email address (for example you@example.com).');
       return;
     }
 
-    setIsSubmitting(true);
-    const result = await loginWithGmail(normalized, effectiveName);
-    setIsSubmitting(false);
+    if (effectiveMode === 'signup') {
+      if (password.trim().length === 0 || password.length < 8 || password.length > 128) {
+        setError('Password must be between 8 and 128 characters.');
+        return;
+      }
+      const effectiveName = displayName.trim() || (prefix.length >= 2 ? prefix : 'Player');
+      if (effectiveName.length < 2 || effectiveName.length > 40) {
+        setError('Display name must be between 2 and 40 characters.');
+        return;
+      }
+
+      setSubmittingMethod('password');
+      const result = await loginWithGmail(normalized, effectiveName, undefined, {
+        mode: 'signup',
+        password,
+      });
+      setSubmittingMethod(null);
+
+      if (!result.ok || !result.user) {
+        setError(result.error || 'Could not create account. Please try again.');
+        return;
+      }
+
+      onLoginSuccess(
+        result.user,
+        result.bestScores || { best4: 0, biggest4: 2, best6: 0, biggest6: 2 }
+      );
+      return;
+    }
+
+    if (password.trim().length === 0 || password.length > 128) {
+      setError('Enter your password.');
+      return;
+    }
+
+    setSubmittingMethod('password');
+    const result = await loginWithGmail(normalized, undefined, undefined, {
+      mode: 'login',
+      password,
+    });
+    setSubmittingMethod(null);
 
     if (!result.ok || !result.user) {
       setError(result.error || 'Could not sign in. You can continue playing locally as Guest.');
@@ -470,26 +574,23 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
               className="text-xl sm:text-2xl font-semibold tracking-tight leading-tight"
               style={{ color: 'var(--text-primary)' }}
             >
-              {isGoogleOAuthActive ? 'Sign in with Google' : 'Sign in with Gmail'}
+              {authMode === 'signup' ? 'Create an account' : 'Sign in'}
             </h1>
             <p className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
               {isGoogleOAuthActive
-                ? 'Verify any Google or Gmail account with OAuth 2.0 to sync highscores, badges, and themes.'
-                : 'Nickname & profile sync across devices — enter your Gmail handle to save scores to the leaderboard.'}
+                ? 'Continue with Google or log in / sign up with your email and password.'
+                : 'Log in or create an account to save global highscores, badges, and preferences.'}
             </p>
           </div>
 
-          {isGoogleOAuthActive ? (
-            <div className="space-y-3 mb-2">
+          {isGoogleOAuthActive && (
+            <>
               <button
                 type="button"
                 onClick={handleGoogleOAuth}
                 disabled={isSubmitting}
-                className="w-full min-h-11 px-4 py-2.5 rounded-lg font-medium text-sm hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] duration-150 flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60"
-                style={{
-                  backgroundColor: 'var(--text-primary)',
-                  color: 'var(--bg-page)',
-                }}
+                className="surface-raised w-full min-h-11 px-4 py-2.5 rounded-lg font-medium text-sm hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] duration-150 flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60"
+                style={{ color: 'var(--text-primary)' }}
               >
                 <svg
                   aria-hidden="true"
@@ -515,49 +616,98 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
                     d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.7-2.87c-1.08.72-2.45 1.16-4.23 1.16-3.34 0-6.18-1.86-7.05-4.45l-3.66 2.84C3.26 21.31 7.31 24 12 24z"
                   />
                 </svg>
-                <span>{isSubmitting ? 'Redirecting to Google' : 'Continue with Google'}</span>
+                <span>
+                  {submittingMethod === 'google' ? 'Redirecting to Google' : 'Continue with Google'}
+                </span>
               </button>
 
-              {displayError && (
-                <div
-                  role="alert"
-                  className="p-3 rounded-lg bg-red-500/10 border border-red-500/25 text-xs font-medium text-red-600 dark:text-red-400"
-                >
-                  {displayError}
-                </div>
-              )}
-            </div>
-          ) : (
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label
-                  htmlFor="gmail-input"
-                  className="block text-xs font-medium mb-1.5"
-                  style={{ color: 'var(--text-secondary)' }}
-                >
-                  Gmail address
-                </label>
-                <div className="relative">
-                  <Mail
-                    size={15}
-                    strokeWidth={1.6}
-                    className="absolute left-3 top-1/2 -translate-y-1/2"
-                    style={{ color: 'var(--text-muted)' }}
-                  />
-                  <input
-                    id="gmail-input"
-                    type="email"
-                    required
-                    autoComplete="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="player@gmail.com"
-                    className="surface-subtle w-full h-11 sm:h-10 pl-9 pr-3 rounded-lg text-base sm:text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/40"
-                    style={{ color: 'var(--text-primary)' }}
-                  />
-                </div>
+              <div className="my-4 flex items-center gap-3">
+                <div className="flex-1 h-px" style={{ backgroundColor: 'var(--border-hairline)' }} />
+                <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                  or use email &amp; password
+                </span>
+                <div className="flex-1 h-px" style={{ backgroundColor: 'var(--border-hairline)' }} />
               </div>
+            </>
+          )}
 
+          {/* Normal Log In / Sign Up Tabs */}
+          <div
+            role="tablist"
+            aria-label="Account sign-in mode"
+            className="surface-raised grid grid-cols-2 gap-1 p-1 rounded-xl mb-4"
+          >
+            {[
+              { id: 'login' as const, label: 'Log In' },
+              { id: 'signup' as const, label: 'Sign Up' },
+            ].map(({ id, label }) => {
+              const active = effectiveMode === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => {
+                    setAuthMode(id);
+                    clearErrors();
+                  }}
+                  className="h-10 sm:h-9 rounded-lg text-xs sm:text-sm font-medium transition-colors duration-150 cursor-pointer"
+                  style={
+                    active
+                      ? {
+                          backgroundColor: 'var(--text-primary)',
+                          color: 'var(--bg-page)',
+                        }
+                      : { color: 'var(--text-secondary)' }
+                  }
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-3.5">
+            {effectiveMode === 'legacy' && (
+              <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                For older passwordless <span className="font-medium">@gmail.com</span> handles without a password or Google link.
+              </p>
+            )}
+
+            <div>
+              <label
+                htmlFor="gmail-input"
+                className="block text-xs font-medium mb-1.5"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                {effectiveMode === 'legacy' ? 'Gmail handle' : 'Email address'}
+              </label>
+              <div className="relative">
+                <Mail
+                  size={15}
+                  strokeWidth={1.6}
+                  className="absolute left-3 top-1/2 -translate-y-1/2"
+                  style={{ color: 'var(--text-muted)' }}
+                />
+                <input
+                  id="gmail-input"
+                  type="email"
+                  required
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    clearErrors();
+                  }}
+                  placeholder={effectiveMode === 'legacy' ? 'player@gmail.com' : 'you@example.com'}
+                  className="surface-subtle w-full h-11 sm:h-10 pl-9 pr-3 rounded-lg text-base sm:text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/40"
+                  style={{ color: 'var(--text-primary)' }}
+                />
+              </div>
+            </div>
+
+            {(effectiveMode === 'signup' || effectiveMode === 'legacy') && (
               <div>
                 <label
                   htmlFor="name-input"
@@ -579,40 +729,131 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
                     maxLength={40}
                     autoComplete="nickname"
                     value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
+                    onChange={(e) => {
+                      setDisplayName(e.target.value);
+                      clearErrors();
+                    }}
                     placeholder="Leaderboard display name"
                     className="surface-subtle w-full h-11 sm:h-10 pl-9 pr-3 rounded-lg text-base sm:text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/40"
                     style={{ color: 'var(--text-primary)' }}
                   />
                 </div>
                 <p className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>
-                  First sign-in sets your permanent handle for this Gmail; returning sign-ins keep it unchanged.
+                  Shown on public leaderboards (2–40 chars). Defaults to your email prefix.
                 </p>
               </div>
+            )}
 
-              {displayError && (
-                <div
-                  role="alert"
-                  className="p-3 rounded-lg bg-red-500/10 border border-red-500/25 text-xs font-medium text-red-600 dark:text-red-400"
+            {effectiveMode !== 'legacy' && (
+              <div>
+                <label
+                  htmlFor="password-input"
+                  className="block text-xs font-medium mb-1.5"
+                  style={{ color: 'var(--text-secondary)' }}
                 >
-                  {displayError}
+                  Password
+                </label>
+                <div className="relative">
+                  <Lock
+                    size={15}
+                    strokeWidth={1.6}
+                    className="absolute left-3 top-1/2 -translate-y-1/2"
+                    style={{ color: 'var(--text-muted)' }}
+                  />
+                  <input
+                    id="password-input"
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    minLength={effectiveMode === 'signup' ? 8 : 1}
+                    maxLength={128}
+                    autoComplete={effectiveMode === 'signup' ? 'new-password' : 'current-password'}
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      clearErrors();
+                    }}
+                    placeholder={
+                      effectiveMode === 'signup' ? 'At least 8 characters' : 'Enter your password'
+                    }
+                    className="surface-subtle w-full h-11 sm:h-10 pl-9 pr-11 rounded-lg text-base sm:text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/40"
+                    style={{ color: 'var(--text-primary)' }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    aria-pressed={showPassword}
+                    className="absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 inline-flex items-center justify-center rounded-md hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    {showPassword ? <EyeOff size={15} strokeWidth={1.6} /> : <Eye size={15} strokeWidth={1.6} />}
+                  </button>
                 </div>
-              )}
+              </div>
+            )}
 
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="w-full h-11 sm:h-10 px-4 rounded-lg font-medium text-sm hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] duration-150 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-                style={{
-                  backgroundColor: 'var(--text-primary)',
-                  color: 'var(--bg-page)',
-                }}
+            {displayError && (
+              <div
+                role="alert"
+                className="p-3 rounded-lg bg-red-500/10 border border-red-500/25 text-xs font-medium text-red-600 dark:text-red-400"
               >
-                <span>{isSubmitting ? 'Signing in' : 'Sign in and play'}</span>
-                <ArrowRight size={15} strokeWidth={1.75} />
+                {displayError}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={isSubmitting}
+              className="w-full h-11 sm:h-10 px-4 rounded-lg font-medium text-sm hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] duration-150 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+              style={{
+                backgroundColor: 'var(--text-primary)',
+                color: 'var(--bg-page)',
+              }}
+            >
+              <span>
+                {submittingMethod === 'password'
+                  ? effectiveMode === 'signup'
+                    ? 'Creating account'
+                    : 'Logging in'
+                  : submittingMethod === 'legacy'
+                  ? 'Signing in'
+                  : effectiveMode === 'signup'
+                  ? 'Create account'
+                  : effectiveMode === 'legacy'
+                  ? 'Continue with Gmail handle'
+                  : 'Log in and play'}
+              </span>
+              <ArrowRight size={15} strokeWidth={1.75} />
+            </button>
+
+            {!isGoogleOAuthActive && effectiveMode === 'login' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('legacy');
+                  clearErrors();
+                }}
+                className="w-full min-h-11 sm:min-h-9 px-2 text-xs font-medium underline underline-offset-2 hover:opacity-80 transition-opacity cursor-pointer"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                Legacy Gmail handle (no password)
               </button>
-            </form>
-          )}
+            )}
+
+            {effectiveMode === 'legacy' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('login');
+                  clearErrors();
+                }}
+                className="w-full min-h-11 sm:min-h-9 px-2 text-xs font-medium underline underline-offset-2 hover:opacity-80 transition-opacity cursor-pointer"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                Back to password log in
+              </button>
+            )}
+          </form>
 
           <div className="my-4 flex items-center gap-3">
             <div className="flex-1 h-px" style={{ backgroundColor: 'var(--border-hairline)' }} />

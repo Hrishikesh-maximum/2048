@@ -183,11 +183,14 @@ describe('Cloud Best-Replay Ownership, Classic Sync & Gmail Handle Notice', () =
       signInBtn.click();
     });
     const gmailInput = container.querySelector<HTMLInputElement>('#gmail-input')!;
+    const passwordInput = container.querySelector<HTMLInputElement>('#password-input')!;
     const form = gmailInput.closest('form')!;
     await act(async () => {
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
       setter.call(gmailInput, 'classic@gmail.com');
       gmailInput.dispatchEvent(new Event('input', { bubbles: true }));
+      setter.call(passwordInput, 'classic-pass-123');
+      passwordInput.dispatchEvent(new Event('input', { bubbles: true }));
       form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
       await vi.advanceTimersByTimeAsync(1500);
     });
@@ -205,33 +208,29 @@ describe('Cloud Best-Replay Ownership, Classic Sync & Gmail Handle Notice', () =
     });
   });
 
-  it('displays the permanent-handle lock notice directly under #name-input in zero-OAuth mode', async () => {
-    await act(async () => {
-      root!.render(
-        <GmailLoginPage
-          isDarkTheme={true}
-          themeId="midnight-slate"
-          onToggleTheme={() => undefined}
-          onOpenSettings={() => undefined}
-          onLoginSuccess={() => undefined}
-          onPlayAsGuest={() => undefined}
-        />
-      );
-      await Promise.resolve();
-    });
-
-    const nameInput = container.querySelector<HTMLInputElement>('#name-input');
-    expect(nameInput).not.toBeNull();
-    const fieldGroup = nameInput!.closest('.space-y-4');
-    expect(fieldGroup?.textContent).toContain(
-      'First sign-in sets your permanent handle for this Gmail; returning sign-ins keep it unchanged.'
-    );
-  });
-
-  it('replaces unverified email typing with Continue with Google OAuth 2.0 button, honors explicit false override, and rejects inherited authError keys', async () => {
+  it('provides Log In and Sign Up email/password tabs with visibility toggle and renders Continue with Google alongside when OAuth is enabled', async () => {
     const onGoogleOAuthStart = vi.fn();
+    const onLoginSuccess = vi.fn();
+    const loginFetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/scores')) {
+        return new Response(JSON.stringify({ ok: true, leaderboard: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          user: { id: 88, email: "o'connor@acme-corp.io", displayName: 'OConnor' },
+          bestScores: { best4: 0, biggest4: 2, best6: 0, biggest6: 2 },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', loginFetch);
 
-    // Explicit googleOAuthEnabled={false} disables OAuth UI even when VITE_GOOGLE_CLIENT_ID is configured
+    // Explicit googleOAuthEnabled={false} hides Google OAuth button while showing Log In / Sign Up tabs
     vi.stubEnv('VITE_GOOGLE_CLIENT_ID', 'env-client-id.apps.googleusercontent.com');
     await act(async () => {
       root!.render(
@@ -241,15 +240,61 @@ describe('Cloud Best-Replay Ownership, Classic Sync & Gmail Handle Notice', () =
           googleOAuthEnabled={false}
           onToggleTheme={() => undefined}
           onOpenSettings={() => undefined}
-          onLoginSuccess={() => undefined}
+          onLoginSuccess={onLoginSuccess}
           onPlayAsGuest={() => undefined}
         />
       );
       await Promise.resolve();
     });
+    expect(
+      Array.from(container.querySelectorAll<HTMLButtonElement>('button')).some((b) =>
+        b.textContent?.includes('Continue with Google')
+      )
+    ).toBe(false);
     expect(container.querySelector('#gmail-input')).not.toBeNull();
+    expect(container.querySelector('#password-input')).not.toBeNull();
+
+    // Exposes Legacy Gmail handle (no password) fallback when OAuth is disabled and submits without password/mode
+    const legacyBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+      (b) => b.textContent?.includes('Legacy Gmail handle (no password)')
+    )!;
+    expect(legacyBtn).toBeDefined();
+    act(() => {
+      legacyBtn.click();
+    });
+    expect(container.querySelector('#password-input')).toBeNull();
+    expect(container.querySelector('#name-input')).not.toBeNull();
+
+    const setter0 = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    const legacyEmailInput = container.querySelector<HTMLInputElement>('#gmail-input')!;
+    await act(async () => {
+      setter0.call(legacyEmailInput, 'oldhandle@gmail.com');
+      legacyEmailInput.dispatchEvent(new Event('input', { bubbles: true }));
+      legacyEmailInput.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const legacyFetchCall = loginFetch.mock.calls.find(
+      ([url, init]) =>
+        String(url).includes('/api/auth/login') &&
+        String((init as RequestInit | undefined)?.body).includes('oldhandle@gmail.com')
+    );
+    expect(legacyFetchCall).toBeDefined();
+    expect(JSON.parse(String((legacyFetchCall![1] as RequestInit).body))).toEqual({
+      email: 'oldhandle@gmail.com',
+      displayName: 'oldhandle',
+    });
+
+    const backBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+      b.textContent?.includes('Back to password log in')
+    )!;
+    act(() => {
+      backBtn.click();
+    });
+    expect(container.querySelector('#password-input')).not.toBeNull();
     vi.stubEnv('VITE_GOOGLE_CLIENT_ID', '');
 
+    // When Google OAuth 2.0 is active, BOTH Continue with Google and Log In / Sign Up tabs appear
     await act(async () => {
       root!.render(
         <GmailLoginPage
@@ -260,28 +305,192 @@ describe('Cloud Best-Replay Ownership, Classic Sync & Gmail Handle Notice', () =
           onGoogleOAuthStart={onGoogleOAuthStart}
           onToggleTheme={() => undefined}
           onOpenSettings={() => undefined}
-          onLoginSuccess={() => undefined}
+          onLoginSuccess={onLoginSuccess}
           onPlayAsGuest={() => undefined}
         />
       );
       await Promise.resolve();
     });
 
-    // Unverified manual email/name form must NOT render when OAuth 2.0 is active
-    expect(container.querySelector('#gmail-input')).toBeNull();
-    expect(container.querySelector('#name-input')).toBeNull();
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
       'Google sign-in was cancelled.'
     );
+
+    // Editing any input clears active error alert while updating field state
+    const setterEdit = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    act(() => {
+      const emailEl = container.querySelector<HTMLInputElement>('#gmail-input')!;
+      setterEdit.call(emailEl, 'player@acme-corp.io');
+      emailEl.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(container.querySelector<HTMLInputElement>('#gmail-input')?.value).toBe('player@acme-corp.io');
 
     const googleBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
       (b) => b.textContent?.includes('Continue with Google')
     )!;
     expect(googleBtn).toBeDefined();
+    expect(
+      Array.from(container.querySelectorAll<HTMLButtonElement>('button')).some((b) =>
+        b.textContent?.includes('Legacy Gmail handle (no password)')
+      )
+    ).toBe(false);
     act(() => {
       googleBtn.click();
     });
     expect(onGoogleOAuthStart).toHaveBeenCalledTimes(1);
+
+    // Switch to Sign Up tab -> shows Player name (#name-input) alongside #gmail-input and #password-input
+    const signUpTab = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find(
+      (b) => b.textContent?.includes('Sign Up')
+    )!;
+    act(() => {
+      signUpTab.click();
+    });
+    expect(container.querySelector('#name-input')).not.toBeNull();
+
+    // Validation error from short password is cleared immediately when editing #password-input or #name-input
+    await act(async () => {
+      const pwEl = container.querySelector<HTMLInputElement>('#password-input')!;
+      setterEdit.call(pwEl, 'short');
+      pwEl.dispatchEvent(new Event('input', { bubbles: true }));
+      pwEl.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('between 8 and 128');
+    act(() => {
+      const pwEl = container.querySelector<HTMLInputElement>('#password-input')!;
+      setterEdit.call(pwEl, 'short-fixed');
+      pwEl.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(container.querySelector<HTMLInputElement>('#password-input')?.value).toBe('short-fixed');
+
+    await act(async () => {
+      const pwEl = container.querySelector<HTMLInputElement>('#password-input')!;
+      const nameEl = container.querySelector<HTMLInputElement>('#name-input')!;
+      setterEdit.call(pwEl, 'valid-pass-2048');
+      pwEl.dispatchEvent(new Event('input', { bubbles: true }));
+      setterEdit.call(nameEl, 'X');
+      nameEl.dispatchEvent(new Event('input', { bubbles: true }));
+      nameEl.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('2 and 40');
+    act(() => {
+      const nameEl = container.querySelector<HTMLInputElement>('#name-input')!;
+      setterEdit.call(nameEl, 'Xy');
+      nameEl.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(container.querySelector<HTMLInputElement>('#name-input')?.value).toBe('Xy');
+
+    // Toggle password visibility safely
+    const pwInput = container.querySelector<HTMLInputElement>('#password-input')!;
+    const togglePwBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Show password"]')!;
+    expect(pwInput.type).toBe('password');
+    act(() => {
+      togglePwBtn.click();
+    });
+    expect(pwInput.type).toBe('text');
+
+    // Submit Sign Up form with custom domain email
+    const emailInput = container.querySelector<HTMLInputElement>('#gmail-input')!;
+    const nameInput = container.querySelector<HTMLInputElement>('#name-input')!;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    await act(async () => {
+      setter.call(emailInput, "o'connor@acme-corp.io");
+      emailInput.dispatchEvent(new Event('input', { bubbles: true }));
+      setter.call(nameInput, 'OConnor');
+      nameInput.dispatchEvent(new Event('input', { bubbles: true }));
+      setter.call(pwInput, 'my-secret-2048');
+      pwInput.dispatchEvent(new Event('input', { bubbles: true }));
+      emailInput.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const signupFetchCall = loginFetch.mock.calls.find(
+      ([url, init]) =>
+        String(url).includes('/api/auth/login') &&
+        String((init as RequestInit | undefined)?.body).includes("o'connor@acme-corp.io")
+    );
+    expect(signupFetchCall).toBeDefined();
+    expect(JSON.parse(String((signupFetchCall![1] as RequestInit).body))).toEqual({
+      email: "o'connor@acme-corp.io",
+      displayName: 'OConnor',
+      mode: 'signup',
+      password: 'my-secret-2048',
+    });
+    expect(onLoginSuccess).toHaveBeenCalledTimes(2);
+
+    // Single-character email local part falls back empty displayName to valid 'Player'
+    await act(async () => {
+      setter.call(emailInput, 'a@acme-corp.io');
+      emailInput.dispatchEvent(new Event('input', { bubbles: true }));
+      setter.call(nameInput, '');
+      nameInput.dispatchEvent(new Event('input', { bubbles: true }));
+      setter.call(pwInput, 'my-secret-2048');
+      pwInput.dispatchEvent(new Event('input', { bubbles: true }));
+      emailInput.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const shortLocalCall = loginFetch.mock.calls.find(
+      ([url, init]) =>
+        String(url).includes('/api/auth/login') &&
+        String((init as RequestInit | undefined)?.body).includes('a@acme-corp.io')
+    );
+    expect(shortLocalCall).toBeDefined();
+    expect(JSON.parse(String((shortLocalCall![1] as RequestInit).body))).toEqual({
+      email: 'a@acme-corp.io',
+      displayName: 'Player',
+      mode: 'signup',
+      password: 'my-secret-2048',
+    });
+
+    // Pending password submission keeps Google button label as 'Continue with Google' while Redirect button shows 'Redirecting to Google' only on click
+    let resolvePendingAuth!: (value: Response) => void;
+    loginFetch.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolvePendingAuth = resolve;
+        })
+    );
+    await act(async () => {
+      setter.call(emailInput, 'busy@acme-corp.io');
+      emailInput.dispatchEvent(new Event('input', { bubbles: true }));
+      setter.call(pwInput, 'my-secret-2048');
+      pwInput.dispatchEvent(new Event('input', { bubbles: true }));
+      emailInput.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+    const submitBtn = container.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    expect(submitBtn.disabled).toBe(true);
+    expect(submitBtn.textContent).toContain('Creating account');
+    expect(googleBtn.disabled).toBe(true);
+    expect(googleBtn.textContent).toContain('Continue with Google');
+    expect(googleBtn.textContent).not.toContain('Redirecting to Google');
+
+    await act(async () => {
+      resolvePendingAuth(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            user: { id: 89, email: 'busy@acme-corp.io', displayName: 'busy' },
+            bestScores: { best4: 0, biggest4: 2, best6: 0, biggest6: 2 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    act(() => {
+      googleBtn.click();
+    });
+    expect(googleBtn.textContent).toContain('Redirecting to Google');
 
     // App rejects inherited prototype keys like ?authError=__proto__ cleanly using oauth_failed fallback
     try {
@@ -402,10 +611,13 @@ describe('Cloud Best-Replay Ownership, Classic Sync & Gmail Handle Notice', () =
       signInBtn.click();
     });
     const gmailInput = container.querySelector<HTMLInputElement>('#gmail-input')!;
+    const passwordInputA = container.querySelector<HTMLInputElement>('#password-input')!;
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
     await act(async () => {
       setter.call(gmailInput, 'usera@gmail.com');
       gmailInput.dispatchEvent(new Event('input', { bubbles: true }));
+      setter.call(passwordInputA, 'usera-pass-123');
+      passwordInputA.dispatchEvent(new Event('input', { bubbles: true }));
       gmailInput.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
       await vi.advanceTimersByTimeAsync(1500);
     });
@@ -440,9 +652,12 @@ describe('Cloud Best-Replay Ownership, Classic Sync & Gmail Handle Notice', () =
       signInBtn2.click();
     });
     const gmailInput2 = container.querySelector<HTMLInputElement>('#gmail-input')!;
+    const passwordInputB = container.querySelector<HTMLInputElement>('#password-input')!;
     await act(async () => {
       setter.call(gmailInput2, 'userb@gmail.com');
       gmailInput2.dispatchEvent(new Event('input', { bubbles: true }));
+      setter.call(passwordInputB, 'userb-pass-123');
+      passwordInputB.dispatchEvent(new Event('input', { bubbles: true }));
       gmailInput2.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
       await vi.advanceTimersByTimeAsync(1500);
     });

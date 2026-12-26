@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { normalizeAndValidateEmail, sanitizeDisplayName } from './auth.js';
@@ -8,6 +9,7 @@ interface UserRow extends RowDataPacket {
   id: number;
   email: string;
   google_sub: string | null;
+  password_hash?: string | null;
   display_name: string;
 }
 
@@ -222,10 +224,20 @@ export async function exchangeGoogleAuthorizationCode(params: {
 export interface UpsertGoogleUserOptions {
   explicitDisplayName?: string;
   authenticatedUserId?: number;
+  authenticatedEmail?: string;
 }
 
 export type UpsertGoogleUserResult =
-  | { ok: true; user: { id: number; email: string; display_name: string } }
+  | {
+      ok: true;
+      user: {
+        id: number;
+        email: string;
+        display_name: string;
+        google_sub: string | null;
+        password_hash?: string | null;
+      };
+    }
   | { ok: false; code: 'ownership_proof_required' | 'oauth_account_conflict' | 'oauth_failed' };
 
 function isMysqlDupEntryError(err: unknown): boolean {
@@ -253,7 +265,7 @@ export async function upsertVerifiedGoogleUser(
 
   // 1. Primary lookup by immutable Google `sub`
   const [bySubRows] = await pool.execute<UserRow[]>(
-    'SELECT id, email, google_sub, display_name FROM users WHERE google_sub = ? LIMIT 1',
+    'SELECT id, email, google_sub, password_hash, display_name FROM users WHERE google_sub = ? LIMIT 1',
     [identity.sub]
   );
   const existingBySub = bySubRows[0];
@@ -280,13 +292,15 @@ export async function upsertVerifiedGoogleUser(
         id: existingBySub.id,
         email: identity.email,
         display_name: nextDisplayName,
+        google_sub: existingBySub.google_sub,
+        password_hash: existingBySub.password_hash ?? null,
       },
     };
   }
 
-  // 2. Legacy email-only row lookup before creating a new `google_sub`-bound row
+  // 2. Legacy / email-keyed row lookup before creating a new `google_sub`-bound row
   const [byEmailRows] = await pool.execute<UserRow[]>(
-    'SELECT id, email, google_sub, display_name FROM users WHERE email = ? LIMIT 1',
+    'SELECT id, email, google_sub, password_hash, display_name FROM users WHERE email = ? LIMIT 1',
     [identity.email]
   );
   const existingByEmail = byEmailRows[0];
@@ -296,33 +310,66 @@ export async function upsertVerifiedGoogleUser(
       return { ok: false, code: 'oauth_account_conflict' };
     }
 
-    // Explicit linking gate for legacy email-only rows: require either authoritative
-    // Google domain control (Gmail or verified Workspace `hd`) or an active session
-    // already authenticated as this exact user row.
-    const hasSessionOwnershipProof = options?.authenticatedUserId === existingByEmail.id;
-    if (!identity.isAuthoritative && !hasSessionOwnershipProof) {
+    const hasSessionOwnershipProof =
+      options?.authenticatedUserId === existingByEmail.id &&
+      (!options?.authenticatedEmail || options.authenticatedEmail === existingByEmail.email);
+
+    if (hasSessionOwnershipProof) {
+      const nextDisplayName = explicitName ?? existingByEmail.display_name;
+      const [linkRes] = await pool.execute<ResultSetHeader>(
+        `UPDATE users
+         SET google_sub = ?, display_name = ?, last_login_at = CURRENT_TIMESTAMP
+         WHERE id = ? AND email = ? AND google_sub IS NULL`,
+        [identity.sub, nextDisplayName, existingByEmail.id, existingByEmail.email]
+      );
+      if (linkRes.affectedRows === 0) {
+        return { ok: false, code: 'oauth_account_conflict' };
+      }
+
+      return {
+        ok: true,
+        user: {
+          id: existingByEmail.id,
+          email: existingByEmail.email,
+          display_name: nextDisplayName,
+          google_sub: identity.sub,
+          password_hash: existingByEmail.password_hash ?? null,
+        },
+      };
+    }
+
+    // Non-authoritative identities cannot take over an unlinked email-keyed row without active-session proof
+    if (!identity.isAuthoritative) {
       return { ok: false, code: 'ownership_proof_required' };
     }
 
-    const nextDisplayName = explicitName ?? existingByEmail.display_name;
-    const [linkRes] = await pool.execute<ResultSetHeader>(
-      `UPDATE users
-       SET google_sub = ?, display_name = ?, last_login_at = CURRENT_TIMESTAMP
-       WHERE id = ? AND google_sub IS NULL`,
-      [identity.sub, nextDisplayName, existingByEmail.id]
-    );
-    if (linkRes.affectedRows === 0) {
+    // Quarantine the unverified prior row before creating a clean Google-bound user row so
+    // any prior registrant's password_hash and session cookie remain isolated from the verified user.
+    let isolated = false;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const suffix = crypto.randomBytes(8).toString('hex');
+      const isolatedEmail = `legacy+${existingByEmail.id}.${suffix}@isolated.invalid`;
+      try {
+        const [isolateRes] = await pool.execute<ResultSetHeader>(
+          `UPDATE users
+           SET email = ?
+           WHERE id = ? AND google_sub IS NULL AND email = ?`,
+          [isolatedEmail, existingByEmail.id, identity.email]
+        );
+        if (isolateRes.affectedRows === 0) {
+          return { ok: false, code: 'oauth_account_conflict' };
+        }
+        isolated = true;
+        break;
+      } catch (err) {
+        if (!isMysqlDupEntryError(err)) {
+          throw err;
+        }
+      }
+    }
+    if (!isolated) {
       return { ok: false, code: 'oauth_account_conflict' };
     }
-
-    return {
-      ok: true,
-      user: {
-        id: existingByEmail.id,
-        email: existingByEmail.email,
-        display_name: nextDisplayName,
-      },
-    };
   }
 
   // 3. New account creation bound permanently to `(google_sub, email)`
@@ -344,6 +391,8 @@ export async function upsertVerifiedGoogleUser(
         id: insertRes.insertId,
         email: identity.email,
         display_name: fallbackName,
+        google_sub: identity.sub,
+        password_hash: null,
       },
     };
   } catch (err) {
@@ -351,7 +400,7 @@ export async function upsertVerifiedGoogleUser(
       throw err;
     }
     const [retryRows] = await pool.execute<UserRow[]>(
-      'SELECT id, email, google_sub, display_name FROM users WHERE google_sub = ? LIMIT 1',
+      'SELECT id, email, google_sub, password_hash, display_name FROM users WHERE google_sub = ? LIMIT 1',
       [identity.sub]
     );
     const retryUser = retryRows[0];
@@ -362,6 +411,8 @@ export async function upsertVerifiedGoogleUser(
           id: retryUser.id,
           email: retryUser.email,
           display_name: retryUser.display_name,
+          google_sub: retryUser.google_sub,
+          password_hash: retryUser.password_hash ?? null,
         },
       };
     }

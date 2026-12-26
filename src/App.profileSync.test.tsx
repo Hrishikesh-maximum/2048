@@ -184,12 +184,15 @@ describe('App Cloud Profile Hydration Gate', () => {
     });
 
     const emailInput = container.querySelector<HTMLInputElement>('#gmail-input')!;
+    const passwordInput = container.querySelector<HTMLInputElement>('#password-input')!;
     const form = emailInput.closest('form')!;
 
     await act(async () => {
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
       setter.call(emailInput, 'player@gmail.com');
       emailInput.dispatchEvent(new Event('input', { bubbles: true }));
+      setter.call(passwordInput, 'player-pass-123');
+      passwordInput.dispatchEvent(new Event('input', { bubbles: true }));
       form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
       await Promise.resolve();
       await Promise.resolve();

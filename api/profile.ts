@@ -1,6 +1,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Pool, RowDataPacket } from 'mysql2/promise';
-import { getSessionFromRequest } from './_lib/auth.js';
+import {
+  buildClearSessionCookie,
+  getSessionFromRequest,
+  verifySessionCredentials,
+} from './_lib/auth.js';
 import { DatabaseNotConfiguredError, getPool } from './_lib/db.js';
 import {
   methodNotAllowed,
@@ -370,6 +374,15 @@ export default async function handler(
     if (!(await enforceDistributedRateLimit(req, res, 'profile-get', 60, 60_000))) return;
     try {
       const pool = await getPool();
+      if (!(await verifySessionCredentials(pool, session))) {
+        sendJson(
+          res,
+          401,
+          { ok: false, error: 'Sign in again to continue.' },
+          { 'Set-Cookie': buildClearSessionCookie(req) }
+        );
+        return;
+      }
       const [rows] = await pool.execute<ProfileRow[]>(
         'SELECT profile_json FROM user_profiles WHERE user_id = ? LIMIT 1',
         [session.userId]
@@ -408,6 +421,15 @@ export default async function handler(
 
     try {
       const pool = await getPool();
+      if (!(await verifySessionCredentials(pool, session))) {
+        sendJson(
+          res,
+          401,
+          { ok: false, error: 'Sign in again to continue.' },
+          { 'Set-Cookie': buildClearSessionCookie(req) }
+        );
+        return;
+      }
       const merged = await mergeAndPersistUserProfile(pool, session.userId, incoming);
       sendJson(res, 200, { ok: true, profile: merged });
     } catch (err) {
