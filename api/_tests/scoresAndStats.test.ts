@@ -1,7 +1,7 @@
 import type { IncomingMessage } from 'node:http';
 import { describe, it, expect, vi } from 'vitest';
-import { buildSessionCookie } from './_lib/auth';
-import { createJsonPostReq, createMockResponse } from './_lib/testHelpers';
+import { buildSessionCookie } from '../_lib/auth';
+import { createJsonPostReq, createMockResponse } from '../_lib/testHelpers';
 
 describe('/api/scores & /api/stats Security & Validation', () => {
   it('enforces anti-cheat score/move/tile conservation, daily windows, SQLi guards, and routes 5x5 & extra modes to mode_scores', async () => {
@@ -14,7 +14,7 @@ describe('/api/scores & /api/stats Security & Validation', () => {
     const recordedQueries: Array<{ sql: string; params: unknown[] }> = [];
     class MockDbNotConfigured extends Error {}
     vi.resetModules();
-    vi.doMock('./_lib/db.js', () => ({
+    vi.doMock('../_lib/db.js', () => ({
       DatabaseNotConfiguredError: MockDbNotConfigured,
       getPool: async () => ({
         async execute(sql: string, params: unknown[]) {
@@ -44,8 +44,8 @@ describe('/api/scores & /api/stats Security & Validation', () => {
     }));
 
     try {
-      const { default: scoresHandler } = await import('./scores');
-      const { default: statsHandler } = await import('./stats');
+      const { default: scoresHandler } = await import('../scores');
+      const { default: statsHandler } = await import('../stats');
 
       const invalidCases = [
         { gridSize: 4, mode: 'progressive', score: 999999, biggestTile: 2, moves: 20 },
@@ -247,8 +247,8 @@ describe('/api/scores & /api/stats Security & Validation', () => {
       ).toBe(true);
 
       // Deterministic Daily replay verification: accepts matching replay & rejects spoofed score
-      const { createFreshBoard } = await import('../src/utils/gameStorage');
-      const { moveBoard, nextSeededRandom, serializeTiles, spawnRandomTile } = await import('../src/utils/gameLogic');
+      const { createFreshBoard } = await import('../../src/utils/gameStorage');
+      const { moveBoard, nextSeededRandom, serializeTiles, spawnRandomTile } = await import('../../src/utils/gameLogic');
       const todayKey = new Date().toISOString().slice(0, 10);
       const freshDaily = createFreshBoard(4, 'progressive', 'daily', todayKey, null);
       let firstDir: 'LEFT' | 'RIGHT' | 'UP' | 'DOWN' = 'LEFT';
@@ -395,7 +395,7 @@ describe('/api/scores & /api/stats Security & Validation', () => {
       await scoresHandler(createJsonPostReq(longPayload, '198.51.105.68', cookie), longRes.res);
       expect(longRes.getStatus()).toBe(200);
     } finally {
-      vi.doUnmock('./_lib/db.js');
+      vi.doUnmock('../_lib/db.js');
       vi.resetModules();
     }
   });

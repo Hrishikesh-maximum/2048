@@ -96,20 +96,21 @@ npm run test:browser  # Run headless browser smoke checks against dist/
 │   │   ├── replayVerify.ts         # Server-side replay physics, power-up & spawn verifier
 │   │   ├── scoresService.ts        # Shared leaderboard/best-score queries (all grids & modes)
 │   │   └── testHelpers.ts          # Shared mock Req/Res helpers for API tests
+│   ├── _tests/
+│   │   ├── hardcoreSecurity.test.ts# Penetration, replay-tampering, CSRF & rate-limit tests
+│   │   ├── login.test.ts           # Password signup/login, handle lock & session revocation tests
+│   │   ├── profile.test.ts         # Profile sync merge, sanitization & concurrency tests
+│   │   └── scoresAndStats.test.ts  # Score ceiling, SQLi & stats endpoint tests
 │   ├── auth/
 │   │   ├── google/
 │   │   │   └── callback.ts         # GET /api/auth/google/callback (PKCE code exchange)
 │   │   ├── google.ts               # GET /api/auth/google (OAuth 2.0 PKCE redirect)
-│   │   ├── login.test.ts           # Password signup/login, handle lock & session revocation tests
 │   │   ├── login.ts                # POST /api/auth/login
 │   │   ├── logout.ts               # POST /api/auth/logout
 │   │   └── me.ts                   # GET /api/auth/me (session & oauthProviders state)
-│   ├── hardcoreSecurity.test.ts    # Penetration, replay-tampering, CSRF & rate-limit tests
 │   ├── health.ts                   # GET /api/health
-│   ├── profile.test.ts             # Profile sync merge, sanitization & concurrency tests
 │   ├── profile.ts                  # GET/POST /api/profile
 │   ├── scores.ts                   # GET/POST /api/scores
-│   ├── scoresAndStats.test.ts      # Score ceiling, SQLi & stats endpoint tests
 │   └── stats.ts                    # GET/POST /api/stats
 ├── db/
 │   └── schema.sql                  # MySQL / TiDB schema (incl. mode_scores & duration_seconds)

@@ -129,8 +129,8 @@ describe('/api/auth Session, Login, Signup, Account Upgrade & Logout Endpoints',
         },
       }));
 
-      const { default: loginHandler } = await import('./login');
-      const { default: logoutHandler } = await import('./logout');
+      const { default: loginHandler } = await import('../auth/login');
+      const { default: logoutHandler } = await import('../auth/logout');
 
       for (let i = 0; i < 12; i++) {
         const res = createMockResponse();
@@ -175,7 +175,7 @@ describe('/api/auth Session, Login, Signup, Account Upgrade & Logout Endpoints',
         DatabaseNotConfiguredError: MockDbNotConfigured,
         getPool: async () => ({ async execute() { return [[]]; } }),
       }));
-      const { default: oauthLockedLogin } = await import('./login');
+      const { default: oauthLockedLogin } = await import('../auth/login');
       const blockedHandle = createMockResponse();
       await oauthLockedLogin(
         createJsonPostReq({ email: 'verified@gmail.com', displayName: 'Fake' }, '198.51.105.2'),
@@ -205,7 +205,7 @@ describe('/api/auth Session, Login, Signup, Account Upgrade & Logout Endpoints',
           },
         }),
       }));
-      const { default: nickLogin } = await import('./login');
+      const { default: nickLogin } = await import('../auth/login');
       const nickRes = createMockResponse();
       await nickLogin(createJsonPostReq({ email: 'nick@gmail.com', displayName: 'AttemptOverwrite' }, '198.51.105.4'), nickRes.res);
       expect(nickRes.getStatus()).toBe(200);
@@ -314,7 +314,7 @@ describe('/api/auth Session, Login, Signup, Account Upgrade & Logout Endpoints',
         }),
       }));
 
-      const { default: loginHandler } = await import('./login');
+      const { default: loginHandler } = await import('../auth/login');
 
       const weakRes = createMockResponse();
       await loginHandler(
@@ -530,8 +530,8 @@ describe('/api/auth Session, Login, Signup, Account Upgrade & Logout Endpoints',
           },
         }),
       }));
-      const { default: localHandler } = await import('./login');
-      const { default: meHandler } = await import('./me');
+      const { default: localHandler } = await import('../auth/login');
+      const { default: meHandler } = await import('../auth/me');
       const { default: scoresHandler } = await import('../scores');
       const { default: profileHandler } = await import('../profile');
       const { default: statsHandler } = await import('../stats');

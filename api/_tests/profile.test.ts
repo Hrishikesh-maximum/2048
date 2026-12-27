@@ -1,11 +1,11 @@
 import type { IncomingMessage } from 'node:http';
 import { describe, it, expect, vi } from 'vitest';
-import { buildSessionCookie } from './_lib/auth';
-import { createJsonPostReq, createMockResponse } from './_lib/testHelpers';
+import { buildSessionCookie } from '../_lib/auth';
+import { createJsonPostReq, createMockResponse } from '../_lib/testHelpers';
 
 describe('/api/profile Persistence, Concurrency & Sanitization', () => {
   it('rejects unauthenticated, cross-origin, non-JSON, and unsupported-method requests', async () => {
-    const { default: profileHandler } = await import('./profile');
+    const { default: profileHandler } = await import('../profile');
 
     const unauthGet = createMockResponse();
     await profileHandler(
@@ -55,7 +55,7 @@ describe('/api/profile Persistence, Concurrency & Sanitization', () => {
     const storedProfiles = new Map<number, string>();
 
     class MockDbNotConfigured extends Error {}
-    vi.doMock('./_lib/db.js', () => ({
+    vi.doMock('../_lib/db.js', () => ({
       DatabaseNotConfiguredError: MockDbNotConfigured,
       getPool: async () => ({
         async execute(sql: string, params: unknown[]) {
@@ -94,7 +94,7 @@ describe('/api/profile Persistence, Concurrency & Sanitization', () => {
     }));
 
     try {
-      const { default: profileHandler } = await import('./profile');
+      const { default: profileHandler } = await import('../profile');
       const cookie = buildSessionCookie(
         { headers: { host: 'localhost:5173' } } as unknown as IncomingMessage,
         777,
@@ -240,7 +240,7 @@ describe('/api/profile Persistence, Concurrency & Sanitization', () => {
         biggestTile: 2048,
       });
     } finally {
-      vi.doUnmock('./_lib/db.js');
+      vi.doUnmock('../_lib/db.js');
       vi.resetModules();
     }
   });

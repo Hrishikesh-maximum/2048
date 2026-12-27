@@ -2,8 +2,8 @@ import type { IncomingMessage } from 'node:http';
 import { act, createElement, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
-import { buildSessionCookie, computeCredentialVersion } from './_lib/auth';
-import { createJsonPostReq, createMockResponse } from './_lib/testHelpers';
+import { buildSessionCookie, computeCredentialVersion } from '../_lib/auth';
+import { createJsonPostReq, createMockResponse } from '../_lib/testHelpers';
 
 describe('Hardcore API Penetration & Replay Exploit Suite', () => {
   it('blocks prototype pollution, JSON depth bombs, SQLi vectors, CSRF, forged cookies, and rate-limit floods', async () => {
@@ -17,7 +17,7 @@ describe('Hardcore API Penetration & Replay Exploit Suite', () => {
     };
 
     vi.resetModules();
-    vi.doMock('./_lib/db.js', () => ({
+    vi.doMock('../_lib/db.js', () => ({
       DatabaseNotConfiguredError: class extends Error {},
       getPool: async () => ({
         async execute(sql: string, params: unknown[] = []) {
@@ -47,12 +47,12 @@ describe('Hardcore API Penetration & Replay Exploit Suite', () => {
     }));
 
     try {
-      const { default: scoresHandler } = await import('./scores');
-      const { default: profileHandler } = await import('./profile');
-      const { default: statsHandler } = await import('./stats');
-      const { default: loginHandler } = await import('./auth/login');
-      const { default: logoutHandler } = await import('./auth/logout');
-      const { default: meHandler } = await import('./auth/me');
+      const { default: scoresHandler } = await import('../scores');
+      const { default: profileHandler } = await import('../profile');
+      const { default: statsHandler } = await import('../stats');
+      const { default: loginHandler } = await import('../auth/login');
+      const { default: logoutHandler } = await import('../auth/logout');
+      const { default: meHandler } = await import('../auth/me');
 
       const validCookie = buildSessionCookie(
         { headers: { host: 'localhost:5173' } } as unknown as IncomingMessage,
@@ -198,7 +198,7 @@ describe('Hardcore API Penetration & Replay Exploit Suite', () => {
       expect(staleRes.getJson().user).toBeNull();
       expect(String(staleRes.getHeaders()['set-cookie'])).toContain('Max-Age=0');
     } finally {
-      vi.doUnmock('./_lib/db.js');
+      vi.doUnmock('../_lib/db.js');
       vi.resetModules();
     }
   }, 15000);
@@ -211,7 +211,7 @@ describe('Hardcore API Penetration & Replay Exploit Suite', () => {
     ).split(';')[0];
 
     vi.resetModules();
-    vi.doMock('./_lib/db.js', () => ({
+    vi.doMock('../_lib/db.js', () => ({
       DatabaseNotConfiguredError: class extends Error {},
       getPool: async () => ({
         async execute(sql: string) {
@@ -222,10 +222,10 @@ describe('Hardcore API Penetration & Replay Exploit Suite', () => {
     }));
 
     try {
-      const { default: scoresHandler } = await import('./scores');
-      const { createFreshBoard } = await import('../src/utils/gameStorage');
+      const { default: scoresHandler } = await import('../scores');
+      const { createFreshBoard } = await import('../../src/utils/gameStorage');
       const { applyHammerPowerUp, applySwapPowerUp, moveBoard, nextSeededRandom, serializeTiles, spawnRandomTile } =
-        await import('../src/utils/gameLogic');
+        await import('../../src/utils/gameLogic');
 
       const todayKey = new Date().toISOString().slice(0, 10);
 
@@ -700,7 +700,7 @@ describe('Hardcore API Penetration & Replay Exploit Suite', () => {
       );
       expect(okThawFrozenRes.getStatus()).toBe(200);
     } finally {
-      vi.doUnmock('./_lib/db.js');
+      vi.doUnmock('../_lib/db.js');
       vi.resetModules();
     }
   });
@@ -739,7 +739,7 @@ describe('Hardcore API Penetration & Replay Exploit Suite', () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     vi.stubGlobal('localStorage', memoryStorage);
 
-    const { nextSeededRandom } = await import('../src/utils/gameLogic');
+    const { nextSeededRandom } = await import('../../src/utils/gameLogic');
     let rngSeed = 0x13579bdf;
     vi.spyOn(Math, 'random').mockImplementation(() => {
       const [val, next] = nextSeededRandom(rngSeed);
@@ -747,7 +747,7 @@ describe('Hardcore API Penetration & Replay Exploit Suite', () => {
       return val;
     });
 
-    vi.doMock('./_lib/db.js', () => ({
+    vi.doMock('../_lib/db.js', () => ({
       DatabaseNotConfiguredError: class extends Error {},
       getPool: async () => ({
         async execute(sql: string) {
@@ -761,10 +761,10 @@ describe('Hardcore API Penetration & Replay Exploit Suite', () => {
     memoryStorage.setItem('2048_spawn_mode', 'arcade');
     memoryStorage.setItem('2048_play_mode', 'standard');
 
-    const { default: scoresHandler } = await import('./scores');
-    const { scoreCandidateMoves } = await import('../src/utils/hintAI');
-    const { soundManager } = await import('../src/utils/audio');
-    const { useGame } = await import('../src/hooks/useGame');
+    const { default: scoresHandler } = await import('../scores');
+    const { scoreCandidateMoves } = await import('../../src/utils/hintAI');
+    const { soundManager } = await import('../../src/utils/audio');
+    const { useGame } = await import('../../src/hooks/useGame');
 
     vi.spyOn(soundManager, 'playMove').mockImplementation(() => undefined);
     vi.spyOn(soundManager, 'playMerge').mockImplementation(() => undefined);
@@ -929,7 +929,7 @@ describe('Hardcore API Penetration & Replay Exploit Suite', () => {
       vi.restoreAllMocks();
       vi.unstubAllGlobals();
       vi.useRealTimers();
-      vi.doUnmock('./_lib/db.js');
+      vi.doUnmock('../_lib/db.js');
       vi.resetModules();
     }
   }, 15000);
