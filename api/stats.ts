@@ -170,6 +170,9 @@ export default async function handler(
     const bestScore = typeof body.bestScore === 'number' ? Math.floor(body.bestScore) : NaN;
     const biggestTile = typeof body.biggestTile === 'number' ? Math.floor(body.biggestTile) : NaN;
 
+    // Up to 6 active modes + 1 Daily board per grid can hold unfinished wins before gamesPlayed/totalMoves update
+    const MAX_ACTIVE_UNFINISHED_MODES = 7;
+
     if (
       !gridSize ||
       !Number.isFinite(gamesPlayed) ||
@@ -178,7 +181,7 @@ export default async function handler(
       !Number.isFinite(wins2048) ||
       wins2048 < 0 ||
       wins2048 > 1_000_000 ||
-      wins2048 > gamesPlayed + 1 ||
+      wins2048 > gamesPlayed + MAX_ACTIVE_UNFINISHED_MODES ||
       (fastestWinSeconds !== null &&
         (wins2048 <= 0 ||
           !Number.isFinite(fastestWinSeconds) ||
@@ -191,7 +194,9 @@ export default async function handler(
       !Number.isFinite(totalMoves) ||
       totalMoves < 0 ||
       totalMoves > 100_000_000 ||
-      (wins2048 > 0 && totalMoves < wins2048 * 30) ||
+      (gamesPlayed > 0 && totalMoves < gamesPlayed) ||
+      (wins2048 > MAX_ACTIVE_UNFINISHED_MODES &&
+        totalMoves < (wins2048 - MAX_ACTIVE_UNFINISHED_MODES) * 30) ||
       !Number.isFinite(bestScore) ||
       bestScore < 0 ||
       bestScore > 100_000_000 ||

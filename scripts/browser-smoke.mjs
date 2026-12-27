@@ -122,6 +122,9 @@ async function main() {
 
   const browserPath = findBrowserExecutable();
   if (!browserPath) {
+    if (process.env.CI === 'true') {
+      throw new Error('No Chromium/Chrome binary found for CI browser smoke check.');
+    }
     console.log('SKIP_BROWSER_SMOKE: No Chromium/Edge binary detected on PATH.');
     return;
   }
@@ -140,6 +143,10 @@ async function main() {
   });
 
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), '2048-cdp-'));
+  const ciLinuxFlags =
+    process.platform === 'linux' && (process.env.CI === 'true' || process.env.BROWSER_NO_SANDBOX === '1')
+      ? ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
+      : [];
   const browser = spawn(
     browserPath,
     [
@@ -149,6 +156,7 @@ async function main() {
       '--no-first-run',
       '--no-default-browser-check',
       '--disable-gpu',
+      ...ciLinuxFlags,
       'about:blank',
     ],
     { stdio: 'ignore' }

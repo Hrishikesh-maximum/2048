@@ -79,6 +79,9 @@ npm run test:browser  # Run headless browser smoke checks against dist/
 
 ```text
 2048/
+├── .github/
+│   └── workflows/
+│       └── ci.yml                  # GitHub Actions CI (Rust tests/Wasm, lint, tests, build, smoke)
 ├── api/
 │   ├── _lib/
 │   │   ├── auth.test.ts            # Email, Workspace & session cookie tests

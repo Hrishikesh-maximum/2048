@@ -307,7 +307,7 @@ export default async function handler(
     };
 
     try {
-      body = await readJsonBody(req, 64 * 1024);
+      body = await readJsonBody(req, 192 * 1024);
     } catch (err) {
       const isTooLarge = err instanceof Error && err.message === 'PAYLOAD_TOO_LARGE';
       sendJson(res, isTooLarge ? 413 : 400, {

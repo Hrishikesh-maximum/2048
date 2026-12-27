@@ -52,6 +52,16 @@ interface UseCloudSyncOptions {
   applyCloudProfile: (profile: CloudProfileData | null | undefined) => void;
 }
 
+const MAX_SCORES_REQUEST_BYTES = 192 * 1024;
+
+function fitsScoresBodyLimit(payload: object): boolean {
+  try {
+    return new TextEncoder().encode(JSON.stringify(payload)).length <= MAX_SCORES_REQUEST_BYTES;
+  } catch {
+    return false;
+  }
+}
+
 function getRemoteBestForReplay(
   remoteBests: UserBestScores | undefined,
   replay: BestReplayRecord
@@ -109,13 +119,32 @@ export function useCloudSync({
     userRef.current = user;
   }, [user]);
   const activeLoginSeqRef = useRef(0);
+  const isMountedRef = useRef(true);
   const signingOutSeqRef = useRef<number | null>(null);
+  const statsRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const statsHydratingSeqRef = useRef<number | null>(null);
+  const lastStatsRetryAtRef = useRef(0);
   const reconciledReplayKeysRef = useRef(new Set<string>());
   const inFlightReplayKeysRef = useRef(new Set<string>());
   const bestReplayRef = useRef(bestReplay);
   useEffect(() => {
     bestReplayRef.current = bestReplay;
   }, [bestReplay]);
+
+  const clearStatsRetryTimer = useCallback(() => {
+    if (statsRetryTimerRef.current !== null) {
+      clearTimeout(statsRetryTimerRef.current);
+      statsRetryTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      clearStatsRetryTimer();
+    };
+  }, [clearStatsRetryTimer]);
 
   const lastSyncedRef = useRef<{
     score: number;
@@ -197,9 +226,54 @@ export function useCloudSync({
     [refreshLeaderboard]
   );
 
+  const hydrateStatsWithRetry = useCallback(
+    (targetUserId: number, seq: number): Promise<void> => {
+      const runAttempt = async (retryAttempt: number): Promise<void> => {
+        if (!isMountedRef.current || seq !== activeLoginSeqRef.current) return;
+        if (statsHydratingSeqRef.current === seq) return;
+
+        statsHydratingSeqRef.current = seq;
+        lastStatsRetryAtRef.current = Date.now();
+        const statsRes = await fetchPlayerStats();
+        if (statsHydratingSeqRef.current === seq) {
+          statsHydratingSeqRef.current = null;
+        }
+
+        if (
+          !isMountedRef.current ||
+          seq !== activeLoginSeqRef.current ||
+          !userRef.current ||
+          userRef.current.id !== targetUserId
+        ) {
+          return;
+        }
+
+        if (statsRes.ok) {
+          if (statsRes.stats) {
+            mergeRemoteStats(statsRes.stats);
+          }
+          setStatsHydratedUserId(targetUserId);
+          return;
+        }
+
+        if (retryAttempt < 2) {
+          clearStatsRetryTimer();
+          statsRetryTimerRef.current = setTimeout(() => {
+            statsRetryTimerRef.current = null;
+            void runAttempt(retryAttempt + 1);
+          }, retryAttempt === 0 ? 2000 : 5000);
+        }
+      };
+
+      return runAttempt(0);
+    },
+    [clearStatsRetryTimer, mergeRemoteStats]
+  );
+
   useEffect(() => {
     let cancelled = false;
     const seq = ++activeLoginSeqRef.current;
+    clearStatsRetryTimer();
     fetchSession().then(async (res) => {
       if (cancelled || seq !== activeLoginSeqRef.current) return;
       if (res.oauthProviders && typeof res.oauthProviders.google === 'boolean') {
@@ -218,17 +292,11 @@ export function useCloudSync({
             res.bestScores.modeBests
           );
         }
-        const [statsRes, profileRes] = await Promise.all([
-          fetchPlayerStats(),
+        const [, profileRes] = await Promise.all([
+          hydrateStatsWithRetry(res.user.id, seq),
           fetchCloudProfile(),
         ]);
         if (cancelled || seq !== activeLoginSeqRef.current) return;
-        if (statsRes.ok) {
-          if (statsRes.stats) {
-            mergeRemoteStats(statsRes.stats);
-          }
-          setStatsHydratedUserId(res.user.id);
-        }
         if (profileRes.ok) {
           if (profileRes.profile) {
             applyCloudProfile(profileRes.profile);
@@ -243,8 +311,15 @@ export function useCloudSync({
     });
     return () => {
       cancelled = true;
+      clearStatsRetryTimer();
     };
-  }, [mergeRemoteBestScores, mergeRemoteStats, applyCloudProfile, reconcileBestReplayOnAuth]);
+  }, [
+    mergeRemoteBestScores,
+    hydrateStatsWithRetry,
+    applyCloudProfile,
+    reconcileBestReplayOnAuth,
+    clearStatsRetryTimer,
+  ]);
 
   // Debounced sync of active run highscores (never submits unbacked guest bestScore at moves=1)
   useEffect(() => {
@@ -263,7 +338,7 @@ export function useCloudSync({
     }
 
     const timer = setTimeout(() => {
-      submitHighscore({
+      const basePayload = {
         gridSize: leaderboardGridSize,
         mode: activeLeaderboardMode,
         dailyDate: isDaily ? dailyDate : undefined,
@@ -273,20 +348,28 @@ export function useCloudSync({
         ...(activeLeaderboardMode === 'blitz'
           ? { durationSeconds: Math.max(0, Math.floor(gameElapsedSeconds)) }
           : {}),
-        ...(isDaily &&
+      };
+      const candidateReplay =
+        isDaily &&
         gameInitialTiles &&
-        gameInitialTiles.length > 0 &&
+        gameInitialTiles.length === 2 &&
         gameReplayEvents &&
         gameReplayEvents.length === gameMoves &&
         gameReplayEvents.length <= 1500
           ? {
-              replay: {
-                initialTiles: gameInitialTiles,
-                replayEvents: gameReplayEvents,
-              },
+              initialTiles: gameInitialTiles,
+              replayEvents: gameReplayEvents,
             }
-          : {}),
-      }).then((res) => {
+          : undefined;
+      const payloadWithReplay = candidateReplay
+        ? { ...basePayload, replay: candidateReplay }
+        : basePayload;
+      const finalPayload =
+        candidateReplay && fitsScoresBodyLimit(payloadWithReplay)
+          ? payloadWithReplay
+          : basePayload;
+
+      submitHighscore(finalPayload).then((res) => {
         if (res.ok) {
           lastSyncedRef.current = {
             score: gameScore,
@@ -317,18 +400,24 @@ export function useCloudSync({
     refreshLeaderboard,
   ]);
 
-  // Debounced sync of active grid personal stats (gated on completed initial fetch so offline loads never clobber cloud)
+  // Debounced sync of active grid personal stats (gated on completed hydration, retrying transient failures)
   useEffect(() => {
-    if (!user || statsHydratedUserId !== user.id) return;
+    if (!user) return;
     const currentStats = stats[gridSize];
     if (!currentStats || (currentStats.gamesPlayed === 0 && currentStats.bestScore === 0)) return;
+    if (statsHydratedUserId !== user.id) {
+      if (Date.now() - lastStatsRetryAtRef.current >= 10_000) {
+        void hydrateStatsWithRetry(user.id, activeLoginSeqRef.current);
+      }
+      return;
+    }
 
     const timer = setTimeout(() => {
       syncPlayerStats(gridSize, currentStats);
     }, 1000);
 
     return () => clearTimeout(timer);
-  }, [user, statsHydratedUserId, stats, gridSize]);
+  }, [user, statsHydratedUserId, stats, gridSize, hydrateStatsWithRetry]);
 
   // Debounced cloud sync of Settings, Achievements, Extra Bests & Mode Stats
   useEffect(() => {
@@ -348,6 +437,7 @@ export function useCloudSync({
   const handleLoginSuccess = useCallback(
     async (loggedInUser: AuthUser, remoteBests: UserBestScores) => {
       const seq = ++activeLoginSeqRef.current;
+      clearStatsRetryTimer();
       signingOutSeqRef.current = null;
       setHydratedUserId(null);
       setStatsHydratedUserId(null);
@@ -364,17 +454,11 @@ export function useCloudSync({
         gridSize,
         mode: activeLeaderboardMode,
       };
-      const [statsRes, profileRes] = await Promise.all([
-        fetchPlayerStats(),
+      const [, profileRes] = await Promise.all([
+        hydrateStatsWithRetry(loggedInUser.id, seq),
         fetchCloudProfile(),
       ]);
       if (seq !== activeLoginSeqRef.current) return;
-      if (statsRes.ok) {
-        if (statsRes.stats) {
-          mergeRemoteStats(statsRes.stats);
-        }
-        setStatsHydratedUserId(loggedInUser.id);
-      }
       if (profileRes.ok) {
         if (profileRes.profile) {
           applyCloudProfile(profileRes.profile);
@@ -384,8 +468,9 @@ export function useCloudSync({
       void reconcileBestReplayOnAuth(remoteBests, loggedInUser.id, seq);
     },
     [
+      clearStatsRetryTimer,
       mergeRemoteBestScores,
-      mergeRemoteStats,
+      hydrateStatsWithRetry,
       applyCloudProfile,
       gridSize,
       activeLeaderboardMode,
@@ -395,6 +480,8 @@ export function useCloudSync({
 
   const signOutUser = useCallback(async () => {
     const signOutSeq = ++activeLoginSeqRef.current;
+    clearStatsRetryTimer();
+    statsHydratingSeqRef.current = null;
     signingOutSeqRef.current = signOutSeq;
     setHydratedUserId(null);
     setStatsHydratedUserId(null);
@@ -405,7 +492,7 @@ export function useCloudSync({
         setUser(null);
       }
     }
-  }, []);
+  }, [clearStatsRetryTimer]);
 
   const resetSyncCursor = useCallback(() => {
     lastSyncedRef.current = {

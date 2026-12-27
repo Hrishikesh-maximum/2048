@@ -325,6 +325,75 @@ describe('/api/scores & /api/stats Security & Validation', () => {
         spoofedReplayRes.res
       );
       expect(spoofedReplayRes.getStatus()).toBe(400);
+
+      // Active first win (wins2048=1, gamesPlayed=0, totalMoves=0) and multiple unfinished wins pass 200
+      const activeWinStatsRes = createMockResponse();
+      await statsHandler(
+        createJsonPostReq(
+          { gridSize: 4, gamesPlayed: 0, wins2048: 1, fastestWinSeconds: 85, totalScore: 0, totalMoves: 0, bestScore: 21000, biggestTile: 2048 },
+          '198.51.105.66',
+          cookie
+        ),
+        activeWinStatsRes.res
+      );
+      expect(activeWinStatsRes.getStatus()).toBe(200);
+
+      const multiActiveWinStatsRes = createMockResponse();
+      await statsHandler(
+        createJsonPostReq(
+          { gridSize: 4, gamesPlayed: 1, wins2048: 3, fastestWinSeconds: 85, totalScore: 15000, totalMoves: 300, bestScore: 24000, biggestTile: 2048 },
+          '198.51.105.67',
+          cookie
+        ),
+        multiActiveWinStatsRes.res
+      );
+      expect(multiActiveWinStatsRes.getStatus()).toBe(200);
+
+      // Long 1,000-move replay exceeding 64 KiB body serializes cleanly within 192 KiB limit
+      const longBoard = createFreshBoard(6, 'classic', 'standard', todayKey, null);
+      const longEvents: Array<Record<string, unknown>> = [];
+      let longScore = 0;
+      let longTiles = longBoard.tiles;
+      for (let i = 0; i < 1000; i++) {
+        const order: Array<'LEFT' | 'RIGHT' | 'UP' | 'DOWN'> =
+          i % 2 === 0 ? ['LEFT', 'DOWN', 'RIGHT', 'UP'] : ['DOWN', 'LEFT', 'UP', 'RIGHT'];
+        let dir = order[0];
+        let resMove = moveBoard(longTiles, dir, 6, 'classic', []);
+        for (const candDir of order) {
+          const cand = moveBoard(longTiles, candDir, 6, 'classic', []);
+          if (cand.hasMoved) {
+            dir = candDir;
+            resMove = cand;
+            break;
+          }
+        }
+        if (!resMove.hasMoved) break;
+        longScore += resMove.scoreGained;
+        const sp = spawnRandomTile(resMove.tiles, 6, 'classic', Math.random, i + 1, [])!;
+        longTiles = [...resMove.tiles, sp];
+        longEvents.push({
+          kind: 'move',
+          dir,
+          spawn: serializeTiles([sp])[0],
+          scoreAfter: longScore,
+        });
+      }
+      expect(longEvents.length).toBeGreaterThanOrEqual(900);
+      const longPayload = {
+        gridSize: 6,
+        mode: 'classic',
+        score: longScore,
+        biggestTile: Math.max(...longTiles.map((t) => t.value)),
+        moves: longEvents.length,
+        replay: {
+          initialTiles: serializeTiles(longBoard.tiles),
+          replayEvents: longEvents,
+        },
+      };
+      expect(Buffer.byteLength(JSON.stringify(longPayload), 'utf8')).toBeGreaterThan(64 * 1024);
+      const longRes = createMockResponse();
+      await scoresHandler(createJsonPostReq(longPayload, '198.51.105.68', cookie), longRes.res);
+      expect(longRes.getStatus()).toBe(200);
     } finally {
       vi.doUnmock('./_lib/db.js');
       vi.resetModules();

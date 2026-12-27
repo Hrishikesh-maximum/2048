@@ -1,4 +1,6 @@
 import type { IncomingMessage } from 'node:http';
+import { act, createElement, useEffect } from 'react';
+import { createRoot } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 import { buildSessionCookie, computeCredentialVersion } from './_lib/auth';
 import { createJsonPostReq, createMockResponse } from './_lib/testHelpers';
@@ -292,12 +294,15 @@ describe('Hardcore API Penetration & Replay Exploit Suite', () => {
       );
       expect(genuineDailyRes.getStatus()).toBe(200);
 
-      // Tamper 1 spawn coordinate on Daily replay -> rejected 400
+      // Tamper 1 spawn coordinate on Daily replay -> always change spawn value so it rejects 400
       const tamperedEvents = dailyEvents.map((e, idx) =>
         idx === 0 && e.spawn
           ? {
               ...e,
-              spawn: { ...(e.spawn as Record<string, unknown>), v: 4 },
+              spawn: {
+                ...(e.spawn as Record<string, unknown>),
+                v: (e.spawn as { v: number }).v === 2 ? 4 : 2,
+              },
             }
           : e
       );
@@ -359,7 +364,7 @@ describe('Hardcore API Penetration & Replay Exploit Suite', () => {
       );
       expect(forgedArcadeRes.getStatus()).toBe(400);
 
-      // Classic smuggling 2x multiplier flag or bogus spawn 65536 -> rejected 400
+      // Classic omitting required spawn on move or smuggling initial multiplier -> rejected 400
       const smuggledClassicRes = createMockResponse();
       await scoresHandler(
         createJsonPostReq(
@@ -374,7 +379,9 @@ describe('Hardcore API Penetration & Replay Exploit Suite', () => {
                 { v: 2, r: 0, c: 0, m: 2 },
                 { v: 2, r: 0, c: 1 },
               ],
-              replayEvents: [{ kind: 'move', dir: 'LEFT', scoreAfter: 8 }],
+              replayEvents: [
+                { kind: 'move', dir: 'LEFT', spawn: { v: 2, r: 3, c: 3 }, scoreAfter: 8 },
+              ],
             },
           },
           '198.51.201.4',
@@ -384,21 +391,187 @@ describe('Hardcore API Penetration & Replay Exploit Suite', () => {
       );
       expect(smuggledClassicRes.getStatus()).toBe(400);
 
-      // Genuine Arcade run combining Freeze, Hammer, Swap & Move passes cleanly 200
-      let arcTiles = [
+      const missingSpawnClassicRes = createMockResponse();
+      await scoresHandler(
+        createJsonPostReq(
+          {
+            gridSize: 4,
+            mode: 'classic',
+            score: 4,
+            biggestTile: 4,
+            moves: 1,
+            replay: {
+              initialTiles: [
+                { v: 2, r: 0, c: 0 },
+                { v: 2, r: 0, c: 1 },
+              ],
+              replayEvents: [{ kind: 'move', dir: 'LEFT', scoreAfter: 4 }],
+            },
+          },
+          '198.51.201.14',
+          cookie
+        ),
+        missingSpawnClassicRes.res
+      );
+      expect(missingSpawnClassicRes.getStatus()).toBe(400);
+
+      // 4 initial tiles or pre-move-8 Arcade multiplier -> rejected 400
+      const badInitCountRes = createMockResponse();
+      await scoresHandler(
+        createJsonPostReq(
+          {
+            gridSize: 4,
+            mode: 'classic',
+            score: 16,
+            biggestTile: 8,
+            moves: 1,
+            replay: {
+              initialTiles: [
+                { v: 4, r: 0, c: 0 },
+                { v: 4, r: 0, c: 1 },
+                { v: 4, r: 0, c: 2 },
+                { v: 4, r: 0, c: 3 },
+              ],
+              replayEvents: [
+                { kind: 'move', dir: 'LEFT', spawn: { v: 2, r: 3, c: 3 }, scoreAfter: 16 },
+              ],
+            },
+          },
+          '198.51.201.15',
+          cookie
+        ),
+        badInitCountRes.res
+      );
+      expect(badInitCountRes.getStatus()).toBe(400);
+
+      const earlyArcadeMultRes = createMockResponse();
+      await scoresHandler(
+        createJsonPostReq(
+          {
+            gridSize: 4,
+            mode: 'arcade',
+            score: 4,
+            biggestTile: 4,
+            moves: 1,
+            replay: {
+              initialTiles: [
+                { v: 2, r: 0, c: 0 },
+                { v: 2, r: 0, c: 1 },
+              ],
+              replayEvents: [
+                { kind: 'move', dir: 'LEFT', spawn: { v: 2, r: 3, c: 3, m: 2 }, scoreAfter: 4 },
+              ],
+            },
+          },
+          '198.51.201.16',
+          cookie
+        ),
+        earlyArcadeMultRes.res
+      );
+      expect(earlyArcadeMultRes.getStatus()).toBe(400);
+
+      // Double Freeze without earning a charge or Freeze+Spawn sneaking -> rejected 400
+      const exhaustedFreezeRes = createMockResponse();
+      await scoresHandler(
+        createJsonPostReq(
+          {
+            gridSize: 4,
+            mode: 'arcade',
+            score: 4,
+            biggestTile: 4,
+            moves: 2,
+            replay: {
+              initialTiles: [
+                { v: 2, r: 0, c: 0 },
+                { v: 2, r: 0, c: 1 },
+              ],
+              replayEvents: [
+                {
+                  kind: 'powerup',
+                  type: 'freeze',
+                  tilesAfter: [
+                    { v: 2, r: 0, c: 0 },
+                    { v: 2, r: 0, c: 1 },
+                  ],
+                  scoreAfter: 0,
+                },
+                { kind: 'move', dir: 'LEFT', scoreAfter: 4 },
+                {
+                  kind: 'powerup',
+                  type: 'freeze',
+                  tilesAfter: [{ v: 4, r: 0, c: 0 }],
+                  scoreAfter: 4,
+                },
+                { kind: 'move', dir: 'RIGHT', scoreAfter: 4 },
+              ],
+            },
+          },
+          '198.51.201.17',
+          cookie
+        ),
+        exhaustedFreezeRes.res
+      );
+      expect(exhaustedFreezeRes.getStatus()).toBe(400);
+
+      const frozenWithSpawnRes = createMockResponse();
+      await scoresHandler(
+        createJsonPostReq(
+          {
+            gridSize: 4,
+            mode: 'arcade',
+            score: 4,
+            biggestTile: 4,
+            moves: 1,
+            replay: {
+              initialTiles: [
+                { v: 2, r: 0, c: 0 },
+                { v: 2, r: 0, c: 1 },
+              ],
+              replayEvents: [
+                {
+                  kind: 'powerup',
+                  type: 'freeze',
+                  tilesAfter: [
+                    { v: 2, r: 0, c: 0 },
+                    { v: 2, r: 0, c: 1 },
+                  ],
+                  scoreAfter: 0,
+                },
+                { kind: 'move', dir: 'LEFT', spawn: { v: 2, r: 3, c: 3 }, scoreAfter: 4 },
+              ],
+            },
+          },
+          '198.51.201.18',
+          cookie
+        ),
+        frozenWithSpawnRes.res
+      );
+      expect(frozenWithSpawnRes.getStatus()).toBe(400);
+
+      // Genuine 2-tile-start Arcade run combining Move, Freeze (suppresses spawn), Hammer, Swap & Move passes cleanly 200
+      const arcStartTiles = [
         { id: 'a1', value: 2, row: 0, col: 0 },
-        { id: 'a2', value: 2, row: 0, col: 2 },
-        { id: 'a3', value: 4, row: 3, col: 3 },
+        { id: 'a2', value: 2, row: 1, col: 1 },
       ];
-      const arcInit = serializeTiles(arcTiles);
-      const afterHammer = applyHammerPowerUp(arcTiles, 'a3')!;
+      const arcInit = serializeTiles(arcStartTiles);
+      const move1 = moveBoard(arcStartTiles, 'RIGHT', 4, 'arcade', []);
+      const move1Spawn = { id: 'a3', value: 2, row: 0, col: 0 };
+      const afterMove1 = [...move1.tiles, move1Spawn];
+      const afterHammer = applyHammerPowerUp(afterMove1, 'a3')!;
       const afterSwap = applySwapPowerUp(afterHammer, 'a1', 'a2')!;
-      const afterMove = moveBoard(afterSwap, 'LEFT', 4, 'arcade', []);
+      const afterMove2 = moveBoard(afterSwap, 'UP', 4, 'arcade', []);
+      const arcScore = move1.scoreGained + afterMove2.scoreGained;
       const arcEvents = [
-        { kind: 'powerup', type: 'freeze', tilesAfter: serializeTiles(arcTiles), scoreAfter: 0 },
-        { kind: 'powerup', type: 'hammer', tilesAfter: serializeTiles(afterHammer), scoreAfter: 0 },
-        { kind: 'powerup', type: 'swap', tilesAfter: serializeTiles(afterSwap), scoreAfter: 0 },
-        { kind: 'move', dir: 'LEFT', scoreAfter: afterMove.scoreGained },
+        {
+          kind: 'move',
+          dir: 'RIGHT',
+          spawn: serializeTiles([move1Spawn])[0],
+          scoreAfter: move1.scoreGained,
+        },
+        { kind: 'powerup', type: 'freeze', tilesAfter: serializeTiles(afterMove1), scoreAfter: move1.scoreGained },
+        { kind: 'powerup', type: 'hammer', tilesAfter: serializeTiles(afterHammer), scoreAfter: move1.scoreGained },
+        { kind: 'powerup', type: 'swap', tilesAfter: serializeTiles(afterSwap), scoreAfter: move1.scoreGained },
+        { kind: 'move', dir: 'UP', scoreAfter: arcScore },
       ];
       const validArcadeRes = createMockResponse();
       await scoresHandler(
@@ -406,9 +579,9 @@ describe('Hardcore API Penetration & Replay Exploit Suite', () => {
           {
             gridSize: 4,
             mode: 'arcade',
-            score: afterMove.scoreGained,
+            score: arcScore,
             biggestTile: 4,
-            moves: 1,
+            moves: 2,
             replay: {
               initialTiles: arcInit,
               replayEvents: arcEvents,
@@ -420,9 +593,344 @@ describe('Hardcore API Penetration & Replay Exploit Suite', () => {
         validArcadeRes.res
       );
       expect(validArcadeRes.getStatus()).toBe(200);
+
+      // Move 18 frozen tile: deleting frozen tile via Hammer rejects 400, thawing passes 200
+      let fTiles = [
+        { id: 'f1', value: 2, row: 0, col: 0 },
+        { id: 'f2', value: 2, row: 0, col: 1 },
+      ];
+      const fInit = serializeTiles(fTiles);
+      const fEvents: Array<Record<string, unknown>> = [];
+      let fScore = 0;
+      for (let step = 1; step <= 18; step++) {
+        let dir: 'LEFT' | 'RIGHT' | 'UP' | 'DOWN' = 'LEFT';
+        let mRes = moveBoard(fTiles, dir, 4, 'arcade', []);
+        for (const candDir of ['LEFT', 'RIGHT', 'UP', 'DOWN'] as const) {
+          const cand = moveBoard(fTiles, candDir, 4, 'arcade', []);
+          if (cand.hasMoved) {
+            dir = candDir;
+            mRes = cand;
+            break;
+          }
+        }
+        fScore += mRes.scoreGained;
+        const occ = new Set(mRes.tiles.map((t) => `${t.row},${t.col}`));
+        let spot = { row: 0, col: 0 };
+        outer: for (let r = 0; r < 4; r++) {
+          for (let c = 0; c < 4; c++) {
+            if (!occ.has(`${r},${c}`)) {
+              spot = { row: r, col: c };
+              break outer;
+            }
+          }
+        }
+        const spTile = {
+          id: `fs-${step}`,
+          value: 2,
+          row: spot.row,
+          col: spot.col,
+          ...(step === 18 ? { frozen: true } : {}),
+        };
+        fTiles = [...mRes.tiles, spTile];
+        fEvents.push({
+          kind: 'move',
+          dir,
+          spawn: serializeTiles([spTile])[0],
+          scoreAfter: fScore,
+        });
+      }
+      const frozenPeak = Math.max(...fTiles.map((t) => t.value));
+      const frozenTileObj = fTiles.find((t) => t.frozen)!;
+      const badDeleteFrozenRes = createMockResponse();
+      await scoresHandler(
+        createJsonPostReq(
+          {
+            gridSize: 4,
+            mode: 'arcade',
+            score: fScore,
+            biggestTile: frozenPeak,
+            moves: 18,
+            replay: {
+              initialTiles: fInit,
+              replayEvents: [
+                ...fEvents,
+                {
+                  kind: 'powerup',
+                  type: 'hammer',
+                  tilesAfter: serializeTiles(fTiles.filter((t) => t.id !== frozenTileObj.id)),
+                  scoreAfter: fScore,
+                },
+              ],
+            },
+          },
+          '198.51.201.19',
+          cookie
+        ),
+        badDeleteFrozenRes.res
+      );
+      expect(badDeleteFrozenRes.getStatus()).toBe(400);
+
+      const thawedTiles = applyHammerPowerUp(fTiles, frozenTileObj.id)!;
+      const okThawFrozenRes = createMockResponse();
+      await scoresHandler(
+        createJsonPostReq(
+          {
+            gridSize: 4,
+            mode: 'arcade',
+            score: fScore,
+            biggestTile: frozenPeak,
+            moves: 18,
+            replay: {
+              initialTiles: fInit,
+              replayEvents: [
+                ...fEvents,
+                {
+                  kind: 'powerup',
+                  type: 'hammer',
+                  tilesAfter: serializeTiles(thawedTiles),
+                  scoreAfter: fScore,
+                },
+              ],
+            },
+          },
+          '198.51.201.20',
+          cookie
+        ),
+        okThawFrozenRes.res
+      );
+      expect(okThawFrozenRes.getStatus()).toBe(200);
     } finally {
       vi.doUnmock('./_lib/db.js');
       vi.resetModules();
     }
   });
+
+  it('accepts a real client useGame Arcade replay across 18+ moves, Hammer->Undo->Hammer, Freeze, Swap, and 128/256 milestone grants', async () => {
+    const cookie = buildSessionCookie(
+      { headers: { host: 'localhost:5173' } } as unknown as IncomingMessage,
+      707,
+      'e2earcade@gmail.com'
+    ).split(';')[0];
+
+    const memStore = new Map<string, string>();
+    const memoryStorage: Storage = {
+      get length() {
+        return memStore.size;
+      },
+      clear() {
+        memStore.clear();
+      },
+      getItem(key: string) {
+        return memStore.get(key) ?? null;
+      },
+      key(index: number) {
+        return Array.from(memStore.keys())[index] ?? null;
+      },
+      removeItem(key: string) {
+        memStore.delete(key);
+      },
+      setItem(key: string, value: string) {
+        memStore.set(key, String(value));
+      },
+    };
+
+    vi.useFakeTimers();
+    vi.resetModules();
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    vi.stubGlobal('localStorage', memoryStorage);
+
+    const { nextSeededRandom } = await import('../src/utils/gameLogic');
+    let rngSeed = 0x13579bdf;
+    vi.spyOn(Math, 'random').mockImplementation(() => {
+      const [val, next] = nextSeededRandom(rngSeed);
+      rngSeed = next;
+      return val;
+    });
+
+    vi.doMock('./_lib/db.js', () => ({
+      DatabaseNotConfiguredError: class extends Error {},
+      getPool: async () => ({
+        async execute(sql: string) {
+          if (sql.includes('SELECT grid_size')) return [[]];
+          return [{ affectedRows: 1 }];
+        },
+      }),
+    }));
+
+    memoryStorage.setItem('2048_grid_size', '4');
+    memoryStorage.setItem('2048_spawn_mode', 'arcade');
+    memoryStorage.setItem('2048_play_mode', 'standard');
+
+    const { default: scoresHandler } = await import('./scores');
+    const { scoreCandidateMoves } = await import('../src/utils/hintAI');
+    const { soundManager } = await import('../src/utils/audio');
+    const { useGame } = await import('../src/hooks/useGame');
+
+    vi.spyOn(soundManager, 'playMove').mockImplementation(() => undefined);
+    vi.spyOn(soundManager, 'playMerge').mockImplementation(() => undefined);
+    vi.spyOn(soundManager, 'playClick').mockImplementation(() => undefined);
+    vi.spyOn(soundManager, 'playGameOver').mockImplementation(() => undefined);
+    vi.spyOn(soundManager, 'playWin').mockImplementation(() => undefined);
+
+    let latestHook!: ReturnType<typeof useGame>;
+    const captureHook = (val: ReturnType<typeof useGame>) => {
+      latestHook = val;
+    };
+    function ArcadeHarness({ onHook }: { onHook: (val: ReturnType<typeof useGame>) => void }) {
+      const val = useGame({
+        soundEnabled: false,
+        hapticsEnabled: false,
+        animationsEnabled: false,
+        animationSpeed: 'fast',
+        confettiEnabled: false,
+      });
+      useEffect(() => {
+        onHook(val);
+      }, [val, onHook]);
+      return null;
+    }
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+
+    try {
+      act(() => {
+        root.render(createElement(ArcadeHarness, { onHook: captureHook }));
+      });
+      expect(latestHook.gameState.initialTiles).toHaveLength(2);
+      expect(latestHook.gameState.powerUps).toEqual({ hammer: 1, swap: 1, freeze: 1 });
+
+      const stepMove = async () => {
+        const candidates = scoreCandidateMoves(
+          latestHook.gameState.tiles,
+          latestHook.gameState.gridSize,
+          latestHook.gameState.spawnMode,
+          2,
+          latestHook.gameState.blockedCells
+        );
+        const dir = candidates.sort((a, b) => b.score - a.score)[0]?.dir;
+        if (!dir) return false;
+        act(() => {
+          latestHook.handleMove(dir);
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(10);
+        });
+        return true;
+      };
+
+      // Make initial moves, then test Hammer -> Undo -> Hammer reuse (refuting stale replay powerup event concern)
+      await stepMove();
+      await stepMove();
+      const nonFrozen = latestHook.gameState.tiles.find((t) => !t.frozen)!;
+      expect(nonFrozen).toBeDefined();
+
+      act(() => {
+        latestHook.activatePowerUp('hammer');
+      });
+      act(() => {
+        latestHook.handleTileClick(nonFrozen.id);
+      });
+      expect(latestHook.gameState.powerUps.hammer).toBe(0);
+
+      act(() => {
+        latestHook.undoLastMove();
+      });
+      expect(latestHook.gameState.powerUps.hammer).toBe(1);
+      expect(
+        latestHook.gameState.replayEvents.filter((e) => e.kind === 'powerup' && e.type === 'hammer')
+      ).toHaveLength(0);
+
+      const nonFrozenAgain = latestHook.gameState.tiles.find((t) => !t.frozen)!;
+      act(() => {
+        latestHook.activatePowerUp('hammer');
+      });
+      act(() => {
+        latestHook.handleTileClick(nonFrozenAgain.id);
+      });
+      expect(latestHook.gameState.powerUps.hammer).toBe(0);
+      expect(
+        latestHook.gameState.replayEvents.filter((e) => e.kind === 'powerup' && e.type === 'hammer')
+      ).toHaveLength(1);
+
+      // Continue via Expectimax until >= 18 moves AND both 128 (+1 Hammer) & 256 (+1 Swap) milestones trigger
+      let peakTile = latestHook.gameState.tiles.reduce((m, t) => Math.max(m, t.value), 1);
+      let guard = 0;
+      while ((latestHook.gameState.moves < 20 || peakTile < 256) && guard < 250) {
+        const moved = await stepMove();
+        if (!moved) break;
+        peakTile = latestHook.gameState.tiles.reduce((m, t) => Math.max(m, t.value), 1);
+        guard += 1;
+      }
+
+      expect(latestHook.gameState.moves).toBeGreaterThanOrEqual(20);
+      expect(peakTile).toBeGreaterThanOrEqual(256);
+      expect(latestHook.gameState.powerUps.hammer).toBeGreaterThanOrEqual(1);
+      expect(latestHook.gameState.powerUps.swap).toBeGreaterThanOrEqual(2);
+
+      // Exercise Freeze (suppresses next spawn), milestone-awarded Hammer, and Swap
+      act(() => {
+        latestHook.activatePowerUp('freeze');
+      });
+      expect(latestHook.gameState.freezeActive).toBe(true);
+      await stepMove();
+      expect(latestHook.gameState.freezeActive).toBe(false);
+
+      const removable = latestHook.gameState.tiles.find((t) => !t.frozen);
+      if (removable && latestHook.gameState.powerUps.hammer > 0) {
+        act(() => {
+          latestHook.activatePowerUp('hammer');
+        });
+        act(() => {
+          latestHook.handleTileClick(removable.id);
+        });
+      }
+
+      if (latestHook.gameState.tiles.length >= 2 && latestHook.gameState.powerUps.swap > 0) {
+        const [tA, tB] = latestHook.gameState.tiles;
+        act(() => {
+          latestHook.activatePowerUp('swap');
+        });
+        act(() => {
+          latestHook.handleTileClick(tA.id);
+        });
+        act(() => {
+          latestHook.handleTileClick(tB.id);
+        });
+      }
+
+      const finalPeak = latestHook.gameState.tiles.reduce((m, t) => Math.max(m, t.value), 1);
+      const livePayload = {
+        gridSize: latestHook.gameState.gridSize,
+        mode: latestHook.gameState.spawnMode,
+        score: latestHook.gameState.score,
+        biggestTile: finalPeak,
+        moves: latestHook.gameState.moves,
+        replay: {
+          initialTiles: latestHook.gameState.initialTiles,
+          replayEvents: latestHook.gameState.replayEvents,
+        },
+      };
+
+      // Switch back to real timers so createJsonPostReq's setTimeout stream settles cleanly
+      vi.useRealTimers();
+      const clientSubmissionRes = createMockResponse();
+      await scoresHandler(
+        createJsonPostReq(livePayload, '198.51.201.30', cookie),
+        clientSubmissionRes.res
+      );
+      expect(clientSubmissionRes.getStatus()).toBe(200);
+    } finally {
+      act(() => {
+        root.unmount();
+      });
+      host.remove();
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+      vi.doUnmock('./_lib/db.js');
+      vi.resetModules();
+    }
+  }, 15000);
 });

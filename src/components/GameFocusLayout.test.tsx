@@ -1186,10 +1186,32 @@ describe('Game-Focused Header, Controls & Menu Accessibility', () => {
       });
       expect(analyzeTopMistakesAsync).toHaveBeenCalledTimes(2);
       expect(container.textContent).toContain('AI preferred UP');
-      const tablist = container.querySelector('[role="tablist"]');
+      const tablist = container.querySelector('[role="tablist"]')!;
       expect(tablist).not.toBeNull();
-      const mistakeTab = tablist?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]');
-      expect(mistakeTab?.textContent).toContain('Mistake Review');
+      const tabs = Array.from(tablist.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+      expect(tabs).toHaveLength(2);
+      const [replayTab, mistakeTab] = tabs;
+      expect(mistakeTab.getAttribute('aria-selected')).toBe('true');
+      expect(mistakeTab.tabIndex).toBe(0);
+      expect(replayTab.tabIndex).toBe(-1);
+      expect(container.querySelector('#replay-panel-mistakes[role="tabpanel"]')).not.toBeNull();
+
+      // ArrowLeft from Mistake Review tab moves focus/selection to Match Replay panel without changing frame 0
+      act(() => {
+        mistakeTab.focus();
+        tablist.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+      });
+      expect(replayTab.getAttribute('aria-selected')).toBe('true');
+      expect(container.querySelector('#replay-panel-replay[role="tabpanel"]')).not.toBeNull();
+      expect(container.textContent).toContain('Move 0 / 1');
+
+      // ArrowRight on Match Replay tab switches back to Mistake Review without advancing frame to 1
+      act(() => {
+        replayTab.focus();
+        tablist.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+      });
+      expect(mistakeTab.getAttribute('aria-selected')).toBe('true');
+      expect(document.activeElement).toBe(mistakeTab);
       expect(container.querySelector('button[aria-label="Close modal"]')?.className).toContain(
         'min-h-11'
       );

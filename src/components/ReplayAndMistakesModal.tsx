@@ -82,6 +82,8 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
   const [inspectedMistake, setInspectedMistake] = useState<MistakeFinding | null>(null);
   const [mistakeAnalysis, setMistakeAnalysis] = useState<MistakeAnalysisState | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const replayTabRef = useRef<HTMLButtonElement>(null);
+  const mistakesTabRef = useRef<HTMLButtonElement>(null);
 
   useDialogA11y(isOpen, dialogRef);
 
@@ -152,6 +154,7 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
   useEffect(() => {
     if (!isOpen || tab !== 'replay') return;
     const handleReplayKeys = (e: KeyboardEvent) => {
+      if (e.target instanceof Element && e.target.closest('[role="tablist"]')) return;
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
         setIsPlaying(false);
@@ -336,11 +339,39 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
         </div>
 
         {/* Mode Tabs */}
-        <div role="tablist" aria-label="Replay views" className="surface-raised grid grid-cols-2 gap-1 p-1 rounded-lg mb-3">
+        <div
+          role="tablist"
+          aria-label="Replay views"
+          onKeyDown={(e) => {
+            const switchTo = (nextTab: 'replay' | 'mistakes') => {
+              if (nextTab === 'mistakes') setIsPlaying(false);
+              setTab(nextTab);
+              (nextTab === 'replay' ? replayTabRef : mistakesTabRef).current?.focus();
+            };
+            if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+              e.preventDefault();
+              e.stopPropagation();
+              switchTo(tab === 'replay' ? 'mistakes' : 'replay');
+            } else if (e.key === 'Home') {
+              e.preventDefault();
+              e.stopPropagation();
+              switchTo('replay');
+            } else if (e.key === 'End') {
+              e.preventDefault();
+              e.stopPropagation();
+              switchTo('mistakes');
+            }
+          }}
+          className="surface-raised grid grid-cols-2 gap-1 p-1 rounded-lg mb-3"
+        >
           <button
+            ref={replayTabRef}
+            id="replay-tab-replay"
             type="button"
             role="tab"
             aria-selected={tab === 'replay'}
+            aria-controls="replay-panel-replay"
+            tabIndex={tab === 'replay' ? 0 : -1}
             onClick={() => setTab('replay')}
             className="flex items-center justify-center gap-1.5 min-h-11 sm:min-h-0 sm:h-8 rounded-md text-xs font-medium transition-colors cursor-pointer"
             style={
@@ -353,9 +384,13 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
             <span>Match Replay</span>
           </button>
           <button
+            ref={mistakesTabRef}
+            id="replay-tab-mistakes"
             type="button"
             role="tab"
             aria-selected={tab === 'mistakes'}
+            aria-controls="replay-panel-mistakes"
+            tabIndex={tab === 'mistakes' ? 0 : -1}
             onClick={() => {
               setIsPlaying(false);
               setTab('mistakes');
@@ -377,7 +412,12 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
         </div>
 
         {tab === 'replay' ? (
-          <div className="space-y-3 overflow-y-auto pr-0.5">
+          <div
+            id="replay-panel-replay"
+            role="tabpanel"
+            aria-labelledby="replay-tab-replay"
+            className="space-y-3 overflow-y-auto pr-0.5"
+          >
             {currentFrame ? (
               <>
                 <div className="surface-subtle flex items-center justify-between text-xs px-3 py-2 rounded-xl">
@@ -518,7 +558,12 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
             )}
           </div>
         ) : (
-          <div className="space-y-2.5 overflow-y-auto pr-0.5">
+          <div
+            id="replay-panel-mistakes"
+            role="tabpanel"
+            aria-labelledby="replay-tab-mistakes"
+            className="space-y-2.5 overflow-y-auto pr-0.5"
+          >
             <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
               Expectimax heuristic review comparing your played direction against the highest-scoring option at key turns.
             </p>

@@ -296,4 +296,78 @@ describe('App Cloud Profile Hydration Gate', () => {
       expect(payload.score).not.toBe(25000);
     }
   });
+
+  it('retries transient fetchPlayerStats failures, merges remote stats, and enables subsequent syncPlayerStats', async () => {
+    const fetchPlayerStats = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, offline: true })
+      .mockResolvedValueOnce({
+        ok: true,
+        stats: {
+          4: {
+            gamesPlayed: 5,
+            wins2048: 2,
+            fastestWinSeconds: 95,
+            totalScore: 22000,
+            totalMoves: 800,
+            bestScore: 14000,
+            biggestTile: 2048,
+          },
+          5: { gamesPlayed: 0, wins2048: 0, fastestWinSeconds: null, totalScore: 0, totalMoves: 0, bestScore: 0, biggestTile: 2 },
+          6: { gamesPlayed: 0, wins2048: 0, fastestWinSeconds: null, totalScore: 0, totalMoves: 0, bestScore: 0, biggestTile: 2 },
+        },
+      });
+    const syncPlayerStats = vi.fn().mockResolvedValue({ ok: true });
+
+    vi.doMock('./utils/api', () => ({
+      fetchSession: vi.fn().mockResolvedValue({
+        ok: true,
+        user: {
+          id: 77,
+          displayName: 'RetryStatsUser',
+          maskedEmail: 'r***@gmail.com',
+        },
+        bestScores: { best4: 0, biggest4: 2, best6: 0, biggest6: 2 },
+      }),
+      loginWithGmail: vi.fn(),
+      logoutSession: vi.fn().mockResolvedValue(undefined),
+      fetchLeaderboard: vi.fn().mockResolvedValue({ ok: true, leaderboard: [] }),
+      submitHighscore: vi.fn().mockResolvedValue({ ok: true }),
+      fetchPlayerStats,
+      syncPlayerStats,
+      fetchCloudProfile: vi.fn().mockResolvedValue({ ok: true, profile: null }),
+      syncCloudProfile: vi.fn().mockResolvedValue({ ok: true }),
+    }));
+
+    const { default: App } = await import('./App');
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    cleanups.push(() => {
+      act(() => {
+        root.unmount();
+      });
+      container.remove();
+    });
+
+    await act(async () => {
+      root.render(<App />);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // First attempt failed -> retry timer fires at 2000ms and hydrates + opens sync gate
+    expect(syncPlayerStats).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2100);
+    });
+    expect(fetchPlayerStats).toHaveBeenCalledTimes(2);
+
+    // Debounced stats sync runs at +1000ms with merged remote stats intact
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1100);
+    });
+    expect(syncPlayerStats).toHaveBeenCalled();
+    expect(syncPlayerStats.mock.calls[0][1].gamesPlayed).toBe(5);
+  });
 });

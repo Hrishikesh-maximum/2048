@@ -302,6 +302,7 @@ function isValidPowerUpTransition(
       for (const [k, b] of beforeMap) {
         const a = afterMap.get(k);
         if (!a) {
+          if (b.frozen) return false;
           removed += 1;
           continue;
         }
@@ -354,6 +355,15 @@ function isValidCompactTile(
   if (!allowArcadeFlags && (t.f !== undefined || t.m !== undefined)) {
     return false;
   }
+  if (t.f !== undefined && t.f !== 1) {
+    return false;
+  }
+  if (t.m !== undefined && t.m !== 2) {
+    return false;
+  }
+  if (t.f === 1 && t.m === 2) {
+    return false;
+  }
   return (
     typeof t.v === 'number' &&
     Number.isInteger(t.v) &&
@@ -369,6 +379,29 @@ function isValidCompactTile(
     t.c < gridSize &&
     !wallSet.has(`${t.r},${t.c}`)
   );
+}
+
+function isEligibleArcadeSpawnFlags(
+  tilesBeforeSpawn: SimTile[],
+  spawn: CompactTile,
+  moves: number,
+  emptyCountBeforeSpawn: number
+): boolean {
+  if (spawn.f === 1) {
+    return (
+      moves > 0 &&
+      moves % 18 === 0 &&
+      !tilesBeforeSpawn.some((t) => t.frozen) &&
+      emptyCountBeforeSpawn >= 4
+    );
+  }
+  if (spawn.m === 2) {
+    return (
+      moves >= 8 &&
+      tilesBeforeSpawn.filter((t) => t.multiplier === 2).length < 2
+    );
+  }
+  return true;
 }
 
 /**
@@ -389,7 +422,7 @@ export function verifySubmittedReplay(params: {
   if (!rawReplay || typeof rawReplay !== 'object' || Array.isArray(rawReplay)) return false;
   const rec = rawReplay as Record<string, unknown>;
   if (!Array.isArray(rec.initialTiles) || !Array.isArray(rec.replayEvents)) return false;
-  if (rec.initialTiles.length === 0 || rec.initialTiles.length > gridSize * gridSize) return false;
+  if (rec.initialTiles.length !== 2) return false;
   if (rec.replayEvents.length === 0 || rec.replayEvents.length > 2000) return false;
 
   const allowArcadeFlags = mode === 'arcade';
@@ -398,7 +431,8 @@ export function verifySubmittedReplay(params: {
   const seenInit = new Set<string>();
   let tiles: SimTile[] = [];
   for (const item of rec.initialTiles) {
-    if (!isValidCompactTile(item, gridSize, wallSet, allowArcadeFlags)) return false;
+    // Initial board spawns at moves=0 never carry Arcade frozen or multiplier flags
+    if (!isValidCompactTile(item, gridSize, wallSet, false)) return false;
     if (!isAllowedSpawnValue([], item.v, mode)) return false;
     const key = `${item.r},${item.c}`;
     if (seenInit.has(key)) return false;
@@ -407,8 +441,6 @@ export function verifySubmittedReplay(params: {
       value: item.v,
       row: item.r,
       col: item.c,
-      ...(item.f === 1 ? { frozen: true } : {}),
-      ...(item.m === 2 ? { multiplier: 2 } : {}),
     });
   }
 
@@ -444,6 +476,13 @@ export function verifySubmittedReplay(params: {
 
   let score = 0;
   let moves = 0;
+  let freezeActive = false;
+  let powerUpMilestoneMax = 64;
+  const powerUps: Record<'hammer' | 'swap' | 'freeze', number> =
+    mode === 'arcade'
+      ? { hammer: 1, swap: 1, freeze: 1 }
+      : { hammer: 0, swap: 0, freeze: 0 };
+
   for (const rawEvt of rec.replayEvents) {
     if (!rawEvt || typeof rawEvt !== 'object' || Array.isArray(rawEvt)) return false;
     const evt = rawEvt as Record<string, unknown>;
@@ -454,6 +493,12 @@ export function verifySubmittedReplay(params: {
         evt.type !== 'swap' &&
         evt.type !== 'freeze'
       ) {
+        return false;
+      }
+      if (powerUps[evt.type] <= 0) {
+        return false;
+      }
+      if (evt.type === 'freeze' && freezeActive) {
         return false;
       }
       const nextAfter: SimTile[] = [];
@@ -474,6 +519,10 @@ export function verifySubmittedReplay(params: {
       if (!isValidPowerUpTransition(evt.type, tiles, nextAfter)) {
         return false;
       }
+      powerUps[evt.type] -= 1;
+      if (evt.type === 'freeze') {
+        freezeActive = true;
+      }
       tiles = nextAfter;
       continue;
     }
@@ -490,6 +539,7 @@ export function verifySubmittedReplay(params: {
     // Allow up to 1.5x Combo Fever bonus on merge turns
     score += moved.scoreGained + (moved.mergedCount > 0 ? Math.round(moved.scoreGained * 0.5) : 0);
     tiles = moved.tiles;
+    const emptyCountAfterMove = gridSize * gridSize - wallSet.size - tiles.length;
 
     if (mode === 'daily') {
       const expectedSpawn = pickSeededSpawn(tiles, 4, 'progressive', [], dailyRng);
@@ -503,14 +553,30 @@ export function verifySubmittedReplay(params: {
           return false;
         }
         tiles.push({ value: expectedSpawn.v, row: expectedSpawn.r, col: expectedSpawn.c });
+      } else if (evt.spawn !== undefined) {
+        return false;
       }
-    } else if (evt.spawn !== undefined) {
+    } else if (freezeActive) {
+      if (evt.spawn !== undefined) {
+        return false;
+      }
+      freezeActive = false;
+    } else if (emptyCountAfterMove > 0) {
+      if (evt.spawn === undefined) {
+        return false;
+      }
       if (!isValidCompactTile(evt.spawn, gridSize, wallSet, allowArcadeFlags)) return false;
       const sp = evt.spawn as CompactTile;
       if (!isAllowedSpawnValue(tiles, sp.v, mode)) {
         return false;
       }
       if (tiles.some((t) => t.row === sp.r && t.col === sp.c)) {
+        return false;
+      }
+      if (
+        mode === 'arcade' &&
+        !isEligibleArcadeSpawnFlags(tiles, sp, moves, emptyCountAfterMove)
+      ) {
         return false;
       }
       tiles.push({
@@ -520,6 +586,23 @@ export function verifySubmittedReplay(params: {
         ...(sp.f === 1 ? { frozen: true } : {}),
         ...(sp.m === 2 ? { multiplier: 2 } : {}),
       });
+    } else if (evt.spawn !== undefined) {
+      return false;
+    }
+
+    if (mode === 'arcade') {
+      const moveBiggest = tiles.reduce((max, t) => Math.max(max, t.value), 1);
+      if (moveBiggest >= 128 && moveBiggest > powerUpMilestoneMax) {
+        let tier = Math.max(128, powerUpMilestoneMax * 2);
+        while (tier <= moveBiggest) {
+          const stepIdx = Math.round(Math.log2(tier)) - 7;
+          if (stepIdx % 3 === 0) powerUps.hammer += 1;
+          else if (stepIdx % 3 === 1) powerUps.swap += 1;
+          else powerUps.freeze += 1;
+          tier *= 2;
+        }
+        powerUpMilestoneMax = moveBiggest;
+      }
     }
   }
 

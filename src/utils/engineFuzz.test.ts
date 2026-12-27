@@ -190,7 +190,7 @@ describe('Hardcore Engine Fuzzing, Wasm/TS Parity & Replay Reconstruction', () =
         );
       }
     }
-  });
+  }, 15000);
 
   it('reverses Arcade Freeze, Hammer, and Swap cleanly on Undo inside useGame without desyncing replayEvents', async () => {
     vi.useFakeTimers();

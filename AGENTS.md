@@ -20,6 +20,7 @@ Always verify changes using all relevant checks before finishing:
 - `npm run test:browser` — Run headless Chromium/Edge smoke checks against built `dist/` (`scripts/browser-smoke.mjs`).
 - `npm run build:wasm` — Recompile `rust/engine` (`wasm32-unknown-unknown --release`) and update `src/wasm/game2048_engine.wasm`. Required whenever `rust/engine/` changes (needs local `cargo` + `wasm32-unknown-unknown` target).
 - `npm run dev` — Local Vite dev server with `/api/*` endpoints.
+- **GitHub Actions CI**: [.github/workflows/ci.yml](.github/workflows/ci.yml) runs `cargo test`, `wasm32` release verification, `oxlint`, `vitest run`, `npm run build`, and headless Chromium `npm run test:browser` on pushes and PRs to `main`.
 
 ## Key Invariants
 
@@ -29,7 +30,7 @@ Always verify changes using all relevant checks before finishing:
   2. `src/utils/wasmEngine.ts`
   3. `src/utils/gameLogic.ts` / `src/utils/hintAI.ts`
   4. Rebuilt `src/wasm/game2048_engine.wasm` (`npm run build:wasm`)
-- Verify parity with [src/utils/wasmEngine.test.ts](src/utils/wasmEngine.test.ts), the multi-mode fuzz suite in [src/utils/engineFuzz.test.ts](src/utils/engineFuzz.test.ts), and Rust `#[cfg(test)]` cases in `rust/engine/src/lib.rs` (`cargo check --tests --manifest-path rust/engine/Cargo.toml`).
+- Verify parity with [src/utils/wasmEngine.test.ts](src/utils/wasmEngine.test.ts), the multi-mode fuzz suite in [src/utils/engineFuzz.test.ts](src/utils/engineFuzz.test.ts), and Rust `#[cfg(test)]` cases in `rust/engine/src/lib.rs` (`cargo test --manifest-path rust/engine/Cargo.toml`; or `cargo check --tests` where host C++/MSVC linking is unavailable).
 - **Server Replay Parity**: Keep [api/_lib/replayVerify.ts](api/_lib/replayVerify.ts) synchronized with client movement, spawn weights, Daily/Duel seeding, and Arcade power-up conservation (`hammer`, `swap`, `freeze`) so genuine replays verify and tampered runs (smuggled `f`/`m` flags, fabricated spawns, power-up tile injections) are rejected.
 - Keep `rust/engine/Cargo.toml` free of external crates and preserve `#![cfg_attr(target_arch = "wasm32", no_std)]` so `.wasm` builds cleanly without host C++ toolchains and stays compact.
 
