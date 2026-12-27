@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -15,11 +16,11 @@ concurrency:
 
 jobs:
   rust-engine:
-    name: Rust Engine & Wasm Build
+    name: Rust Unit Tests & Wasm Build
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Add wasm32 target
         run: rustup target add wasm32-unknown-unknown
@@ -30,15 +31,37 @@ jobs:
       - name: Verify release Wasm build
         run: cargo build --manifest-path rust/engine/Cargo.toml --target wasm32-unknown-unknown --release
 
-  web-and-api:
-    name: Lint, Test, Build & Browser Smoke
+  safety-and-audit:
+    name: Project Safety Guards & Dependency Audit
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run project safety & Vercel deployment checks
+        run: npm run test:safety
+
+      - name: Audit production dependencies (high+)
+        run: npm audit --audit-level=high --omit=dev
+
+  web-and-e2e:
+    name: Lint, Tests, Build, Browser Smoke & Live E2E
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: 'npm'
@@ -55,7 +78,10 @@ jobs:
       - name: Type-check & build production bundle
         run: npm run build
 
-      - name: Verify Chromium binary for browser smoke
+      - name: Verify bundled Wasm artifact in dist
+        run: ls -lh dist/assets/*.wasm
+
+      - name: Verify Chromium binary for browser suites
         run: |
           if command -v google-chrome >/dev/null 2>&1; then
             echo "BROWSER_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
@@ -70,3 +96,6 @@ jobs:
 
       - name: Run headless browser smoke suite
         run: npm run test:browser
+
+      - name: Run live dev HTTP security & browser E2E suite
+        run: npm run test:e2e

@@ -933,4 +933,327 @@ describe('Hardcore API Penetration & Replay Exploit Suite', () => {
       vi.resetModules();
     }
   }, 15000);
+
+  it('enforces OAuth host/state cookie isolation, PII redaction, Maze wall boundaries, and profile/stats sanitization', async () => {
+    const prevGoogleId = process.env.GOOGLE_CLIENT_ID;
+    const prevGoogleSecret = process.env.GOOGLE_CLIENT_SECRET;
+    process.env.GOOGLE_CLIENT_ID = 'test-client-id.apps.googleusercontent.com';
+    process.env.GOOGLE_CLIENT_SECRET = 'test-client-secret';
+
+    vi.resetModules();
+    vi.doMock('../_lib/db.js', () => ({
+      DatabaseNotConfiguredError: class extends Error {},
+      getPool: async () => ({
+        async execute(sql: string) {
+          if (sql.includes('SELECT id, email, google_sub, password_hash')) {
+            return [
+              [
+                {
+                  id: 808,
+                  email: 'private.player@gmail.com',
+                  google_sub: 'google-sub-secret-808',
+                  password_hash: null,
+                  display_name: 'PublicAce',
+                },
+              ],
+            ];
+          }
+          if (sql.includes('FROM highscores') || sql.includes('FROM mode_scores')) {
+            return [
+              [
+                {
+                  user_id: 808,
+                  display_name: 'PublicAce',
+                  best_score: 12000,
+                  biggest_tile: 1024,
+                  moves: 410,
+                  updated_at: new Date(),
+                },
+              ],
+            ];
+          }
+          if (sql.includes('SELECT profile_json FROM user_profiles')) {
+            return [[{ profile_json: '{}' }]];
+          }
+          if (sql.includes('SELECT grid_size')) return [[]];
+          return [{ affectedRows: 1 }];
+        },
+        async getConnection() {
+          let stored = '{}';
+          return {
+            async beginTransaction() {},
+            async execute(sql: string, params: unknown[] = []) {
+              if (sql.includes('SELECT profile_json')) return [[{ profile_json: stored }]];
+              if (sql.includes('UPDATE user_profiles')) stored = String(params[0] ?? '{}');
+              return [{ affectedRows: 1 }];
+            },
+            async commit() {},
+            async rollback() {},
+            release() {},
+          };
+        },
+      }),
+    }));
+
+    try {
+      const { buildOAuthStateCookie, buildSessionCookie } = await import('../_lib/auth');
+      const { default: googleStartHandler } = await import('../auth/google');
+      const { default: googleCallbackHandler } = await import('../auth/google/callback');
+      const { default: scoresHandler } = await import('../scores');
+      const { default: profileHandler } = await import('../profile');
+      const { default: statsHandler } = await import('../stats');
+
+      // 1. Host header injection on OAuth start rejected 400 with zero cookies/redirects
+      const spoofedHostRes = createMockResponse();
+      await googleStartHandler(
+        {
+          method: 'GET',
+          headers: {
+            host: 'localhost:5173@attacker.example',
+            'x-forwarded-host': 'attacker.example',
+          },
+          socket: { remoteAddress: '198.51.202.1' },
+        } as unknown as IncomingMessage,
+        spoofedHostRes.res
+      );
+      expect(spoofedHostRes.getStatus()).toBe(400);
+      expect(spoofedHostRes.getHeaders()['set-cookie']).toBeUndefined();
+
+      // 2. OAuth callback state mismatch preserves active oauth_state cookie (code & error branches)
+      const activeOAuthCookie = buildOAuthStateCookie(
+        { headers: { host: 'localhost:5173' } } as unknown as IncomingMessage,
+        'valid-state-1234567890abcdef',
+        'verifier-abcdefghijklmnopqrstuvwxyz0123456789ABCDEF'
+      ).split(';')[0];
+
+      const mismatchCodeRes = createMockResponse();
+      await googleCallbackHandler(
+        {
+          method: 'GET',
+          url: '/api/auth/google/callback?state=tampered-state&code=some-auth-code',
+          headers: { host: 'localhost:5173', cookie: activeOAuthCookie },
+          socket: { remoteAddress: '198.51.202.2' },
+        } as unknown as IncomingMessage,
+        mismatchCodeRes.res
+      );
+      expect(mismatchCodeRes.getStatus()).toBe(302);
+      expect(mismatchCodeRes.getHeaders().location).toBe('/?authError=invalid_oauth_state');
+      expect(mismatchCodeRes.getHeaders()['set-cookie']).toBeUndefined();
+
+      const mismatchErrRes = createMockResponse();
+      await googleCallbackHandler(
+        {
+          method: 'GET',
+          url: '/api/auth/google/callback?state=tampered-state&error=access_denied',
+          headers: { host: 'localhost:5173', cookie: activeOAuthCookie },
+          socket: { remoteAddress: '198.51.202.3' },
+        } as unknown as IncomingMessage,
+        mismatchErrRes.res
+      );
+      expect(mismatchErrRes.getStatus()).toBe(302);
+      expect(mismatchErrRes.getHeaders().location).toBe('/?authError=invalid_oauth_state');
+      expect(mismatchErrRes.getHeaders()['set-cookie']).toBeUndefined();
+
+      const postCallbackRes = createMockResponse();
+      await googleCallbackHandler(
+        {
+          method: 'POST',
+          url: '/api/auth/google/callback',
+          headers: { host: 'localhost:5173' },
+          socket: { remoteAddress: '198.51.202.4' },
+        } as unknown as IncomingMessage,
+        postCallbackRes.res
+      );
+      expect(postCallbackRes.getStatus()).toBe(405);
+
+      // 3. Public leaderboard GET never leaks email, password_hash, or google_sub
+      const publicLbRes = createMockResponse();
+      await scoresHandler(
+        {
+          method: 'GET',
+          url: '/api/scores?gridSize=4&mode=progressive',
+          headers: { host: 'localhost:5173' },
+          socket: { remoteAddress: '198.51.202.5' },
+        } as unknown as IncomingMessage,
+        publicLbRes.res
+      );
+      expect(publicLbRes.getStatus()).toBe(200);
+      const rawLbText = JSON.stringify(publicLbRes.getJson());
+      expect(rawLbText).not.toContain('private.player@gmail.com');
+      expect(rawLbText).not.toContain('google-sub-secret-808');
+      expect(rawLbText).not.toContain('password_hash');
+
+      // 4. Maze wall bypass, sole-tile hammer, swap teleport, non-Fibonacci & invalid calendar date blocked
+      const cookie = buildSessionCookie(
+        { headers: { host: 'localhost:5173' } } as unknown as IncomingMessage,
+        808,
+        'private.player@gmail.com'
+      ).split(';')[0];
+
+      const mazeWallRes = createMockResponse();
+      await scoresHandler(
+        createJsonPostReq(
+          {
+            gridSize: 4,
+            mode: 'maze',
+            score: 4,
+            biggestTile: 4,
+            moves: 1,
+            replay: {
+              initialTiles: [
+                { v: 2, r: 1, c: 1 }, // wall cell in 4x4 Maze
+                { v: 2, r: 0, c: 0 },
+              ],
+              replayEvents: [
+                { kind: 'move', dir: 'LEFT', spawn: { v: 2, r: 3, c: 3 }, scoreAfter: 4 },
+              ],
+            },
+          },
+          '198.51.202.6',
+          cookie
+        ),
+        mazeWallRes.res
+      );
+      expect(mazeWallRes.getStatus()).toBe(400);
+
+      const swapTeleportRes = createMockResponse();
+      await scoresHandler(
+        createJsonPostReq(
+          {
+            gridSize: 4,
+            mode: 'arcade',
+            score: 0,
+            biggestTile: 2,
+            moves: 0,
+            replay: {
+              initialTiles: [
+                { v: 2, r: 0, c: 0 },
+                { v: 2, r: 0, c: 2 },
+              ],
+              replayEvents: [
+                {
+                  kind: 'powerup',
+                  type: 'swap',
+                  tilesAfter: [
+                    { v: 2, r: 0, c: 0 },
+                    { v: 2, r: 3, c: 3 }, // empty target instead of swapping occupied pair
+                  ],
+                  scoreAfter: 0,
+                },
+              ],
+            },
+          },
+          '198.51.202.7',
+          cookie
+        ),
+        swapTeleportRes.res
+      );
+      expect(swapTeleportRes.getStatus()).toBe(400);
+
+      const nonFibRes = createMockResponse();
+      await scoresHandler(
+        createJsonPostReq(
+          { gridSize: 4, mode: 'fibonacci', score: 256, biggestTile: 256, moves: 180 },
+          '198.51.202.8',
+          cookie
+        ),
+        nonFibRes.res
+      );
+      expect(nonFibRes.getStatus()).toBe(400);
+
+      const badDateRes = createMockResponse();
+      await scoresHandler(
+        createJsonPostReq(
+          {
+            gridSize: 4,
+            mode: 'daily',
+            dailyDate: '2026-02-31',
+            score: 100,
+            biggestTile: 32,
+            moves: 15,
+          },
+          '198.51.202.9',
+          cookie
+        ),
+        badDateRes.res
+      );
+      expect(badDateRes.getStatus()).toBe(400);
+
+      // 5. Profile strips invalid achievement dates / traversal themeId / out-of-range volume
+      const poisonedProfileRes = createMockResponse();
+      await profileHandler(
+        createJsonPostReq(
+          {
+            settings: {
+              themeId: '../etc/passwd',
+              soundVolume: 9999,
+              soundEnabled: 'not-boolean',
+            },
+            achievements: {
+              'hello-16': '9999-99-99T<img onerror=alert(1)>',
+              'win-2048': '2026-05-01T12:00:00.000Z',
+              bogusKey: '2026-05-01T12:00:00.000Z',
+            },
+          },
+          '198.51.202.10',
+          cookie
+        ),
+        poisonedProfileRes.res
+      );
+      expect(poisonedProfileRes.getStatus()).toBe(200);
+      const cleanProfile = poisonedProfileRes.getJson().profile;
+      expect(cleanProfile.settings).toBeUndefined();
+      expect(cleanProfile.achievements['hello-16']).toBeUndefined();
+      expect(cleanProfile.achievements.bogusKey).toBeUndefined();
+      expect(cleanProfile.achievements['win-2048']).toBe('2026-05-01T12:00:00.000Z');
+
+      // 6. Stats endpoint rejects totalMoves < gamesPlayed & inflated completed wins
+      const badMovesStats = createMockResponse();
+      await statsHandler(
+        createJsonPostReq(
+          {
+            gridSize: 4,
+            gamesPlayed: 5,
+            wins2048: 0,
+            fastestWinSeconds: null,
+            totalScore: 500,
+            totalMoves: 2,
+            bestScore: 500,
+            biggestTile: 64,
+          },
+          '198.51.202.11',
+          cookie
+        ),
+        badMovesStats.res
+      );
+      expect(badMovesStats.getStatus()).toBe(400);
+
+      const inflatedCompletedWins = createMockResponse();
+      await statsHandler(
+        createJsonPostReq(
+          {
+            gridSize: 4,
+            gamesPlayed: 20,
+            wins2048: 20,
+            fastestWinSeconds: 50,
+            totalScore: 50000,
+            totalMoves: 100,
+            bestScore: 25000,
+            biggestTile: 2048,
+          },
+          '198.51.202.12',
+          cookie
+        ),
+        inflatedCompletedWins.res
+      );
+      expect(inflatedCompletedWins.getStatus()).toBe(400);
+    } finally {
+      if (prevGoogleId === undefined) delete process.env.GOOGLE_CLIENT_ID;
+      else process.env.GOOGLE_CLIENT_ID = prevGoogleId;
+      if (prevGoogleSecret === undefined) delete process.env.GOOGLE_CLIENT_SECRET;
+      else process.env.GOOGLE_CLIENT_SECRET = prevGoogleSecret;
+      vi.doUnmock('../_lib/db.js');
+      vi.resetModules();
+    }
+  });
 });

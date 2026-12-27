@@ -65,9 +65,11 @@ npm run dev           # Start Vite dev server with local /api/* endpoints
 npm run build:wasm    # Recompile rust/engine -> src/wasm/game2048_engine.wasm (only needed after Rust edits)
 npm run typecheck:api # Strict TypeScript check across api/**/*.ts
 npm run test          # Run Vitest unit, Wasm parity, UI, and API security tests
+npm run test:safety   # Verify Vercel function cap, CSP headers, schema, and Wasm ABI
 npm run lint          # Run oxlint
 npm run build         # Type-check (client + api) and build production bundle into dist/
 npm run test:browser  # Run headless browser smoke checks against dist/
+npm run test:e2e      # Run live Vite dev HTTP security & Chromium gameplay E2E checks
 ```
 
 ### 4. Deploy on Vercel
@@ -81,7 +83,7 @@ npm run test:browser  # Run headless browser smoke checks against dist/
 2048/
 ├── .github/
 │   └── workflows/
-│       └── ci.yml                  # GitHub Actions CI (Rust tests/Wasm, lint, tests, build, smoke)
+│       └── ci.yml                  # GitHub Actions CI (Rust tests/Wasm, safety/audit, lint, tests, build, E2E)
 ├── api/
 │   ├── _lib/
 │   │   ├── auth.test.ts            # Email, Workspace & session cookie tests
@@ -125,7 +127,9 @@ npm run test:browser  # Run headless browser smoke checks against dist/
 │       └── src/
 │           └── lib.rs              # #![no_std] move, Expectimax & unit-tested Wasm engine
 ├── scripts/
-│   └── browser-smoke.mjs           # Headless CDP smoke & mobile viewport check
+│   ├── browser-smoke.mjs           # Headless CDP smoke & mobile viewport check
+│   ├── ci-safety-checks.mjs        # Static Vercel cap, CSP, schema, Wasm & secret checks
+│   └── e2e-security.mjs            # Live Vite dev HTTP penetration & browser gameplay E2E
 ├── src/
 │   ├── components/
 │   │   ├── settings/

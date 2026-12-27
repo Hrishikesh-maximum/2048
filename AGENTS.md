@@ -17,10 +17,12 @@ Always verify changes using all relevant checks before finishing:
 - `npm run typecheck:api` — Run strict TypeScript validation across `api/**/*.ts`.
 - `npm run build` — Run `tsc -b && npm run typecheck:api && vite build` (`dist/`). Vercel builds do **not** run Cargo; they bundle the checked-in `src/wasm/game2048_engine.wasm`.
 - `npm run lint` — Run `oxlint`.
+- `npm run test:safety` — Verify Vercel Hobby `<= 12` function cap, `vercel.json` CSP/security headers, Wasm binary exports, schema invariants, and repo hygiene ([scripts/ci-safety-checks.mjs](scripts/ci-safety-checks.mjs)).
 - `npm run test:browser` — Run headless Chromium/Edge smoke checks against built `dist/` (`scripts/browser-smoke.mjs`).
+- `npm run test:e2e` — Run live Vite dev HTTP security checks and headless Chromium E2E gameplay/Worker checks ([scripts/e2e-security.mjs](scripts/e2e-security.mjs)).
 - `npm run build:wasm` — Recompile `rust/engine` (`wasm32-unknown-unknown --release`) and update `src/wasm/game2048_engine.wasm`. Required whenever `rust/engine/` changes (needs local `cargo` + `wasm32-unknown-unknown` target).
 - `npm run dev` — Local Vite dev server with `/api/*` endpoints.
-- **GitHub Actions CI**: [.github/workflows/ci.yml](.github/workflows/ci.yml) runs `cargo test`, `wasm32` release verification, `oxlint`, `vitest run`, `npm run build`, and headless Chromium `npm run test:browser` on pushes and PRs to `main`.
+- **GitHub Actions CI**: [.github/workflows/ci.yml](.github/workflows/ci.yml) runs Rust `cargo test` + `wasm32` release build, `npm run test:safety` + `npm audit --audit-level=high --omit=dev`, `oxlint`, `vitest run`, `npm run build`, `npm run test:browser`, and `npm run test:e2e` on pushes and PRs to `main` (and `workflow_dispatch`).
 
 ## Key Invariants
 

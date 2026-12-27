@@ -189,7 +189,8 @@ function sanitizeAchievements(raw: unknown): Record<string, string> {
       VALID_ACHIEVEMENT_KEYS.has(key) &&
       typeof val === 'string' &&
       val.length <= 40 &&
-      /^\d{4}-\d{2}-\d{2}T/.test(val)
+      /^\d{4}-\d{2}-\d{2}T/.test(val) &&
+      !Number.isNaN(Date.parse(val))
     ) {
       out[key] = val;
     }

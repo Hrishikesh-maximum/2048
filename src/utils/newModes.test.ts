@@ -702,4 +702,98 @@ describe('Maze Mode, 5x5 Grid, Blitz & Combo Fever Mechanics', () => {
     );
     expect(parseOAuthQueryError('?authError=access_denied')).toContain('cancelled');
   });
+
+  it('sanitizes poisoned backup imports, depth bombs, Duel URL injections, and corrupt localStorage state', async () => {
+    const { parseValidatedBackupJson } = await import('./backup');
+    const { parseDuelFromSearch } = await import('./duel');
+    const { loadGameState } = await import('./gameStorage');
+
+    // Depth bomb (> 8) & oversized (> 512 KB) backups fail cleanly
+    const deepObj = { a: { b: { c: { d: { e: { f: { g: { h: { i: { j: 1 } } } } } } } } } };
+    expect(parseValidatedBackupJson(JSON.stringify(deepObj)).ok).toBe(false);
+    expect(parseValidatedBackupJson('{"pad":"' + 'x'.repeat(530 * 1024) + '"}').ok).toBe(false);
+
+    // Prototype keys, invalid modeStats keys, and invalid achievement dates are stripped safely
+    const poisonedBackup = JSON.stringify({
+      __proto__: { pollutedRoot: true },
+      constructor: { prototype: { pollutedCtor: true } },
+      achievements: {
+        'hello-16': '2026-99-99T<script>',
+        'tile-128': '2026-06-01T10:00:00.000Z',
+        fakeAch: '2026-06-01T10:00:00.000Z',
+      },
+      modeStats: {
+        '9:evil': { gamesPlayed: 99 },
+        '4:arcade': { gamesPlayed: -5, bestScore: 9999999999, biggestTile: 2048 },
+      },
+    });
+    const cleanImport = parseValidatedBackupJson(poisonedBackup);
+    expect(cleanImport.ok).toBe(true);
+    expect(({} as Record<string, unknown>).pollutedRoot).toBeUndefined();
+    expect(({} as Record<string, unknown>).pollutedCtor).toBeUndefined();
+    if (cleanImport.ok) {
+      expect(cleanImport.data.achievements?.['hello-16']).toBeUndefined();
+      expect(cleanImport.data.achievements?.fakeAch).toBeUndefined();
+      expect(cleanImport.data.achievements?.['tile-128']).toBe('2026-06-01T10:00:00.000Z');
+      expect(cleanImport.data.modeStats?.['9:evil']).toBeUndefined();
+      expect(cleanImport.data.modeStats?.['4:arcade']?.gamesPlayed).toBe(0);
+      expect(cleanImport.data.modeStats?.['4:arcade']?.bestScore).toBe(100_000_000);
+    }
+
+    // Duel URL injection rejects symbol-only seeds and strips < > bidi chars while coercing grid/mode/target
+    expect(parseDuelFromSearch('?seed=%3C%3E!&grid=99&mode=__proto__')).toBeNull();
+    expect(parseDuelFromSearch('?seed=%3Cscript%3E')?.seed).toBe('SCRIPT');
+    const cleanDuel = parseDuelFromSearch(
+      '?seed=APEX-1234&grid=99&mode=__proto__&by=%3Cimg%3E%E2%80%AEEvilHero&target=-50'
+    );
+    expect(cleanDuel).not.toBeNull();
+    expect(cleanDuel?.gridSize).toBe(4);
+    expect(cleanDuel?.spawnMode).toBe('progressive');
+    expect(cleanDuel?.targetScore).toBe(0);
+    expect(cleanDuel?.challengerName).toBe('imgEvilHero');
+
+    // Corrupt localStorage state recovers onto a valid fresh board instead of crashing
+    const store = new Map<string, string>();
+    const originalDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        get length() {
+          return store.size;
+        },
+        clear() {
+          store.clear();
+        },
+        getItem(k: string) {
+          return store.get(k) ?? null;
+        },
+        key(i: number) {
+          return Array.from(store.keys())[i] ?? null;
+        },
+        removeItem(k: string) {
+          store.delete(k);
+        },
+        setItem(k: string, v: string) {
+          store.set(k, v);
+        },
+      },
+    });
+    try {
+      store.set(
+        '2048_game_state_4',
+        JSON.stringify({
+          tiles: [{ id: 123, row: -1, col: 99, value: -5 }],
+          score: 'NaN',
+          moves: -10,
+        })
+      );
+      const recovered = loadGameState(4, 'progressive', 'standard', null);
+      expect(recovered.tiles).toHaveLength(2);
+      expect(recovered.score).toBe(0);
+    } finally {
+      if (originalDescriptor) {
+        Object.defineProperty(globalThis, 'localStorage', originalDescriptor);
+      }
+    }
+  });
 });
