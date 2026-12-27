@@ -28,6 +28,19 @@ function createMemoryStorage(): Storage {
   };
 }
 
+async function waitForLazyCondition(check: () => unknown): Promise<void> {
+  await vi.waitFor(
+    async () => {
+      await act(async () => {
+        await vi.dynamicImportSettled();
+        await Promise.resolve();
+      });
+      expect(check()).toBeTruthy();
+    },
+    { timeout: 2000, interval: 10 }
+  );
+}
+
 describe('Game-Focused Header, Controls & Menu Accessibility', () => {
   let container: HTMLDivElement;
   let root: ReturnType<typeof createRoot> | null = null;
@@ -319,6 +332,7 @@ describe('Game-Focused Header, Controls & Menu Accessibility', () => {
     act(() => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true }));
     });
+    await waitForLazyCondition(() => container.textContent?.includes('Run Replay & AI Review'));
     expect(container.textContent).toContain('Run Replay & AI Review');
   });
 
@@ -410,6 +424,7 @@ describe('Game-Focused Header, Controls & Menu Accessibility', () => {
     act(() => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true }));
     });
+    await waitForLazyCondition(() => container.querySelector<HTMLDivElement>('[role="dialog"]'));
     const dialog = container.querySelector<HTMLDivElement>('[role="dialog"]')!;
     expect(dialog).not.toBeNull();
     expect(document.activeElement).toBe(dialog);
@@ -437,11 +452,15 @@ describe('Game-Focused Header, Controls & Menu Accessibility', () => {
     const settingsBtn = container.querySelector<HTMLButtonElement>(
       'button[aria-label="Open Settings"]'
     )!;
-    await act(async () => {
+    act(() => {
       settingsBtn.focus();
       settingsBtn.click();
-      await vi.dynamicImportSettled();
     });
+    await waitForLazyCondition(() =>
+      Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+        b.textContent?.includes('Back to Game')
+      )
+    );
     const backBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
       b.textContent?.includes('Back to Game')
     );
@@ -912,5 +931,254 @@ describe('Game-Focused Header, Controls & Menu Accessibility', () => {
     expect(
       container.querySelector('[role="dialog"][aria-label="Global Highscores Modal"]')
     ).not.toBeNull();
+  });
+
+  it('hides mismatched StatsModal bestReplay fallback unless both gridSize and spawnMode match', async () => {
+    const { StatsModal } = await import('./StatsModal');
+    const emptyStats = {
+      gamesPlayed: 1,
+      wins2048: 0,
+      bestScore: 5000,
+      biggestTile: 512,
+      fastestWinSeconds: null,
+      totalScore: 5000,
+      totalMoves: 100,
+    };
+    const blitz6Replay = {
+      score: 12000,
+      biggestTile: 1024,
+      moves: 300,
+      timerSeconds: 90,
+      gridSize: 6 as const,
+      spawnMode: 'blitz' as const,
+      initialTiles: [{ v: 2, r: 0, c: 0 }],
+      replayEvents: [{ kind: 'move' as const, dir: 'LEFT' as const, scoreAfter: 4 }],
+      recordedAt: '2026-12-20T00:00:00.000Z',
+    };
+
+    // 5x5 classic filter with 6x6 blitz global replay must hide banner completely
+    act(() => {
+      root!.render(
+        <StatsModal
+          isOpen={true}
+          onClose={() => undefined}
+          stats={{ 4: emptyStats, 5: emptyStats, 6: emptyStats }}
+          modeStats={{}}
+          initialGridSize={5}
+          initialSpawnMode="classic"
+          bestReplay={blitz6Replay}
+          onWatchBestReplay={() => undefined}
+        />
+      );
+    });
+    expect(container.textContent).not.toContain('Watch');
+    expect(container.textContent).not.toContain('Hall of Fame');
+
+    const classicModeBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+      (b) => b.textContent === 'Classic'
+    )!;
+    const blitzModeBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+      (b) => b.textContent === 'Blitz'
+    )!;
+    expect(classicModeBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(blitzModeBtn.getAttribute('aria-pressed')).toBe('false');
+
+    // Switch to matching 6x6 blitz -> shows Best Blitz Run banner
+    act(() => {
+      root!.unmount();
+    });
+    root = createRoot(container);
+    act(() => {
+      root!.render(
+        <StatsModal
+          isOpen={true}
+          onClose={() => undefined}
+          stats={{ 4: emptyStats, 5: emptyStats, 6: emptyStats }}
+          modeStats={{}}
+          initialGridSize={6}
+          initialSpawnMode="blitz"
+          bestReplay={blitz6Replay}
+          onWatchBestReplay={() => undefined}
+        />
+      );
+    });
+    expect(container.textContent).toContain('Best Blitz Run');
+    expect(container.textContent).toContain('Watch');
+
+    // All-modes view shows global Hall of Fame banner
+    act(() => {
+      root!.unmount();
+    });
+    root = createRoot(container);
+    act(() => {
+      root!.render(
+        <StatsModal
+          isOpen={true}
+          onClose={() => undefined}
+          stats={{ 4: emptyStats, 5: emptyStats, 6: emptyStats }}
+          modeStats={{}}
+          initialGridSize={4}
+          initialSpawnMode="all"
+          bestReplay={blitz6Replay}
+          onWatchBestReplay={() => undefined}
+        />
+      );
+    });
+    expect(container.textContent).toContain('Best Run Hall of Fame');
+  });
+
+  it('keeps pending ReplayAndMistakesModal analysis across omitted blockedCells rerenders and invalidates cache when equal-length replay content changes', async () => {
+    vi.stubGlobal('Worker', class MockWorker {});
+    const pendingSignals: AbortSignal[] = [];
+    let resolveFirst!: (val: unknown[]) => void;
+    const analyzeTopMistakesAsync = vi
+      .fn()
+      .mockImplementationOnce(
+        (
+          _initial: unknown,
+          _events: unknown,
+          _grid: unknown,
+          _mode: unknown,
+          _topN: unknown,
+          _blocked: unknown,
+          signal: AbortSignal
+        ) => {
+          pendingSignals.push(signal);
+          return new Promise((resolve) => {
+            resolveFirst = resolve;
+          });
+        }
+      )
+      .mockImplementationOnce(async () => [
+        {
+          moveNumber: 1,
+          playedDir: 'RIGHT' as const,
+          bestDir: 'UP' as const,
+          evalDelta: 42,
+          scoreBefore: 8,
+          tilesBefore: [],
+        },
+      ]);
+
+    vi.doMock('../utils/aiWorkerClient', () => ({
+      getBestMoveHintAsync: vi.fn(),
+      analyzeTopMistakesAsync,
+    }));
+
+    try {
+      const { ReplayAndMistakesModal } = await import('./ReplayAndMistakesModal');
+      const { getThemeById } = await import('../utils/themes');
+      const theme = getThemeById('classic-light');
+      const initialTiles = [{ v: 2, r: 0, c: 0 }, { v: 2, r: 0, c: 1 }];
+      const eventsA = [{ kind: 'move' as const, dir: 'DOWN' as const, scoreAfter: 4 }];
+      const eventsB = [{ kind: 'move' as const, dir: 'RIGHT' as const, scoreAfter: 8 }];
+
+      // Initial mount on Mistakes tab with omitted blockedCells
+      act(() => {
+        root!.render(
+          <ReplayAndMistakesModal
+            isOpen={true}
+            initialTab="mistakes"
+            onClose={() => undefined}
+            initialTiles={initialTiles}
+            replayEvents={eventsA}
+            gridSize={4}
+            spawnMode="progressive"
+            activeTheme={theme}
+            tileShape="rounded"
+            tileFont="sans"
+            tileSkin="numbers"
+            highContrast={false}
+          />
+        );
+      });
+      expect(analyzeTopMistakesAsync).toHaveBeenCalledTimes(1);
+      expect(pendingSignals[0]?.aborted).toBe(false);
+
+      // Rerender with omitted blockedCells while analysis is still pending -> must NOT abort or restart
+      act(() => {
+        root!.render(
+          <ReplayAndMistakesModal
+            isOpen={true}
+            initialTab="mistakes"
+            customTitle="Rerendered"
+            onClose={() => undefined}
+            initialTiles={initialTiles}
+            replayEvents={eventsA}
+            gridSize={4}
+            spawnMode="progressive"
+            activeTheme={theme}
+            tileShape="rounded"
+            tileFont="sans"
+            tileSkin="numbers"
+            highContrast={false}
+          />
+        );
+      });
+      expect(pendingSignals[0]?.aborted).toBe(false);
+      expect(analyzeTopMistakesAsync).toHaveBeenCalledTimes(1);
+
+      // Resolve first analysis
+      await act(async () => {
+        resolveFirst([
+          {
+            moveNumber: 1,
+            playedDir: 'DOWN',
+            bestDir: 'LEFT',
+            evalDelta: 15,
+            scoreBefore: 0,
+            tilesBefore: [],
+          },
+        ]);
+        await Promise.resolve();
+      });
+      expect(container.textContent).toContain('AI preferred LEFT');
+
+      // Rerender again with unchanged inputs -> cache stays valid (still 1 call)
+      act(() => {
+        root!.render(
+          <ReplayAndMistakesModal
+            isOpen={true}
+            initialTab="mistakes"
+            onClose={() => undefined}
+            initialTiles={initialTiles}
+            replayEvents={eventsA}
+            gridSize={4}
+            spawnMode="progressive"
+            activeTheme={theme}
+            tileShape="rounded"
+            tileFont="sans"
+            tileSkin="numbers"
+            highContrast={false}
+          />
+        );
+      });
+      expect(analyzeTopMistakesAsync).toHaveBeenCalledTimes(1);
+
+      // Rerender with DIFFERENT replayEvents array of identical length (1) -> triggers fresh analysis!
+      await act(async () => {
+        root!.render(
+          <ReplayAndMistakesModal
+            isOpen={true}
+            initialTab="mistakes"
+            onClose={() => undefined}
+            initialTiles={initialTiles}
+            replayEvents={eventsB}
+            gridSize={4}
+            spawnMode="progressive"
+            activeTheme={theme}
+            tileShape="rounded"
+            tileFont="sans"
+            tileSkin="numbers"
+            highContrast={false}
+          />
+        );
+        await Promise.resolve();
+      });
+      expect(analyzeTopMistakesAsync).toHaveBeenCalledTimes(2);
+      expect(container.textContent).toContain('AI preferred UP');
+    } finally {
+      vi.doUnmock('../utils/aiWorkerClient');
+    }
   });
 });

@@ -134,7 +134,12 @@ export function initWasmEngine(): Promise<boolean> {
       if (typeof WebAssembly === 'undefined' || typeof fetch !== 'function') {
         return false;
       }
-      const res = await fetch(wasmUrl);
+      const res = await fetch(wasmUrl, {
+        signal:
+          typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+            ? AbortSignal.timeout(4000)
+            : undefined,
+      });
       if (!res.ok) return false;
 
       let instance: WebAssembly.Instance;

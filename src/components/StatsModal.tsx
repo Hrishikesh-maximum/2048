@@ -1,28 +1,46 @@
 import React, { useRef, useState } from 'react';
 import { BarChart3, X, Trophy, Clock, Crown, Gamepad2, Share2, Check, Film } from 'lucide-react';
-import type { BestReplayRecord, GridSize, PlayerStatsMap } from '../types/game';
+import type { BestReplayRecord, GridSize, ModeStats, PlayerStatsMap, SpawnMode } from '../types/game';
 import { createEmptyModeStats } from '../hooks/useStats';
+import { loadBestReplay } from '../utils/backup';
 import { copyShareSummary } from '../utils/share';
 import { useDialogA11y } from '../utils/dialogA11y';
+
+type StatsModeFilter = 'all' | SpawnMode;
+
+const STATS_MODE_FILTERS: Array<{ id: StatsModeFilter; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'progressive', label: 'Modern' },
+  { id: 'classic', label: 'Classic' },
+  { id: 'fibonacci', label: 'Fib' },
+  { id: 'arcade', label: 'Arcade' },
+  { id: 'blitz', label: 'Blitz' },
+  { id: 'maze', label: 'Maze' },
+];
 
 interface StatsModalProps {
   isOpen: boolean;
   onClose: () => void;
   stats: PlayerStatsMap;
+  modeStats?: Record<string, ModeStats>;
   initialGridSize: GridSize;
+  initialSpawnMode?: StatsModeFilter;
   bestReplay?: BestReplayRecord | null;
-  onWatchBestReplay?: () => void;
+  onWatchBestReplay?: (replay?: BestReplayRecord) => void;
 }
 
 export const StatsModal: React.FC<StatsModalProps> = ({
   isOpen,
   onClose,
   stats,
+  modeStats = {},
   initialGridSize,
+  initialSpawnMode = 'all',
   bestReplay,
   onWatchBestReplay,
 }) => {
   const [selectedGrid, setSelectedGrid] = useState<GridSize>(initialGridSize);
+  const [selectedMode, setSelectedMode] = useState<StatsModeFilter>(initialSpawnMode);
   const [copied, setCopied] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
 
@@ -30,7 +48,20 @@ export const StatsModal: React.FC<StatsModalProps> = ({
 
   if (!isOpen) return null;
 
-  const current = stats[selectedGrid] ?? createEmptyModeStats();
+  const current =
+    selectedMode === 'all'
+      ? stats[selectedGrid] ?? createEmptyModeStats()
+      : modeStats[`${selectedGrid}:${selectedMode}`] ?? createEmptyModeStats();
+  const matchingGlobalReplay =
+    bestReplay &&
+    bestReplay.gridSize === selectedGrid &&
+    bestReplay.spawnMode === selectedMode
+      ? bestReplay
+      : null;
+  const modeBestReplay =
+    selectedMode === 'all'
+      ? bestReplay ?? null
+      : loadBestReplay(selectedGrid, selectedMode) ?? matchingGlobalReplay;
   const avgScore =
     current.gamesPlayed > 0 ? Math.round(current.totalScore / current.gamesPlayed) : 0;
   const winRate =
@@ -134,6 +165,29 @@ export const StatsModal: React.FC<StatsModalProps> = ({
           })}
         </div>
 
+        {/* Mode Breakdown Filter */}
+        <div className="surface-raised flex flex-wrap gap-1 p-0.5 rounded-lg mb-4">
+          {STATS_MODE_FILTERS.map(({ id, label }) => {
+            const active = selectedMode === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setSelectedMode(id)}
+                className="px-2 h-7 rounded-md text-[11px] font-medium transition-colors duration-150 cursor-pointer"
+                style={
+                  active
+                    ? { backgroundColor: 'var(--text-primary)', color: 'var(--bg-page)' }
+                    : { color: 'var(--text-secondary)' }
+                }
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+
         {/* Stats Cards */}
         <div className="grid grid-cols-2 gap-2.5 mb-4">
           <div className="surface-subtle p-3 rounded-xl">
@@ -209,25 +263,27 @@ export const StatsModal: React.FC<StatsModalProps> = ({
           </div>
         </div>
 
-        {/* All-Time Best Replay Hall of Fame Banner */}
-        {bestReplay && onWatchBestReplay && (
+        {/* Best Replay Hall of Fame Banner */}
+        {modeBestReplay && onWatchBestReplay && (
           <div
             className="surface-raised mb-4 p-3 rounded-xl flex items-center justify-between gap-2"
             style={{ borderColor: 'var(--accent)' }}
           >
             <div className="min-w-0">
               <p className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
-                Best Run Hall of Fame
+                {selectedMode !== 'all' && modeBestReplay.spawnMode === selectedMode
+                  ? `Best ${STATS_MODE_FILTERS.find((m) => m.id === selectedMode)?.label ?? selectedMode} Run`
+                  : 'Best Run Hall of Fame'}
               </p>
               <p className="text-xs truncate mt-0.5 tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                {bestReplay.score.toLocaleString()} pts · Tile {bestReplay.biggestTile} ({bestReplay.gridSize}×{bestReplay.gridSize} {bestReplay.spawnMode})
+                {modeBestReplay.score.toLocaleString()} pts · Tile {modeBestReplay.biggestTile} ({modeBestReplay.gridSize}×{modeBestReplay.gridSize} {modeBestReplay.spawnMode})
               </p>
             </div>
             <button
               type="button"
               onClick={() => {
                 onClose();
-                onWatchBestReplay();
+                onWatchBestReplay(modeBestReplay);
               }}
               className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium shrink-0 hover:opacity-90 cursor-pointer"
               style={{

@@ -27,6 +27,21 @@ function createMemoryStorage(): Storage {
   };
 }
 
+async function waitForLazyMount(check: () => unknown): Promise<void> {
+  for (let i = 0; i < 40 && !check(); i++) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+      await vi.dynamicImportSettled();
+      await Promise.resolve();
+    });
+  }
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(check()).toBeTruthy();
+}
+
 describe('Cloud Best-Replay Ownership, Classic Sync & Gmail Handle Notice', () => {
   let container: HTMLDivElement;
   let root: ReturnType<typeof createRoot> | null = null;
@@ -182,6 +197,7 @@ describe('Cloud Best-Replay Ownership, Classic Sync & Gmail Handle Notice', () =
     act(() => {
       signInBtn.click();
     });
+    await waitForLazyMount(() => container.querySelector('#gmail-input'));
     const gmailInput = container.querySelector<HTMLInputElement>('#gmail-input')!;
     const passwordInput = container.querySelector<HTMLInputElement>('#password-input')!;
     const form = gmailInput.closest('form')!;
@@ -512,8 +528,11 @@ describe('Cloud Best-Replay Ownership, Classic Sync & Gmail Handle Notice', () =
       }));
 
       const { default: App } = await import('../App');
-      await act(async () => {
+      act(() => {
         root!.render(<App />);
+      });
+      await waitForLazyMount(() => container.querySelector('[role="alert"]'));
+      await act(async () => {
         await vi.advanceTimersByTimeAsync(100);
       });
 
@@ -610,6 +629,7 @@ describe('Cloud Best-Replay Ownership, Classic Sync & Gmail Handle Notice', () =
     act(() => {
       signInBtn.click();
     });
+    await waitForLazyMount(() => container.querySelector('#gmail-input'));
     const gmailInput = container.querySelector<HTMLInputElement>('#gmail-input')!;
     const passwordInputA = container.querySelector<HTMLInputElement>('#password-input')!;
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
@@ -651,6 +671,7 @@ describe('Cloud Best-Replay Ownership, Classic Sync & Gmail Handle Notice', () =
     act(() => {
       signInBtn2.click();
     });
+    await waitForLazyMount(() => container.querySelector('#gmail-input'));
     const gmailInput2 = container.querySelector<HTMLInputElement>('#gmail-input')!;
     const passwordInputB = container.querySelector<HTMLInputElement>('#password-input')!;
     await act(async () => {
@@ -676,5 +697,49 @@ describe('Cloud Best-Replay Ownership, Classic Sync & Gmail Handle Notice', () =
     const savedReplayRaw = localStorage.getItem('2048_best_replay');
     const savedReplay = savedReplayRaw ? JSON.parse(savedReplayRaw) : null;
     expect(savedReplay?.ownerUserId).toBe(303);
+  });
+
+  it('waits for delayed lazy GmailLoginPage import on a fresh module cache', async () => {
+    vi.resetModules();
+    const { GmailLoginPage: ActualLoginPage } = await import('./GmailLoginPage');
+    vi.doMock('./GmailLoginPage', async () => {
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      return { GmailLoginPage: ActualLoginPage };
+    });
+    vi.doMock('../utils/api', () => ({
+      fetchSession: vi.fn().mockResolvedValue({ ok: true, user: null }),
+      loginWithGmail: vi.fn(),
+      logoutSession: vi.fn().mockResolvedValue(undefined),
+      fetchLeaderboard: vi.fn().mockResolvedValue({ ok: true, leaderboard: [] }),
+      submitHighscore: vi.fn().mockResolvedValue({ ok: true }),
+      fetchPlayerStats: vi.fn().mockResolvedValue({ ok: false }),
+      syncPlayerStats: vi.fn().mockResolvedValue({ ok: true }),
+      fetchCloudProfile: vi.fn().mockResolvedValue({ ok: false }),
+      syncCloudProfile: vi.fn().mockResolvedValue({ ok: true }),
+    }));
+
+    try {
+      const { default: App } = await import('../App');
+      await act(async () => {
+        root!.render(<App />);
+        await Promise.resolve();
+      });
+
+      const signInBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+        (b) => b.textContent?.includes('Sign in')
+      )!;
+      act(() => {
+        signInBtn.click();
+      });
+      // Fake timers hold the 40 ms mock factory pending until the clock advances
+      expect(container.querySelector('#gmail-input')).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(50);
+      });
+      await waitForLazyMount(() => container.querySelector('#gmail-input'));
+      expect(container.querySelector('#gmail-input')).not.toBeNull();
+    } finally {
+      vi.doUnmock('./GmailLoginPage');
+    }
   });
 });

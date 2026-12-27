@@ -73,16 +73,11 @@ function getDbConfig(): DbConfig {
 
 const SCHEMA_VERSION = 6;
 
-interface TableCountRow extends RowDataPacket {
+interface MetadataStatusRow extends RowDataPacket {
   table_count: number;
-}
-
-interface ColumnCountRow extends RowDataPacket {
-  col_count: number;
-}
-
-interface IndexCountRow extends RowDataPacket {
-  idx_count: number;
+  google_sub_col?: number;
+  google_sub_idx?: number;
+  password_hash_col?: number;
 }
 
 const globalForDb = globalThis as typeof globalThis & {
@@ -211,16 +206,14 @@ async function createTables(conn: mysql.Connection): Promise<void> {
 }
 
 async function ensureGoogleSubColumn(
-  executor: Pick<Pool, 'query'> | Pick<mysql.Connection, 'query'>
+  executor: Pick<Pool, 'query'> | Pick<mysql.Connection, 'query'>,
+  known?: {
+    hasGoogleSubCol: boolean;
+    hasGoogleSubIdx: boolean;
+    hasPasswordHashCol: boolean;
+  }
 ): Promise<void> {
-  const [subCols] = await executor.query<ColumnCountRow[]>(
-    `SELECT COUNT(*) AS col_count
-     FROM information_schema.columns
-     WHERE table_schema = DATABASE()
-       AND LOWER(table_name) = 'users'
-       AND LOWER(column_name) = 'google_sub'`
-  );
-  if (Number(subCols[0]?.col_count ?? 0) === 0) {
+  if (!known || !known.hasGoogleSubCol) {
     try {
       // Separate DDL statements required by TiDB Serverless (no multi-schema ALTER TABLE).
       await executor.query(`ALTER TABLE users ADD COLUMN google_sub VARCHAR(255) NULL`);
@@ -232,15 +225,7 @@ async function ensureGoogleSubColumn(
     }
   }
 
-  const [subIdx] = await executor.query<IndexCountRow[]>(
-    `SELECT COUNT(*) AS idx_count
-     FROM information_schema.statistics
-     WHERE table_schema = DATABASE()
-       AND LOWER(table_name) = 'users'
-       AND LOWER(column_name) = 'google_sub'
-       AND non_unique = 0`
-  );
-  if (Number(subIdx[0]?.idx_count ?? 0) === 0) {
+  if (!known || !known.hasGoogleSubIdx) {
     try {
       await executor.query(
         `ALTER TABLE users ADD UNIQUE KEY uq_users_google_sub (google_sub)`
@@ -253,14 +238,7 @@ async function ensureGoogleSubColumn(
     }
   }
 
-  const [pwCols] = await executor.query<ColumnCountRow[]>(
-    `SELECT COUNT(*) AS col_count
-     FROM information_schema.columns
-     WHERE table_schema = DATABASE()
-       AND LOWER(table_name) = 'users'
-       AND LOWER(column_name) = 'password_hash'`
-  );
-  if (Number(pwCols[0]?.col_count ?? 0) === 0) {
+  if (!known || !known.hasPasswordHashCol) {
     try {
       await executor.query(`ALTER TABLE users ADD COLUMN password_hash VARCHAR(255) NULL`);
     } catch (err) {
@@ -278,15 +256,43 @@ async function ensureSchemaOnPool(pool: Pool, config: DbConfig): Promise<void> {
   }
 
   try {
-    const [rows] = await pool.query<TableCountRow[]>(
-      `SELECT COUNT(*) AS table_count
-       FROM information_schema.tables
-       WHERE table_schema = DATABASE()
-         AND table_name IN ('users', 'highscores', 'classic_scores', 'daily_scores', 'player_stats', 'user_profiles', 'mode_scores')`
+    const [rows] = await pool.query<MetadataStatusRow[]>(
+      `SELECT
+         (SELECT COUNT(*)
+          FROM information_schema.tables
+          WHERE table_schema = DATABASE()
+            AND table_name IN ('users', 'highscores', 'classic_scores', 'daily_scores', 'player_stats', 'user_profiles', 'mode_scores')) AS table_count,
+         (SELECT COUNT(*)
+          FROM information_schema.columns
+          WHERE table_schema = DATABASE()
+            AND LOWER(table_name) = 'users'
+            AND LOWER(column_name) = 'google_sub') AS google_sub_col,
+         (SELECT COUNT(*)
+          FROM information_schema.statistics
+          WHERE table_schema = DATABASE()
+            AND LOWER(table_name) = 'users'
+            AND LOWER(column_name) = 'google_sub'
+            AND non_unique = 0) AS google_sub_idx,
+         (SELECT COUNT(*)
+          FROM information_schema.columns
+          WHERE table_schema = DATABASE()
+            AND LOWER(table_name) = 'users'
+            AND LOWER(column_name) = 'password_hash') AS password_hash_col`
     );
-    const tableCount = Number(rows[0]?.table_count ?? 0);
+    const meta = rows[0];
+    const tableCount = Number(meta?.table_count ?? 0);
     if (tableCount >= 7) {
-      await ensureGoogleSubColumn(pool);
+      const hasGoogleSubCol = Number(meta?.google_sub_col ?? 0) > 0;
+      const hasGoogleSubIdx = Number(meta?.google_sub_idx ?? 0) > 0;
+      const hasPasswordHashCol = Number(meta?.password_hash_col ?? 0) > 0;
+      if (hasGoogleSubCol && hasGoogleSubIdx && hasPasswordHashCol) {
+        return;
+      }
+      await ensureGoogleSubColumn(pool, {
+        hasGoogleSubCol,
+        hasGoogleSubIdx,
+        hasPasswordHashCol,
+      });
       return;
     }
 

@@ -30,6 +30,7 @@ import {
 import { getBestMoveHint } from '../utils/hintAI';
 import { soundManager } from '../utils/audio';
 import { triggerHaptic } from '../utils/haptics';
+import { applyMergedExtraBests } from '../utils/backup';
 import {
   clearPersistedGameKeys,
   createFreshBoard,
@@ -93,9 +94,26 @@ interface UseGameOptions {
   autoContinue2048?: boolean;
   isPaused?: boolean;
   currentUserIdRef?: RefObject<number | undefined>;
-  onWin2048?: (gridSize: GridSize, timer: number, score: number, biggestTile: number) => void;
-  onGameOverOrReset?: (gridSize: GridSize, score: number, biggestTile: number, moves: number) => void;
-  onProgress?: (gridSize: GridSize, score: number, biggestTile: number) => void;
+  onWin2048?: (
+    gridSize: GridSize,
+    timer: number,
+    score: number,
+    biggestTile: number,
+    spawnMode?: SpawnMode
+  ) => void;
+  onGameOverOrReset?: (
+    gridSize: GridSize,
+    score: number,
+    biggestTile: number,
+    moves: number,
+    spawnMode?: SpawnMode
+  ) => void;
+  onProgress?: (
+    gridSize: GridSize,
+    score: number,
+    biggestTile: number,
+    spawnMode?: SpawnMode
+  ) => void;
   onAchievementCheck?: (ctx: AchievementCheckContext) => void;
   onBestReplayCandidate?: (record: BestReplayRecord) => void;
 }
@@ -142,6 +160,7 @@ export function useGame({
   const lastMergeTimeRef = useRef<number>(0);
   const comboStreakRef = useRef<number>(0);
   const comboResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const popupTimerIdsRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
   const elapsedSecondsRef = useRef<number>(gameState.elapsedSeconds);
   const liveMetaRef = useRef({
     timer: gameState.timer,
@@ -181,10 +200,15 @@ export function useGame({
   ]);
 
   useEffect(() => {
+    const popupTimers = popupTimerIdsRef.current;
     return () => {
       if (moveTimeoutRef.current !== null) clearTimeout(moveTimeoutRef.current);
       if (comboResetTimerRef.current !== null) clearTimeout(comboResetTimerRef.current);
       if (blitzToastTimerRef.current !== null) clearTimeout(blitzToastTimerRef.current);
+      for (const id of popupTimers) {
+        clearTimeout(id);
+      }
+      popupTimers.clear();
     };
   }, []);
 
@@ -273,9 +297,11 @@ export function useGame({
       if (totalTurnScore > 0) {
         const popupId = `score-${Date.now()}-${Math.random()}`;
         setScorePopups((prev) => [...prev, { id: popupId, value: totalTurnScore }]);
-        setTimeout(() => {
+        const tid = setTimeout(() => {
+          popupTimerIdsRef.current.delete(tid);
           setScorePopups((prev) => prev.filter((p) => p.id !== popupId));
         }, 800);
+        popupTimerIdsRef.current.add(tid);
       }
 
       // Blitz time bonus on 64+ merges (applied & toasted only when move commits)
@@ -406,7 +432,7 @@ export function useGame({
           if (hapticsEnabled) triggerHaptic('win');
           if (confettiEnabled && animationsEnabled) launchVictoryConfetti();
           if (!gameState.winRecorded && gameState.playMode !== 'duel') {
-            onWin2048?.(size, currentElapsed, newScore, biggestTile);
+            onWin2048?.(size, currentElapsed, newScore, biggestTile, gameState.spawnMode);
           }
           onBestReplayCandidate?.({
             score: newScore,
@@ -429,7 +455,7 @@ export function useGame({
           if (hapticsEnabled) triggerHaptic('gameover');
           setIsAutoPlaying(false);
           if (gameState.playMode !== 'duel') {
-            onGameOverOrReset?.(size, newScore, biggestTile, newMoves);
+            onGameOverOrReset?.(size, newScore, biggestTile, newMoves, gameState.spawnMode);
           }
           onBestReplayCandidate?.({
             score: newScore,
@@ -460,12 +486,8 @@ export function useGame({
           });
         }
 
-        if (
-          gameState.playMode === 'daily' ||
-          (gameState.playMode === 'standard' &&
-            (gameState.spawnMode === 'progressive' || gameState.spawnMode === 'classic'))
-        ) {
-          onProgress?.(size, newScore, biggestTile);
+        if (gameState.playMode !== 'duel') {
+          onProgress?.(size, newScore, biggestTile, gameState.spawnMode);
         }
 
         onAchievementCheck?.({
@@ -709,7 +731,13 @@ export function useGame({
 
     if (!gameState.isGameOver && gameState.moves > 0 && gameState.playMode !== 'duel') {
       const biggestTile = gameState.tiles.reduce((max, t) => Math.max(max, t.value), 1);
-      onGameOverOrReset?.(gameState.gridSize, gameState.score, biggestTile, gameState.moves);
+      onGameOverOrReset?.(
+        gameState.gridSize,
+        gameState.score,
+        biggestTile,
+        gameState.moves,
+        gameState.spawnMode
+      );
     }
 
     setGameState((prev) => {
@@ -757,6 +785,7 @@ export function useGame({
     gameState.moves,
     gameState.tiles,
     gameState.gridSize,
+    gameState.spawnMode,
     gameState.score,
     gameState.playMode,
     onGameOverOrReset,
@@ -873,28 +902,51 @@ export function useGame({
     }));
   }, []);
 
-  const mergeRemoteBestScores = useCallback((remoteBest4: number, remoteBest6: number) => {
-    try {
-      const local4 = loadBestScore(4, 'progressive', 'standard', getTodayDateKey(), null);
-      const local6 = loadBestScore(6, 'progressive', 'standard', getTodayDateKey(), null);
-      const merged4 = Math.max(local4, remoteBest4);
-      const merged6 = Math.max(local6, remoteBest6);
-      localStorage.setItem(getBestKey(4, 'progressive', 'standard', '', null), merged4.toString());
-      localStorage.setItem(getBestKey(6, 'progressive', 'standard', '', null), merged6.toString());
+  const mergeRemoteBestScores = useCallback(
+    (
+      remoteBest4: number,
+      remoteBest6: number,
+      remoteModeBests?: Record<string, number>
+    ) => {
+      try {
+        if (remoteModeBests) {
+          applyMergedExtraBests(remoteModeBests);
+        }
+        const local4 = loadBestScore(4, 'progressive', 'standard', getTodayDateKey(), null);
+        const local6 = loadBestScore(6, 'progressive', 'standard', getTodayDateKey(), null);
+        const merged4 = Math.max(local4, remoteBest4);
+        const merged6 = Math.max(local6, remoteBest6);
+        localStorage.setItem(getBestKey(4, 'progressive', 'standard', '', null), merged4.toString());
+        localStorage.setItem(getBestKey(6, 'progressive', 'standard', '', null), merged6.toString());
 
-      setGameState((prev) => {
-        if (prev.playMode !== 'standard' || prev.spawnMode !== 'progressive') return prev;
-        const mergedActive = prev.gridSize === 4 ? merged4 : prev.gridSize === 6 ? merged6 : prev.bestScore;
-        if (mergedActive <= prev.bestScore) return prev;
-        return {
-          ...prev,
-          bestScore: mergedActive,
-        };
-      });
-    } catch (e) {
-      console.error('Failed to merge remote best scores', e);
-    }
-  }, []);
+        setGameState((prev) => {
+          const modeStored = loadBestScore(
+            prev.gridSize,
+            prev.spawnMode,
+            prev.playMode,
+            prev.dailyDate,
+            prev.duel
+          );
+          const mergedActive =
+            prev.playMode === 'standard' && prev.spawnMode === 'progressive'
+              ? prev.gridSize === 4
+                ? Math.max(merged4, modeStored)
+                : prev.gridSize === 6
+                ? Math.max(merged6, modeStored)
+                : modeStored
+              : modeStored;
+          if (mergedActive <= prev.bestScore) return prev;
+          return {
+            ...prev,
+            bestScore: mergedActive,
+          };
+        });
+      } catch (e) {
+        console.error('Failed to merge remote best scores', e);
+      }
+    },
+    []
+  );
 
   const reloadActiveBestFromStorage = useCallback(() => {
     setGameState((prev) => {

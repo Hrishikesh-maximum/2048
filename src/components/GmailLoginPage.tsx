@@ -214,7 +214,7 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
       }
 
       setSubmittingMethod('password');
-      const result = await loginWithGmail(normalized, effectiveName, undefined, {
+      const result = await loginWithGmail(normalized, effectiveName, {
         mode: 'signup',
         password,
       });
@@ -238,7 +238,7 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
     }
 
     setSubmittingMethod('password');
-    const result = await loginWithGmail(normalized, undefined, undefined, {
+    const result = await loginWithGmail(normalized, undefined, {
       mode: 'login',
       password,
     });

@@ -552,4 +552,118 @@ describe('Maze Mode, 5x5 Grid, Blitz & Combo Fever Mechanics', () => {
       }
     }
   });
+
+  it('preserves matching global best replay when modeKey is absent and saves global replay even if modeKey throws QuotaExceededError', async () => {
+    const store = new Map<string, string>();
+    let throwOnModeKey = false;
+    const mockStorage = {
+      get length() {
+        return store.size;
+      },
+      clear() {
+        store.clear();
+      },
+      getItem(key: string) {
+        return store.get(key) ?? null;
+      },
+      key(index: number) {
+        return Array.from(store.keys())[index] ?? null;
+      },
+      removeItem(key: string) {
+        store.delete(key);
+      },
+      setItem(key: string, value: string) {
+        if (throwOnModeKey && key === '2048_best_replay_4_progressive') {
+          throw new DOMException('Quota exceeded', 'QuotaExceededError');
+        }
+        store.set(key, String(value));
+      },
+    };
+    const originalDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      writable: true,
+      value: mockStorage,
+    });
+
+    try {
+      const { loadBestReplay, maybeSaveBestReplay } = await import('./backup');
+      const globalClassic = {
+        score: 9000,
+        biggestTile: 1024,
+        moves: 210,
+        timerSeconds: 180,
+        gridSize: 4 as const,
+        spawnMode: 'classic' as const,
+        initialTiles: [{ v: 2, r: 0, c: 0 }],
+        replayEvents: [{ kind: 'move' as const, dir: 'LEFT' as const, scoreAfter: 4 }],
+        recordedAt: '2026-12-20T00:00:00.000Z',
+      };
+      store.set('2048_best_replay', JSON.stringify(globalClassic));
+      store.set(
+        '2048_best_replay_4_classic',
+        JSON.stringify({ ...globalClassic, score: 5000, biggestTile: 512 })
+      );
+
+      // Loading and saving must use the higher-scoring record between modeKey (5000) and matching global key (9000)
+      expect(loadBestReplay(4, 'classic')?.score).toBe(9000);
+      const midClassic = {
+        ...globalClassic,
+        score: 6000,
+        biggestTile: 512,
+        replayEvents: [{ kind: 'move' as const, dir: 'DOWN' as const, scoreAfter: 4 }],
+      };
+      expect(maybeSaveBestReplay(midClassic)?.score).toBe(9000);
+      expect(loadBestReplay(4, 'classic')?.score).toBe(9000);
+
+      // Replacing legacy classic global (9000) with higher progressive (15000) preserves classic 9000 under its mode key
+      store.delete('2048_best_replay_4_classic');
+      const higherModeOther = {
+        ...globalClassic,
+        gridSize: 6 as const,
+        spawnMode: 'blitz' as const,
+        score: 18000,
+      };
+      store.set('2048_best_replay_6_blitz', JSON.stringify(higherModeOther));
+      const progressiveGlobal = {
+        ...globalClassic,
+        score: 15000,
+        biggestTile: 2048,
+        spawnMode: 'progressive' as const,
+      };
+      const replaced = maybeSaveBestReplay(progressiveGlobal);
+      expect(replaced?.score).toBe(15000);
+      expect(loadBestReplay()?.score).toBe(15000);
+      expect(loadBestReplay(4, 'classic')?.score).toBe(9000);
+      expect(loadBestReplay(6, 'blitz')?.score).toBe(18000);
+
+      // Submitting a lower-scoring classic candidate (4000) afterward must NOT overwrite the preserved 9000 classic record
+      const lowerClassic = {
+        ...globalClassic,
+        score: 4000,
+        biggestTile: 512,
+        replayEvents: [{ kind: 'move' as const, dir: 'RIGHT' as const, scoreAfter: 2 }],
+      };
+      maybeSaveBestReplay(lowerClassic);
+      expect(loadBestReplay(4, 'classic')?.score).toBe(9000);
+
+      // Quota failure on modeKey write must still update global replay record independently
+      throwOnModeKey = true;
+      const evenHigherProgressive = {
+        ...progressiveGlobal,
+        score: 21000,
+      };
+      store.delete('2048_best_replay_4_progressive');
+      const saved = maybeSaveBestReplay(evenHigherProgressive);
+      expect(saved?.score).toBe(21000);
+      expect(store.get('2048_best_replay')).toBeTruthy();
+      expect(JSON.parse(store.get('2048_best_replay')!).score).toBe(21000);
+      expect(store.get('2048_best_replay_4_progressive')).toBeUndefined();
+      expect(loadBestReplay()?.score).toBe(21000);
+    } finally {
+      if (originalDescriptor) {
+        Object.defineProperty(globalThis, 'localStorage', originalDescriptor);
+      }
+    }
+  });
 });

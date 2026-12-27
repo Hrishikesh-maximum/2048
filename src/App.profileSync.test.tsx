@@ -35,6 +35,17 @@ function createDeferred<T>() {
   return { promise, resolve };
 }
 
+async function waitForLazyMount(check: () => unknown): Promise<void> {
+  for (let i = 0; i < 40 && !check(); i++) {
+    await act(async () => {
+      await vi.dynamicImportSettled();
+      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(10);
+    });
+  }
+  expect(check()).toBeTruthy();
+}
+
 describe('App Cloud Profile Hydration Gate', () => {
   let cleanups: Array<() => void> = [];
 
@@ -177,11 +188,10 @@ describe('App Cloud Profile Hydration Gate', () => {
     )!;
     expect(signInBtn).toBeDefined();
 
-    await act(async () => {
+    act(() => {
       signInBtn.click();
-      await Promise.resolve();
-      await Promise.resolve();
     });
+    await waitForLazyMount(() => container.querySelector('#gmail-input'));
 
     const emailInput = container.querySelector<HTMLInputElement>('#gmail-input')!;
     const passwordInput = container.querySelector<HTMLInputElement>('#password-input')!;

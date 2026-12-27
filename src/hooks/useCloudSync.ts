@@ -13,7 +13,8 @@ import {
   syncPlayerStats,
   type CloudProfileData,
 } from '../utils/api';
-import { collectExtraModeBests } from '../utils/backup';
+import { applyMergedExtraBests, collectExtraModeBests } from '../utils/backup';
+import { getBestKey } from '../utils/gameStorage';
 
 interface UseCloudSyncOptions {
   settings: AppSettings;
@@ -29,8 +30,13 @@ interface UseCloudSyncOptions {
   gameScore: number;
   gameTiles: Tile[];
   gameMoves: number;
+  gameElapsedSeconds: number;
   isDaily: boolean;
-  mergeRemoteBestScores: (best4: number, best6: number) => void;
+  mergeRemoteBestScores: (
+    best4: number,
+    best6: number,
+    modeBests?: Record<string, number>
+  ) => void;
   mergeRemoteStats: (remote: Partial<PlayerStatsMap>) => void;
   applyCloudProfile: (profile: CloudProfileData | null | undefined) => void;
 }
@@ -39,7 +45,13 @@ function getRemoteBestForReplay(
   remoteBests: UserBestScores | undefined,
   replay: BestReplayRecord
 ): number {
-  if (!remoteBests || replay.spawnMode !== 'progressive') return 0;
+  if (!remoteBests) return 0;
+  const key = getBestKey(replay.gridSize, replay.spawnMode, 'standard', '', null);
+  const modeBest = remoteBests.modeBests?.[key];
+  if (typeof modeBest === 'number' && modeBest > 0) {
+    return modeBest;
+  }
+  if (replay.spawnMode !== 'progressive') return 0;
   if (replay.gridSize === 4) return remoteBests.best4;
   if (replay.gridSize === 6) return remoteBests.best6;
   return 0;
@@ -63,6 +75,7 @@ export function useCloudSync({
   gameScore,
   gameTiles,
   gameMoves,
+  gameElapsedSeconds,
   isDaily,
   mergeRemoteBestScores,
   mergeRemoteStats,
@@ -76,7 +89,12 @@ export function useCloudSync({
   const [sideLeaderboard, setSideLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [dbOffline, setDbOffline] = useState(false);
 
+  const userRef = useRef<AuthUser | null>(null);
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
   const activeLoginSeqRef = useRef(0);
+  const signingOutSeqRef = useRef<number | null>(null);
   const reconciledReplayKeysRef = useRef(new Set<string>());
   const inFlightReplayKeysRef = useRef(new Set<string>());
   const bestReplayRef = useRef(bestReplay);
@@ -146,9 +164,13 @@ export function useCloudSync({
           score: replay.score,
           biggestTile: replay.biggestTile,
           moves: replay.moves,
+          ...(replay.spawnMode === 'blitz' ? { durationSeconds: replay.timerSeconds } : {}),
         });
         if (res.ok) {
           reconciledReplayKeysRef.current.add(replayKey);
+          if (res.personalBest?.modeBests) {
+            applyMergedExtraBests(res.personalBest.modeBests);
+          }
           if (seq === activeLoginSeqRef.current) {
             refreshLeaderboard();
           }
@@ -169,10 +191,16 @@ export function useCloudSync({
         setGoogleOAuthEnabled(res.oauthProviders.google);
       }
       if (res.user) {
+        signingOutSeqRef.current = null;
         setHydratedUserId(null);
+        userRef.current = res.user;
         setUser(res.user);
         if (res.bestScores) {
-          mergeRemoteBestScores(res.bestScores.best4, res.bestScores.best6);
+          mergeRemoteBestScores(
+            res.bestScores.best4,
+            res.bestScores.best6,
+            res.bestScores.modeBests
+          );
         }
         const [statsRes, profileRes] = await Promise.all([
           fetchPlayerStats(),
@@ -222,6 +250,9 @@ export function useCloudSync({
         score: gameScore,
         biggestTile,
         moves: gameMoves,
+        ...(activeLeaderboardMode === 'blitz'
+          ? { durationSeconds: Math.max(0, Math.floor(gameElapsedSeconds)) }
+          : {}),
       }).then((res) => {
         if (res.ok) {
           lastSyncedRef.current = {
@@ -243,6 +274,7 @@ export function useCloudSync({
     gameScore,
     gameTiles,
     gameMoves,
+    gameElapsedSeconds,
     gridSize,
     activeLeaderboardMode,
     isDaily,
@@ -263,7 +295,7 @@ export function useCloudSync({
     return () => clearTimeout(timer);
   }, [user, stats, gridSize]);
 
-  // Debounced cloud sync of Settings, Achievements, 5x5 Stats fallback & Special Mode Bests
+  // Debounced cloud sync of Settings & Achievements (authoritative mode bests/stats live in score tables)
   useEffect(() => {
     if (!user || hydratedUserId !== user.id) return;
     const timer = setTimeout(() => {
@@ -271,19 +303,24 @@ export function useCloudSync({
         settings: settings as unknown as Record<string, unknown>,
         achievements: unlockedAchievements,
         extraBests: collectExtraModeBests(),
-        stats5: stats[5],
       });
     }, 1500);
 
     return () => clearTimeout(timer);
-  }, [user, hydratedUserId, settings, unlockedAchievements, stats, bestScore]);
+  }, [user, hydratedUserId, settings, unlockedAchievements, bestScore]);
 
   const handleLoginSuccess = useCallback(
     async (loggedInUser: AuthUser, remoteBests: UserBestScores) => {
       const seq = ++activeLoginSeqRef.current;
+      signingOutSeqRef.current = null;
       setHydratedUserId(null);
+      userRef.current = loggedInUser;
       setUser(loggedInUser);
-      mergeRemoteBestScores(remoteBests.best4, remoteBests.best6);
+      mergeRemoteBestScores(
+        remoteBests.best4,
+        remoteBests.best6,
+        remoteBests.modeBests
+      );
       lastSyncedRef.current = {
         score: 0,
         biggestTile: 2,
@@ -317,13 +354,17 @@ export function useCloudSync({
   );
 
   const signOutUser = useCallback(async () => {
-    activeLoginSeqRef.current += 1;
+    const signOutSeq = ++activeLoginSeqRef.current;
+    signingOutSeqRef.current = signOutSeq;
     setHydratedUserId(null);
-    if (user) {
+    if (userRef.current) {
       await logoutSession();
-      setUser(null);
+      if (activeLoginSeqRef.current === signOutSeq) {
+        userRef.current = null;
+        setUser(null);
+      }
     }
-  }, [user]);
+  }, []);
 
   const resetSyncCursor = useCallback(() => {
     lastSyncedRef.current = {
@@ -334,12 +375,43 @@ export function useCloudSync({
     };
   }, []);
 
+  const updateAccountState = useCallback(
+    (updatedUser: AuthUser, remoteBests?: UserBestScores) => {
+      const currentUser = userRef.current;
+      if (
+        !currentUser ||
+        currentUser.id !== updatedUser.id ||
+        currentUser.email !== updatedUser.email ||
+        signingOutSeqRef.current === activeLoginSeqRef.current
+      ) {
+        return;
+      }
+      setUser((prev) => {
+        if (!prev || prev.id !== updatedUser.id || prev.email !== updatedUser.email) {
+          return prev;
+        }
+        const next = { ...prev, ...updatedUser };
+        userRef.current = next;
+        return next;
+      });
+      if (remoteBests) {
+        mergeRemoteBestScores(
+          remoteBests.best4,
+          remoteBests.best6,
+          remoteBests.modeBests
+        );
+      }
+    },
+    [mergeRemoteBestScores]
+  );
+
   return {
     user,
     googleOAuthEnabled,
     sideLeaderboard,
     dbOffline,
     handleLoginSuccess,
+    updateAccountState,
     signOutUser,
     resetSyncCursor,
   };

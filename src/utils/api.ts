@@ -45,7 +45,6 @@ export async function fetchSession(): Promise<SessionResponse> {
 export async function loginWithGmail(
   email: string,
   displayName?: string,
-  idToken?: string,
   passwordAuth?: {
     mode: 'login' | 'signup';
     password: string;
@@ -60,7 +59,6 @@ export async function loginWithGmail(
       body: JSON.stringify({
         email,
         ...(trimmedDisplayName ? { displayName: trimmedDisplayName } : {}),
-        ...(idToken ? { idToken } : {}),
         ...(passwordAuth
           ? { mode: passwordAuth.mode, password: passwordAuth.password }
           : {}),
@@ -118,6 +116,7 @@ export async function submitHighscore(payload: {
   score: number;
   biggestTile: number;
   moves: number;
+  durationSeconds?: number;
 }): Promise<{ ok: boolean; personalBest?: UserBestScores; offline?: boolean }> {
   try {
     const res = await fetch('/api/scores', {

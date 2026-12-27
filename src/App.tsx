@@ -13,12 +13,16 @@ import { useGame } from './hooks/useGame';
 import { useStats } from './hooks/useStats';
 import { useSettings } from './hooks/useSettings';
 import { useCloudSync } from './hooks/useCloudSync';
+import { useToastTimers } from './hooks/useToastTimers';
 import type {
   BestReplayRecord,
   Direction,
+  GridCell,
   GridSize,
   UnlockedAchievementsMap,
 } from './types/game';
+
+const EMPTY_BLOCKED_CELLS: GridCell[] = [];
 import type { AuthUser, LeaderboardMode, UserBestScores } from './types/auth';
 import type { CloudProfileData } from './utils/api';
 import {
@@ -27,7 +31,6 @@ import {
   loadUnlockedAchievements,
   saveUnlockedAchievements,
   type AchievementCheckContext,
-  type AchievementDefinition,
 } from './utils/achievements';
 import {
   applyMergedExtraBests,
@@ -45,10 +48,8 @@ import { Controls } from './components/Controls';
 import { Board } from './components/Board';
 import { BiggestBlockSign } from './components/BiggestBlockSign';
 import { HighscoresSideCard } from './components/HighscoresSideCard';
-import { GmailLoginPage } from './components/GmailLoginPage';
 import { StatsModal } from './components/StatsModal';
 import { AchievementsModal } from './components/AchievementsModal';
-import { ReplayAndMistakesModal } from './components/ReplayAndMistakesModal';
 import { MoreMenu } from './components/MoreMenu';
 import { ToastDock } from './components/ToastDock';
 import { ModalSuspenseFallback, SuspenseFallback } from './components/SuspenseOverlays';
@@ -59,6 +60,14 @@ const SettingsPage = lazy(() =>
 );
 const LeaderboardModal = lazy(() =>
   import('./components/LeaderboardModal').then((m) => ({ default: m.LeaderboardModal }))
+);
+const GmailLoginPage = lazy(() =>
+  import('./components/GmailLoginPage').then((m) => ({ default: m.GmailLoginPage }))
+);
+const ReplayAndMistakesModal = lazy(() =>
+  import('./components/ReplayAndMistakesModal').then((m) => ({
+    default: m.ReplayAndMistakesModal,
+  }))
 );
 import {
   ConfirmRestartModal,
@@ -111,8 +120,16 @@ export const App: React.FC = () => {
     loadUnlockedAchievements()
   );
   const [bestReplay, setBestReplay] = useState<BestReplayRecord | null>(() => loadBestReplay());
-  const [achievementToast, setAchievementToast] = useState<AchievementDefinition | null>(null);
-  const [duelToast, setDuelToast] = useState<string | null>(null);
+  const [selectedWatchReplay, setSelectedWatchReplay] = useState<BestReplayRecord | null>(null);
+  const [waitingSwWorker, setWaitingSwWorker] = useState<ServiceWorker | null>(null);
+  const {
+    achievementToast,
+    duelToast,
+    showAchievementToast,
+    dismissAchievementToast,
+    showDuelToast,
+    dismissDuelToast,
+  } = useToastTimers();
   const [isModeMenuOpen, setIsModeMenuOpen] = useState(false);
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
 
@@ -125,8 +142,18 @@ export const App: React.FC = () => {
   const [isReplayOpen, setIsReplayOpen] = useState(false);
   const [isBestReplayOpen, setIsBestReplayOpen] = useState(false);
 
+  useEffect(() => {
+    const onSwUpdate = (e: Event) => {
+      const worker = (e as CustomEvent<ServiceWorker>).detail ?? null;
+      if (worker) setWaitingSwWorker(worker);
+    };
+    window.addEventListener('game2048:sw-update', onSwUpdate);
+    return () => window.removeEventListener('game2048:sw-update', onSwUpdate);
+  }, []);
+
   const {
     stats,
+    modeStats,
     recordWin2048,
     recordGameCompleted,
     updateLivePeaks,
@@ -139,23 +166,23 @@ export const App: React.FC = () => {
     unlockedRef.current = unlockedAchievements;
   }, [unlockedAchievements]);
 
-  const handleAchievementCheck = useCallback((ctx: AchievementCheckContext) => {
-    const newlyUnlocked = checkNewAchievements(unlockedRef.current, ctx);
-    if (newlyUnlocked.length === 0) return;
+  const handleAchievementCheck = useCallback(
+    (ctx: AchievementCheckContext) => {
+      const newlyUnlocked = checkNewAchievements(unlockedRef.current, ctx);
+      if (newlyUnlocked.length === 0) return;
 
-    const nowIso = new Date().toISOString();
-    const updated = { ...unlockedRef.current };
-    for (const def of newlyUnlocked) {
-      updated[def.id] = nowIso;
-    }
-    unlockedRef.current = updated;
-    setUnlockedAchievements(updated);
-    saveUnlockedAchievements(updated);
-    setAchievementToast(newlyUnlocked[0]);
-    setTimeout(() => {
-      setAchievementToast((curr) => (curr?.id === newlyUnlocked[0].id ? null : curr));
-    }, 3500);
-  }, []);
+      const nowIso = new Date().toISOString();
+      const updated = { ...unlockedRef.current };
+      for (const def of newlyUnlocked) {
+        updated[def.id] = nowIso;
+      }
+      unlockedRef.current = updated;
+      setUnlockedAchievements(updated);
+      saveUnlockedAchievements(updated);
+      showAchievementToast(newlyUnlocked[0]);
+    },
+    [showAchievementToast]
+  );
 
   const currentUserIdRef = useRef<number | undefined>(undefined);
   const handleBestReplayCandidate = useCallback((candidate: BestReplayRecord) => {
@@ -278,6 +305,7 @@ export const App: React.FC = () => {
     sideLeaderboard,
     dbOffline,
     handleLoginSuccess: completeCloudLogin,
+    updateAccountState,
     signOutUser,
     resetSyncCursor,
   } = useCloudSync({
@@ -294,6 +322,7 @@ export const App: React.FC = () => {
     gameScore: gameState.score,
     gameTiles: gameState.tiles,
     gameMoves: gameState.moves,
+    gameElapsedSeconds: gameState.elapsedSeconds,
     isDaily: playMode === 'daily',
     mergeRemoteBestScores,
     mergeRemoteStats,
@@ -543,14 +572,13 @@ export const App: React.FC = () => {
     }
 
     const ok = await copyShareSummary(url);
-    setDuelToast(
+    showDuelToast(
       ok
         ? `Duel link copied (${activeDuel.seed})! Share it to race this exact seed.`
         : `Duel started with seed ${activeDuel.seed}!`
     );
-    setTimeout(() => setDuelToast(null), 3500);
     return ok;
-  }, [duel, gameState.score, user?.displayName, gridSize, spawnMode, startDuel]);
+  }, [duel, gameState.score, user?.displayName, gridSize, spawnMode, startDuel, showDuelToast]);
 
   const handleExportBackup = useCallback(() => {
     try {
@@ -620,6 +648,7 @@ export const App: React.FC = () => {
             settings={settings}
             activeTheme={activeTheme}
             user={user}
+            googleOAuthEnabled={googleOAuthEnabled}
             backLabel={isLoginOpen ? 'Back to Sign In' : 'Back to Game'}
             showGameShortcuts={!isLoginOpen}
             onClose={() => setIsSettingsOpen(false)}
@@ -638,6 +667,7 @@ export const App: React.FC = () => {
                 handleOpenLogin();
               }
             }}
+            onAccountUpdated={updateAccountState}
             onOpenStats={() => setIsStatsOpen(true)}
             onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
             onOpenHowToPlay={() => setIsHowToPlayOpen(true)}
@@ -649,16 +679,20 @@ export const App: React.FC = () => {
 
   if (isLoginOpen) {
     return (
-      <GmailLoginPage
-        isDarkTheme={activeTheme.isDark}
-        themeId={activeTheme.id}
-        googleOAuthEnabled={googleOAuthEnabled}
-        initialError={oauthLoginError}
-        onToggleTheme={toggleLightDark}
-        onOpenSettings={handleOpenSettings}
-        onLoginSuccess={handleLoginSuccess}
-        onPlayAsGuest={handleCloseLogin}
-      />
+      <ChunkErrorBoundary onReset={handleCloseLogin}>
+        <Suspense fallback={<SuspenseFallback label="Loading sign in…" />}>
+          <GmailLoginPage
+            isDarkTheme={activeTheme.isDark}
+            themeId={activeTheme.id}
+            googleOAuthEnabled={googleOAuthEnabled}
+            initialError={oauthLoginError}
+            onToggleTheme={toggleLightDark}
+            onOpenSettings={handleOpenSettings}
+            onLoginSuccess={handleLoginSuccess}
+            onPlayAsGuest={handleCloseLogin}
+          />
+        </Suspense>
+      </ChunkErrorBoundary>
     );
   }
 
@@ -679,8 +713,14 @@ export const App: React.FC = () => {
       <ToastDock
         achievementToast={achievementToast}
         duelToast={duelToast}
-        onDismissAchievement={() => setAchievementToast(null)}
-        onDismissDuel={() => setDuelToast(null)}
+        swUpdateReady={Boolean(waitingSwWorker)}
+        onDismissAchievement={dismissAchievementToast}
+        onDismissDuel={dismissDuelToast}
+        onApplySwUpdate={() => {
+          waitingSwWorker?.postMessage({ type: 'SKIP_WAITING' });
+          setWaitingSwWorker(null);
+        }}
+        onDismissSwUpdate={() => setWaitingSwWorker(null)}
       />
 
       {/* Quiet Top Utility Strip (separate from the game board so the grid stays the focal point) */}
@@ -990,9 +1030,13 @@ export const App: React.FC = () => {
           isOpen={isStatsOpen}
           onClose={() => setIsStatsOpen(false)}
           stats={stats}
+          modeStats={modeStats}
           initialGridSize={gridSize}
           bestReplay={bestReplay}
-          onWatchBestReplay={() => setIsBestReplayOpen(true)}
+          onWatchBestReplay={(target) => {
+            setSelectedWatchReplay(target ?? bestReplay);
+            setIsBestReplayOpen(true);
+          }}
         />
       )}
 
@@ -1005,38 +1049,71 @@ export const App: React.FC = () => {
       )}
 
       {isReplayOpen && (
-        <ReplayAndMistakesModal
-          isOpen={isReplayOpen}
-          onClose={() => setIsReplayOpen(false)}
-          initialTiles={gameState.initialTiles}
-          replayEvents={gameState.replayEvents}
-          gridSize={gridSize}
-          spawnMode={spawnMode}
-          blockedCells={blockedCells}
-          activeTheme={activeTheme}
-          tileShape={settings.tileShape}
-          tileFont={settings.tileFont}
-          tileSkin={settings.tileSkin}
-          highContrast={settings.highContrastTiles}
-        />
+        <ChunkErrorBoundary onReset={() => setIsReplayOpen(false)}>
+          <Suspense
+            fallback={
+              <ModalSuspenseFallback
+                onClose={() => setIsReplayOpen(false)}
+                label="Loading Replay"
+              />
+            }
+          >
+            <ReplayAndMistakesModal
+              isOpen={isReplayOpen}
+              onClose={() => setIsReplayOpen(false)}
+              initialTiles={gameState.initialTiles}
+              replayEvents={gameState.replayEvents}
+              gridSize={gridSize}
+              spawnMode={spawnMode}
+              blockedCells={blockedCells}
+              activeTheme={activeTheme}
+              tileShape={settings.tileShape}
+              tileFont={settings.tileFont}
+              tileSkin={settings.tileSkin}
+              highContrast={settings.highContrastTiles}
+            />
+          </Suspense>
+        </ChunkErrorBoundary>
       )}
 
-      {isBestReplayOpen && bestReplay && (
-        <ReplayAndMistakesModal
-          isOpen={isBestReplayOpen}
-          customTitle="Hall of Fame — Best Run Replay"
-          onClose={() => setIsBestReplayOpen(false)}
-          initialTiles={bestReplay.initialTiles}
-          replayEvents={bestReplay.replayEvents}
-          gridSize={bestReplay.gridSize}
-          spawnMode={bestReplay.spawnMode}
-          blockedCells={bestReplay.blockedCells ?? []}
-          activeTheme={activeTheme}
-          tileShape={settings.tileShape}
-          tileFont={settings.tileFont}
-          tileSkin={settings.tileSkin}
-          highContrast={settings.highContrastTiles}
-        />
+      {isBestReplayOpen && (selectedWatchReplay ?? bestReplay) && (
+        <ChunkErrorBoundary
+          onReset={() => {
+            setIsBestReplayOpen(false);
+            setSelectedWatchReplay(null);
+          }}
+        >
+          <Suspense
+            fallback={
+              <ModalSuspenseFallback
+                onClose={() => {
+                  setIsBestReplayOpen(false);
+                  setSelectedWatchReplay(null);
+                }}
+                label="Loading Replay"
+              />
+            }
+          >
+            <ReplayAndMistakesModal
+              isOpen={isBestReplayOpen}
+              customTitle="Hall of Fame — Best Run Replay"
+              onClose={() => {
+                setIsBestReplayOpen(false);
+                setSelectedWatchReplay(null);
+              }}
+              initialTiles={(selectedWatchReplay ?? bestReplay)!.initialTiles}
+              replayEvents={(selectedWatchReplay ?? bestReplay)!.replayEvents}
+              gridSize={(selectedWatchReplay ?? bestReplay)!.gridSize}
+              spawnMode={(selectedWatchReplay ?? bestReplay)!.spawnMode}
+              blockedCells={(selectedWatchReplay ?? bestReplay)!.blockedCells ?? EMPTY_BLOCKED_CELLS}
+              activeTheme={activeTheme}
+              tileShape={settings.tileShape}
+              tileFont={settings.tileFont}
+              tileSkin={settings.tileSkin}
+              highContrast={settings.highContrastTiles}
+            />
+          </Suspense>
+        </ChunkErrorBoundary>
       )}
 
       {isLeaderboardOpen && (

@@ -1,8 +1,8 @@
-import { act } from 'react';
+import { act, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { SettingsPage } from './SettingsPage';
-import { useSettings } from '../hooks/useSettings';
+import { DEFAULT_SETTINGS, useSettings } from '../hooks/useSettings';
 
 function createMemoryStorage(): Storage {
   const store = new Map<string, string>();
@@ -29,10 +29,16 @@ function createMemoryStorage(): Storage {
 }
 
 function SettingsTestHarness({
+  user,
+  googleOAuthEnabled,
+  onAccountUpdated,
   onClose,
   onExportBackup,
   onClearLocalScores,
 }: {
+  user?: { id: number; email: string; displayName: string; hasPassword?: boolean; hasGoogleLinked?: boolean } | null;
+  googleOAuthEnabled?: boolean;
+  onAccountUpdated?: (user: { id: number; email: string; displayName: string; hasPassword?: boolean; hasGoogleLinked?: boolean }) => void;
   onClose: () => void;
   onExportBackup: () => void;
   onClearLocalScores: () => void;
@@ -44,6 +50,9 @@ function SettingsTestHarness({
     <SettingsPage
       settings={settings}
       activeTheme={activeTheme}
+      user={user}
+      googleOAuthEnabled={googleOAuthEnabled}
+      onAccountUpdated={onAccountUpdated}
       onClose={onClose}
       onSelectTheme={setThemeId}
       onToggleLightDark={toggleLightDark}
@@ -263,5 +272,294 @@ describe('SettingsPage UI & 18 Themes Integration', () => {
       container.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')?.textContent
     ).toBe(initialPressedTheme);
     expect(container.textContent).toContain('Preferences restored to defaults');
+  });
+
+  it('supports in-place Google linking prompt and attaching an account password while signed in', async () => {
+    const onAccountUpdated = vi.fn();
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          ok: true,
+          user: {
+            id: 42,
+            email: 'player@gmail.com',
+            displayName: 'PlayerOne',
+            hasPassword: true,
+            hasGoogleLinked: false,
+          },
+          bestScores: { best4: 0, biggest4: 2, best6: 0, biggest6: 2 },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    act(() => {
+      root!.render(
+        <SettingsTestHarness
+          user={{
+            id: 42,
+            email: 'player@gmail.com',
+            displayName: 'PlayerOne',
+            hasPassword: false,
+            hasGoogleLinked: false,
+          }}
+          googleOAuthEnabled={true}
+          onAccountUpdated={onAccountUpdated}
+          onClose={() => undefined}
+          onExportBackup={() => undefined}
+          onClearLocalScores={() => undefined}
+        />
+      );
+    });
+
+    const dataTab = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('button[role="tab"]')
+    ).find((b) => b.textContent?.includes('Data & Shortcuts'))!;
+    act(() => {
+      dataTab.click();
+    });
+
+    expect(container.textContent).toContain('Link Google account');
+    const setPwBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+      b.textContent?.includes('Set account password')
+    )!;
+    expect(setPwBtn).toBeDefined();
+
+    act(() => {
+      setPwBtn.click();
+    });
+    const pwInput = container.querySelector<HTMLInputElement>('#settings-account-password')!;
+    expect(pwInput).not.toBeNull();
+
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    await act(async () => {
+      setter.call(pwInput, 'strong-account-pw-2048');
+      pwInput.dispatchEvent(new Event('input', { bubbles: true }));
+      pwInput.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body))).toEqual({
+      email: 'player@gmail.com',
+      mode: 'signup',
+      password: 'strong-account-pw-2048',
+    });
+    expect(onAccountUpdated).toHaveBeenCalledTimes(1);
+    expect(container.textContent).toContain('Password attached to your account');
+  });
+
+  it('shows security card when user.hasPassword is true, disables Cancel while saving, and ignores delayed completion after sign-out or account switch', async () => {
+    const onAccountUpdated = vi.fn();
+    let resolveAttach!: (res: Response) => void;
+    const fetchMock = vi.fn().mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveAttach = resolve;
+        })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    // Password-only user (no OAuth/Google link) still sees security card with Password enabled
+    act(() => {
+      root!.render(
+        <SettingsTestHarness
+          user={{
+            id: 7,
+            email: 'pwonly@acme-corp.io',
+            displayName: 'PwOnly',
+            hasPassword: true,
+            hasGoogleLinked: false,
+          }}
+          googleOAuthEnabled={false}
+          onAccountUpdated={onAccountUpdated}
+          onClose={() => undefined}
+          onExportBackup={() => undefined}
+          onClearLocalScores={() => undefined}
+        />
+      );
+    });
+    const dataTabBtn = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('button[role="tab"]')
+    ).find((b) => b.textContent?.includes('Data & Shortcuts'))!;
+    act(() => {
+      dataTabBtn.click();
+    });
+    expect(container.textContent).toContain('Password enabled');
+
+    // Switch to Account A without password, open password setup, verify Cancel disabled during save & stale completion rejected after switch to B
+    const accountA = {
+      id: 101,
+      email: 'accounta@gmail.com',
+      displayName: 'AccountA',
+      hasPassword: false,
+      hasGoogleLinked: false,
+    };
+    const accountB = {
+      id: 202,
+      email: 'accountb@gmail.com',
+      displayName: 'AccountB',
+      hasPassword: true,
+      hasGoogleLinked: false,
+    };
+
+    act(() => {
+      root!.render(
+        <SettingsTestHarness
+          user={accountA}
+          googleOAuthEnabled={false}
+          onAccountUpdated={onAccountUpdated}
+          onClose={() => undefined}
+          onExportBackup={() => undefined}
+          onClearLocalScores={() => undefined}
+        />
+      );
+    });
+
+    const toggleBtn = () =>
+      Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+        (b) =>
+          b.textContent?.includes('Set account password') ||
+          b.textContent?.includes('Cancel password setup')
+      )!;
+    act(() => {
+      toggleBtn().click();
+    });
+    const cancelBeforeSubmit = toggleBtn();
+    expect(cancelBeforeSubmit.textContent).toContain('Cancel password setup');
+    expect(cancelBeforeSubmit.disabled).toBe(false);
+
+    const pwInput = container.querySelector<HTMLInputElement>('#settings-account-password')!;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    act(() => {
+      setter.call(pwInput, 'account-a-pass-2048');
+      pwInput.dispatchEvent(new Event('input', { bubbles: true }));
+      pwInput.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(toggleBtn().disabled).toBe(true);
+
+    // Switch user to Account B before Account A's request completes -> resolving delayed response must NOT trigger onAccountUpdated
+    act(() => {
+      root!.render(
+        <SettingsTestHarness
+          user={accountB}
+          googleOAuthEnabled={false}
+          onAccountUpdated={onAccountUpdated}
+          onClose={() => undefined}
+          onExportBackup={() => undefined}
+          onClearLocalScores={() => undefined}
+        />
+      );
+    });
+    await act(async () => {
+      resolveAttach(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            user: { ...accountA, hasPassword: true },
+            bestScores: { best4: 0, biggest4: 2, best6: 0, biggest6: 2 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(onAccountUpdated).not.toHaveBeenCalled();
+
+    // Direct useCloudSync guard: updateAccountState ignores updates after signOutUser or account mismatch while accepting active user updates
+    const { useCloudSync } = await import('../hooks/useCloudSync');
+    let latestSync: ReturnType<typeof useCloudSync> | null = null;
+    const stableMergeBest = vi.fn();
+    const stableMergeStats = vi.fn();
+    const stableApplyProfile = vi.fn();
+    const stableStats = {
+      4: { gamesPlayed: 0, wins2048: 0, bestScore: 0, biggestTile: 2, fastestWinSeconds: null, totalScore: 0, totalMoves: 0 },
+      5: { gamesPlayed: 0, wins2048: 0, bestScore: 0, biggestTile: 2, fastestWinSeconds: null, totalScore: 0, totalMoves: 0 },
+      6: { gamesPlayed: 0, wins2048: 0, bestScore: 0, biggestTile: 2, fastestWinSeconds: null, totalScore: 0, totalMoves: 0 },
+    };
+    const stableSettings = DEFAULT_SETTINGS;
+    const fetchSessionSpy = vi.fn().mockResolvedValue({ ok: true, user: accountA });
+    const logoutSpy = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/api/auth/me')) {
+          return new Response(JSON.stringify(await fetchSessionSpy()), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url.includes('/api/auth/logout')) {
+          await logoutSpy();
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ ok: false, leaderboard: [] }), { status: 200 });
+      })
+    );
+
+    function SyncHarness({ onSync }: { onSync: (val: ReturnType<typeof useCloudSync>) => void }) {
+      const syncState = useCloudSync({
+        settings: stableSettings,
+        unlockedAchievements: {},
+        stats: stableStats,
+        bestScore: 0,
+        bestReplay: null,
+        gridSize: 4,
+        leaderboardGridSize: 4,
+        activeLeaderboardMode: 'progressive',
+        dailyDate: '2026-12-27',
+        supportsCloudLeaderboard: true,
+        gameScore: 0,
+        gameTiles: [],
+        gameMoves: 0,
+        gameElapsedSeconds: 0,
+        isDaily: false,
+        mergeRemoteBestScores: stableMergeBest,
+        mergeRemoteStats: stableMergeStats,
+        applyCloudProfile: stableApplyProfile,
+      });
+      useEffect(() => {
+        onSync(syncState);
+      }, [syncState, onSync]);
+      return null;
+    }
+
+    const captureSync = (val: ReturnType<typeof useCloudSync>) => {
+      latestSync = val;
+    };
+
+    await act(async () => {
+      root!.render(<SyncHarness onSync={captureSync} />);
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(latestSync!.user?.id).toBe(101);
+
+    // Valid update for active Account A works
+    act(() => {
+      latestSync!.updateAccountState({ ...accountA, hasPassword: true });
+    });
+    expect(latestSync!.user?.hasPassword).toBe(true);
+
+    // Mismatched update for Account B cannot replace Account A
+    act(() => {
+      latestSync!.updateAccountState(accountB);
+    });
+    expect(latestSync!.user?.id).toBe(101);
+
+    // Sign out then attempt stale Account A update -> stays signed out (null)
+    await act(async () => {
+      await latestSync!.signOutUser();
+    });
+    expect(latestSync!.user).toBeNull();
+    act(() => {
+      latestSync!.updateAccountState({ ...accountA, hasPassword: true });
+    });
+    expect(latestSync!.user).toBeNull();
   });
 });

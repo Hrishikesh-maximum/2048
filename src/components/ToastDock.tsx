@@ -1,13 +1,16 @@
 import React from 'react';
-import { Award, Swords, X } from 'lucide-react';
+import { Award, RefreshCw, Swords, X } from 'lucide-react';
 import type { AchievementDefinition } from '../utils/achievements';
 import { pickReadableInk } from '../utils/contrast';
 
 interface ToastDockProps {
   achievementToast: AchievementDefinition | null;
   duelToast: string | null;
+  swUpdateReady?: boolean;
   onDismissAchievement: () => void;
   onDismissDuel: () => void;
+  onApplySwUpdate?: () => void;
+  onDismissSwUpdate?: () => void;
 }
 
 /**
@@ -16,8 +19,11 @@ interface ToastDockProps {
 export const ToastDock: React.FC<ToastDockProps> = ({
   achievementToast,
   duelToast,
+  swUpdateReady = false,
   onDismissAchievement,
   onDismissDuel,
+  onApplySwUpdate,
+  onDismissSwUpdate,
 }) => (
   <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-4 right-4 sm:left-auto sm:right-4 z-40 flex flex-col items-center sm:items-end gap-2 pointer-events-none">
     {achievementToast && (
@@ -67,6 +73,38 @@ export const ToastDock: React.FC<ToastDockProps> = ({
         >
           <X size={14} />
         </button>
+      </div>
+    )}
+
+    {swUpdateReady && onApplySwUpdate && (
+      <div
+        className="surface-card pointer-events-auto flex items-center gap-2 pl-3 pr-1.5 py-2 rounded-xl max-w-xs w-full sm:w-auto animate-modal-card text-xs font-medium"
+        style={{ color: 'var(--text-primary)' }}
+      >
+        <RefreshCw size={14} strokeWidth={1.6} className="shrink-0" style={{ color: 'var(--accent)' }} />
+        <span className="flex-1 min-w-0">Update available</span>
+        <button
+          type="button"
+          onClick={onApplySwUpdate}
+          className="h-8 px-2.5 rounded-lg text-xs font-medium cursor-pointer hover:opacity-90"
+          style={{
+            backgroundColor: 'var(--text-primary)',
+            color: 'var(--bg-page)',
+          }}
+        >
+          Reload
+        </button>
+        {onDismissSwUpdate && (
+          <button
+            type="button"
+            onClick={onDismissSwUpdate}
+            className="min-w-11 min-h-11 w-11 h-11 sm:min-w-0 sm:min-h-0 sm:w-6 sm:h-6 inline-flex items-center justify-center rounded hover:bg-[var(--surface-raised)] shrink-0 cursor-pointer"
+            style={{ color: 'var(--text-muted)' }}
+            aria-label="Dismiss notification"
+          >
+            <X size={14} />
+          </button>
+        )}
       </div>
     )}
   </div>

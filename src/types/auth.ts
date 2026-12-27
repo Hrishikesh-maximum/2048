@@ -11,6 +11,8 @@ export interface AuthUser {
   id: number;
   email: string;
   displayName: string;
+  hasPassword?: boolean;
+  hasGoogleLinked?: boolean;
 }
 
 export interface UserBestScores {
@@ -18,6 +20,7 @@ export interface UserBestScores {
   biggest4: number;
   best6: number;
   biggest6: number;
+  modeBests?: Record<string, number>;
 }
 
 export interface LeaderboardEntry {

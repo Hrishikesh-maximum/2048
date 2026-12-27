@@ -295,6 +295,7 @@ export default async function handler(
       score?: unknown;
       biggestTile?: unknown;
       moves?: unknown;
+      durationSeconds?: unknown;
     };
 
     try {
@@ -320,6 +321,12 @@ export default async function handler(
     const score = typeof body.score === 'number' ? Math.floor(body.score) : NaN;
     const biggestTile = typeof body.biggestTile === 'number' ? Math.floor(body.biggestTile) : NaN;
     const moves = typeof body.moves === 'number' ? Math.floor(body.moves) : 0;
+    const hasDuration = body.durationSeconds !== undefined && body.durationSeconds !== null;
+    const durationSeconds = hasDuration
+      ? typeof body.durationSeconds === 'number'
+        ? Math.floor(body.durationSeconds)
+        : NaN
+      : undefined;
 
     if (
       !gridSize ||
@@ -336,7 +343,11 @@ export default async function handler(
       !isValidTileForMode(biggestTile, mode) ||
       !Number.isFinite(moves) ||
       moves < 0 ||
-      moves > 1_000_000 ||
+      moves > (mode === 'blitz' ? 25_000 : 1_000_000) ||
+      (hasDuration &&
+        (!Number.isFinite(durationSeconds) ||
+          durationSeconds! < 0 ||
+          durationSeconds! > (mode === 'blitz' ? 1800 : 1_000_000))) ||
       moves < getMinimumMovesForTile(biggestTile, mode) ||
       score > getMaxScoreForSubmission(moves, biggestTile, mode)
     ) {

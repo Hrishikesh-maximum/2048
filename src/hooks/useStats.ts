@@ -1,7 +1,16 @@
 import { useState, useCallback, useEffect } from 'react';
-import type { GridSize, ModeStats, PlayerStatsMap } from '../types/game';
+import type { GridSize, ModeStats, PlayerStatsMap, SpawnMode } from '../types/game';
 
 const STORAGE_KEY_STATS = '2048_player_stats';
+const STORAGE_KEY_MODE_STATS = '2048_mode_stats';
+const VALID_MODES = new Set<string>([
+  'progressive',
+  'classic',
+  'fibonacci',
+  'arcade',
+  'blitz',
+  'maze',
+]);
 
 export function createEmptyModeStats(): ModeStats {
   return {
@@ -56,8 +65,28 @@ function loadStats(): PlayerStatsMap {
   }
 }
 
+function loadModeStats(): Record<string, ModeStats> {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_MODE_STATS);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: Record<string, ModeStats> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      const [gStr, mode] = k.split(':');
+      if ((gStr === '4' || gStr === '5' || gStr === '6') && VALID_MODES.has(mode)) {
+        out[k] = sanitizeModeStats(v);
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
 export function useStats() {
   const [stats, setStats] = useState<PlayerStatsMap>(() => loadStats());
+  const [modeStats, setModeStats] = useState<Record<string, ModeStats>>(() => loadModeStats());
 
   useEffect(() => {
     try {
@@ -67,66 +96,117 @@ export function useStats() {
     }
   }, [stats]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY_MODE_STATS, JSON.stringify(modeStats));
+    } catch (e) {
+      console.error('Failed to save mode stats', e);
+    }
+  }, [modeStats]);
+
   const recordWin2048 = useCallback(
-    (gridSize: GridSize, timerSeconds: number, score: number, biggestTile: number) => {
-      setStats((prev) => {
-        const curr = prev[gridSize] ?? createEmptyModeStats();
-        const fastest =
+    (
+      gridSize: GridSize,
+      timerSeconds: number,
+      score: number,
+      biggestTile: number,
+      spawnMode?: SpawnMode
+    ) => {
+      const updateBucket = (curr: ModeStats): ModeStats => ({
+        ...curr,
+        wins2048: curr.wins2048 + 1,
+        fastestWinSeconds:
           curr.fastestWinSeconds === null
             ? timerSeconds
-            : Math.min(curr.fastestWinSeconds, timerSeconds);
-        return {
-          ...prev,
-          [gridSize]: {
-            ...curr,
-            wins2048: curr.wins2048 + 1,
-            fastestWinSeconds: fastest,
-            bestScore: Math.max(curr.bestScore, score),
-            biggestTile: Math.max(curr.biggestTile, biggestTile),
-          },
-        };
+            : Math.min(curr.fastestWinSeconds, timerSeconds),
+        bestScore: Math.max(curr.bestScore, score),
+        biggestTile: Math.max(curr.biggestTile, biggestTile),
       });
+
+      setStats((prev) => ({
+        ...prev,
+        [gridSize]: updateBucket(prev[gridSize] ?? createEmptyModeStats()),
+      }));
+      if (spawnMode) {
+        const key = `${gridSize}:${spawnMode}`;
+        setModeStats((prev) => ({
+          ...prev,
+          [key]: updateBucket(prev[key] ?? createEmptyModeStats()),
+        }));
+      }
     },
     []
   );
 
   const recordGameCompleted = useCallback(
-    (gridSize: GridSize, score: number, biggestTile: number, moves: number) => {
+    (
+      gridSize: GridSize,
+      score: number,
+      biggestTile: number,
+      moves: number,
+      spawnMode?: SpawnMode
+    ) => {
       if (moves <= 0) return;
+      const updateBucket = (curr: ModeStats): ModeStats => ({
+        ...curr,
+        gamesPlayed: curr.gamesPlayed + 1,
+        totalScore: curr.totalScore + score,
+        totalMoves: curr.totalMoves + moves,
+        bestScore: Math.max(curr.bestScore, score),
+        biggestTile: Math.max(curr.biggestTile, biggestTile),
+      });
+
+      setStats((prev) => ({
+        ...prev,
+        [gridSize]: updateBucket(prev[gridSize] ?? createEmptyModeStats()),
+      }));
+      if (spawnMode) {
+        const key = `${gridSize}:${spawnMode}`;
+        setModeStats((prev) => ({
+          ...prev,
+          [key]: updateBucket(prev[key] ?? createEmptyModeStats()),
+        }));
+      }
+    },
+    []
+  );
+
+  const updateLivePeaks = useCallback(
+    (gridSize: GridSize, score: number, biggestTile: number, spawnMode?: SpawnMode) => {
       setStats((prev) => {
         const curr = prev[gridSize] ?? createEmptyModeStats();
+        if (score <= curr.bestScore && biggestTile <= curr.biggestTile) {
+          return prev;
+        }
         return {
           ...prev,
           [gridSize]: {
             ...curr,
-            gamesPlayed: curr.gamesPlayed + 1,
-            totalScore: curr.totalScore + score,
-            totalMoves: curr.totalMoves + moves,
             bestScore: Math.max(curr.bestScore, score),
             biggestTile: Math.max(curr.biggestTile, biggestTile),
           },
         };
       });
+      if (spawnMode) {
+        const key = `${gridSize}:${spawnMode}`;
+        setModeStats((prev) => {
+          const curr = prev[key] ?? createEmptyModeStats();
+          if (score <= curr.bestScore && biggestTile <= curr.biggestTile) {
+            return prev;
+          }
+          return {
+            ...prev,
+            [key]: {
+              ...curr,
+              bestScore: Math.max(curr.bestScore, score),
+              biggestTile: Math.max(curr.biggestTile, biggestTile),
+            },
+          };
+        });
+      }
     },
     []
   );
-
-  const updateLivePeaks = useCallback((gridSize: GridSize, score: number, biggestTile: number) => {
-    setStats((prev) => {
-      const curr = prev[gridSize] ?? createEmptyModeStats();
-      if (score <= curr.bestScore && biggestTile <= curr.biggestTile) {
-        return prev;
-      }
-      return {
-        ...prev,
-        [gridSize]: {
-          ...curr,
-          bestScore: Math.max(curr.bestScore, score),
-          biggestTile: Math.max(curr.biggestTile, biggestTile),
-        },
-      };
-    });
-  }, []);
 
   const mergeRemoteStats = useCallback((remote: Partial<PlayerStatsMap>) => {
     setStats((prev) => {
@@ -156,14 +236,17 @@ export function useStats() {
   const resetLocalStats = useCallback(() => {
     try {
       localStorage.removeItem(STORAGE_KEY_STATS);
+      localStorage.removeItem(STORAGE_KEY_MODE_STATS);
     } catch {
       // ignore
     }
     setStats(createInitialStats());
+    setModeStats({});
   }, []);
 
   return {
     stats,
+    modeStats,
     recordWin2048,
     recordGameCompleted,
     updateLivePeaks,

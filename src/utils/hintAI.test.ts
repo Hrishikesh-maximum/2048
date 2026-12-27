@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { getBestMoveHint, scoreCandidateMoves } from './hintAI';
 import type { Tile } from '../types/game';
 
@@ -48,6 +48,62 @@ describe('Smart Hint AI', () => {
     for (const depth of [0, -2, 1.75, Number.NaN, Number.POSITIVE_INFINITY]) {
       const scored = scoreCandidateMoves(tiles, 4, 'progressive', depth);
       expect(scored.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('resolves stalled WASM initialization in aiWorker to false after timeout and completes TS fallback with ok:true', async () => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    vi.doMock('./wasmEngine', async (importOriginal) => {
+      const actual = await importOriginal<typeof import('./wasmEngine')>();
+      return {
+        ...actual,
+        initWasmEngine: vi.fn(() => new Promise<boolean>(() => undefined)),
+        isWasmEngineReady: () => false,
+      };
+    });
+    const postSpy = vi.fn();
+    vi.stubGlobal('postMessage', postSpy);
+
+    try {
+      await import('../workers/aiWorker');
+      const handler = (
+        globalThis as unknown as { onmessage?: (event: MessageEvent) => Promise<void> }
+      ).onmessage;
+      expect(typeof handler).toBe('function');
+
+      const inflight = handler!({
+        data: {
+          id: 99,
+          kind: 'scoreMoves',
+          tiles: [
+            { id: '1', value: 2, row: 0, col: 0 },
+            { id: '2', value: 2, row: 0, col: 1 },
+          ],
+          gridSize: 4,
+          spawnMode: 'progressive',
+          blockedCells: [],
+        },
+      } as MessageEvent);
+
+      await vi.advanceTimersByTimeAsync(2999);
+      expect(postSpy).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1);
+      await inflight;
+
+      expect(postSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 99,
+          ok: true,
+          candidates: expect.any(Array),
+        })
+      );
+    } finally {
+      vi.doUnmock('./wasmEngine');
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+      vi.resetModules();
     }
   });
 });

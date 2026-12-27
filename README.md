@@ -8,7 +8,7 @@ A modern, responsive 2048 puzzle game built with React, TypeScript, Tailwind CSS
 
 - **Play Immediately (Zero Login Gate)**: Opens directly onto the live `4×4` board with offline `localStorage` persistence. Optional Email + Password (`Log In` / `Sign Up`) and Google OAuth 2.0 sign-in are available anytime from the top bar, Settings, or end-of-game prompts for cloud leaderboards and profile sync.
 - **Grids & Modes**: Switch between **4×4**, **5×5**, and **6×6** boards across **Modern (Progressive)**, **Classic**, **Fibonacci**, **Arcade** (Hammer, Swap, Freeze power-ups, ice locks, `2×` tiles), **Blitz** (2:00 timed run with merge time bonuses), **Maze** (stone blockers), **Daily Challenge**, and seeded **Friend Duels**.
-- **Hybrid Rust/Wasm Core & AI**: Stack-allocated `#![no_std]` Rust WebAssembly (`14.1 kB` raw / `6.75 kB` gzipped) accelerates board moves, game-over checks, Expectimax **Hint** & **AI Auto-Pilot**, and **Match Replay & Mistake Review**, with identical TypeScript fallback.
+- **Hybrid Rust/Wasm Core & AI**: Stack-allocated `#![no_std]` Rust WebAssembly (`14.1 kB` raw / `6.75 kB` gzipped) accelerates board moves, game-over checks, Expectimax **Hint** & **AI Auto-Pilot**, and **Match Replay & Mistake Review** off the main thread in a Web Worker (`src/workers/aiWorker.ts`), with synchronous TypeScript fallback.
 - **Focused Board UI & Mobile Accessibility**: Zero-delay frame-1 tile slides with rapid input queueing, height-capped landscape/mobile board sizing inside `100dvh`, `44 px` touch targets, `6×6` compact badges, fixed non-overlapping status strip, bottom-docked dismissible toasts, collapsible mobile Peak/Leaderboard summary, ink-safe WCAG `--accent` & tile/badge contrast across all 18 themes, mouse/touch swipe + optional D-Pad, keyboard Replay controls, `ErrorBoundary`-protected lazy views, and dialog focus traps with focus restoration.
 - **Customization & PWA**: 18 curated themes (8 Light, 10 Dark), tile skins (`Numbers`, `2ⁿ Exponents`, `Periodic Elements`, `Cosmic`), JSON backup import/export, Web Audio effects, 12 achievements, and installable PWA shell.
 
@@ -26,7 +26,7 @@ A modern, responsive 2048 puzzle game built with React, TypeScript, Tailwind CSS
 
 ## Tech Stack
 
-- **Frontend**: React 19, TypeScript, Tailwind CSS v4, Lucide Icons, lazy-loaded `canvas-confetti` / `SettingsPage` / `LeaderboardModal`
+- **Frontend**: React 19, TypeScript, Tailwind CSS v4, Lucide Icons, lazy-loaded `canvas-confetti` / `SettingsPage` / `LeaderboardModal` / `GmailLoginPage` / `ReplayAndMistakesModal`
 - **Game / AI Core**: Dependency-free `#![no_std]` Rust → WebAssembly (`rust/engine`) + TypeScript fallback
 - **API & Database**: Vercel Node Serverless Functions (`/api/*`), MySQL / TiDB (`mysql2`)
 - **Tooling**: Vite, Vitest, `oxlint`
@@ -83,8 +83,9 @@ npm run test:browser  # Run headless browser smoke checks against dist/
 │   ├── _lib/
 │   │   ├── auth.test.ts            # Email, Workspace & session cookie tests
 │   │   ├── auth.ts                 # Signed HttpOnly session & OAuth PKCE state cookies
-│   │   ├── authAndLogin.test.ts    # OAuth 2.0 PKCE, session, handle-lock & logout tests
+│   │   ├── db.test.ts              # Combined metadata query & TiDB-safe DDL tests
 │   │   ├── db.ts                   # MySQL/TiDB pool & auto-schema bootstrap
+│   │   ├── googleOAuth.test.ts     # Google OAuth 2.0 PKCE & quarantine isolation tests
 │   │   ├── googleOAuth.ts          # Google OAuth 2.0 PKCE token exchange & upsert helper
 │   │   ├── http.ts                 # Same-origin CSRF, JSON limits & prototype stripping
 │   │   ├── httpAndRateLimit.test.ts# CSRF, payload limit & distributed rate-limit tests
@@ -95,6 +96,7 @@ npm run test:browser  # Run headless browser smoke checks against dist/
 │   │   ├── google/
 │   │   │   └── callback.ts         # GET /api/auth/google/callback (PKCE code exchange)
 │   │   ├── google.ts               # GET /api/auth/google (OAuth 2.0 PKCE redirect)
+│   │   ├── login.test.ts           # Password signup/login, handle lock & session revocation tests
 │   │   ├── login.ts                # POST /api/auth/login
 │   │   ├── logout.ts               # POST /api/auth/logout
 │   │   └── me.ts                   # GET /api/auth/me (session & oauthProviders state)
@@ -154,13 +156,15 @@ npm run test:browser  # Run headless browser smoke checks against dist/
 │   │   ├── usePowerUps.test.tsx    # Freeze, Hammer, Swap & moving-lock unit tests
 │   │   ├── usePowerUps.ts          # Arcade Hammer, Swap & Freeze tool state
 │   │   ├── useSettings.ts          # Theme CSS vars & preferences state
-│   │   └── useStats.ts             # Per-grid stats tracking & cloud sync
+│   │   ├── useStats.ts             # Per-grid & per-mode stats tracking & cloud sync
+│   │   └── useToastTimers.ts       # Unmount-safe achievement & duel toast timers
 │   ├── types/
 │   │   ├── auth.ts                 # Auth user & leaderboard types
 │   │   ├── game.ts                 # Board, tile, mode, replay & achievement types
 │   │   └── settings.ts             # 18 theme IDs & AppSettings types
 │   ├── utils/
 │   │   ├── achievements.ts         # 12 achievement definitions & evaluator
+│   │   ├── aiWorkerClient.ts       # Async Web Worker Expectimax client with sync fallback
 │   │   ├── api.ts                  # Client wrappers for /api/* endpoints
 │   │   ├── audio.test.ts           # Web Audio synthesizer tests
 │   │   ├── audio.ts                # Web Audio move/merge/win sound engine
@@ -186,6 +190,8 @@ npm run test:browser  # Run headless browser smoke checks against dist/
 │   │   └── wasmEngine.ts           # WebAssembly loader & zero-alloc FFI bridge
 │   ├── wasm/
 │   │   └── game2048_engine.wasm    # Precompiled Wasm binary bundled by Vite
+│   ├── workers/
+│   │   └── aiWorker.ts             # Off-thread Expectimax & mistake-review Web Worker
 │   ├── App.profileSync.test.tsx    # Cloud profile hydration gate tests
 │   ├── App.tsx                     # Root workspace, menus, modals & cloud sync
 │   ├── index.css                   # Tailwind v4 layers & keyframe animations

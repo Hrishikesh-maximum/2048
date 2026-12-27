@@ -261,9 +261,13 @@ export function applyMergedExtraBests(extraBests: Record<string, number>): void 
   }
 }
 
-export function loadBestReplay(): BestReplayRecord | null {
+export function getBestReplayKey(gridSize: GridSize, spawnMode: SpawnMode): string {
+  return `${STORAGE_KEY_BEST_REPLAY}_${gridSize}_${spawnMode}`;
+}
+
+function readReplayFromKey(storageKey: string): BestReplayRecord | null {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY_BEST_REPLAY);
+    const raw = localStorage.getItem(storageKey);
     if (!raw || raw.length > MAX_BACKUP_SERIALIZED_CHARS) return null;
     const sanitized = stripDangerousKeys(JSON.parse(raw));
     return sanitizeReplayRecord(sanitized);
@@ -272,11 +276,58 @@ export function loadBestReplay(): BestReplayRecord | null {
   }
 }
 
+function pickHigherScoreReplay(
+  a: BestReplayRecord | null,
+  b: BestReplayRecord | null
+): BestReplayRecord | null {
+  if (!a) return b;
+  if (!b) return a;
+  return a.score >= b.score ? a : b;
+}
+
+export function loadBestReplay(
+  gridSize?: GridSize,
+  spawnMode?: SpawnMode
+): BestReplayRecord | null {
+  if (gridSize && spawnMode) {
+    const modeReplay = readReplayFromKey(getBestReplayKey(gridSize, spawnMode));
+    const globalReplay = readReplayFromKey(STORAGE_KEY_BEST_REPLAY);
+    const matchingGlobal =
+      globalReplay &&
+      globalReplay.gridSize === gridSize &&
+      globalReplay.spawnMode === spawnMode
+        ? globalReplay
+        : null;
+    return pickHigherScoreReplay(modeReplay, matchingGlobal);
+  }
+  return readReplayFromKey(STORAGE_KEY_BEST_REPLAY);
+}
+
 export function maybeSaveBestReplay(candidate: BestReplayRecord): BestReplayRecord | null {
   if (candidate.score <= 0 || candidate.replayEvents.length === 0) return loadBestReplay();
-  const existing = loadBestReplay();
-  if (existing && existing.score >= candidate.score) {
-    return existing;
+  const existingGlobal = readReplayFromKey(STORAGE_KEY_BEST_REPLAY);
+  const modeKey = getBestReplayKey(candidate.gridSize, candidate.spawnMode);
+  const existingMode = readReplayFromKey(modeKey);
+
+  const matchingGlobal =
+    existingGlobal &&
+    existingGlobal.gridSize === candidate.gridSize &&
+    existingGlobal.spawnMode === candidate.spawnMode
+      ? existingGlobal
+      : null;
+  const baselineMode = pickHigherScoreReplay(existingMode, matchingGlobal);
+  const beatsMode = !baselineMode || candidate.score > baselineMode.score;
+  const beatsGlobal = !existingGlobal || candidate.score > existingGlobal.score;
+
+  if (!beatsMode && !beatsGlobal) {
+    if (matchingGlobal && (!existingMode || matchingGlobal.score > existingMode.score)) {
+      try {
+        localStorage.setItem(modeKey, JSON.stringify(matchingGlobal));
+      } catch {
+        // ignore quota errors
+      }
+    }
+    return existingGlobal;
   }
 
   const boundedEvents = fitReplayEventsToSerializedLimit(
@@ -285,24 +336,59 @@ export function maybeSaveBestReplay(candidate: BestReplayRecord): BestReplayReco
     MAX_BACKUP_SERIALIZED_CHARS
   );
   if (boundedEvents.length === 0) {
-    return existing;
+    return existingGlobal;
   }
 
   const trimmed: BestReplayRecord = {
     ...candidate,
     replayEvents: boundedEvents,
   };
-  try {
-    localStorage.setItem(STORAGE_KEY_BEST_REPLAY, JSON.stringify(trimmed));
-  } catch {
-    // ignore quota errors
+  const serialized = JSON.stringify(trimmed);
+
+  if (beatsGlobal) {
+    if (existingGlobal) {
+      const existingGlobalModeKey = getBestReplayKey(
+        existingGlobal.gridSize,
+        existingGlobal.spawnMode
+      );
+      const existingGlobalMode =
+        existingGlobalModeKey === modeKey
+          ? existingMode
+          : readReplayFromKey(existingGlobalModeKey);
+      if (!existingGlobalMode || existingGlobal.score > existingGlobalMode.score) {
+        try {
+          localStorage.setItem(existingGlobalModeKey, JSON.stringify(existingGlobal));
+        } catch {
+          // ignore quota errors
+        }
+      }
+    }
+    try {
+      localStorage.setItem(STORAGE_KEY_BEST_REPLAY, serialized);
+    } catch {
+      // ignore quota errors
+    }
   }
-  return trimmed;
+  if (beatsMode) {
+    try {
+      localStorage.setItem(modeKey, serialized);
+    } catch {
+      // ignore quota errors
+    }
+  }
+  return beatsGlobal ? trimmed : existingGlobal;
 }
 
 export function clearBestReplay(): void {
   try {
-    localStorage.removeItem(STORAGE_KEY_BEST_REPLAY);
+    const toRemove: string[] = [STORAGE_KEY_BEST_REPLAY];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith(`${STORAGE_KEY_BEST_REPLAY}_`)) {
+        toRemove.push(key);
+      }
+    }
+    toRemove.forEach((key) => localStorage.removeItem(key));
   } catch {
     // ignore
   }

@@ -15,7 +15,7 @@ import {
   Shuffle,
   Database,
 } from 'lucide-react';
-import type { AuthUser } from '../types/auth';
+import type { AuthUser, UserBestScores } from '../types/auth';
 import type {
   AppSettings,
   ThemeDefinition,
@@ -40,6 +40,7 @@ interface SettingsPageProps {
   settings: AppSettings;
   activeTheme: ThemeDefinition;
   user?: AuthUser | null;
+  googleOAuthEnabled?: boolean;
   backLabel?: string;
   showGameShortcuts?: boolean;
   onClose: () => void;
@@ -51,6 +52,7 @@ interface SettingsPageProps {
   onExportBackup?: () => void;
   onImportBackup?: (rawJson: string) => { ok: boolean; message: string };
   onOpenLogin?: () => void;
+  onAccountUpdated?: (user: AuthUser, bestScores?: UserBestScores) => void;
   onOpenStats?: () => void;
   onOpenLeaderboard?: () => void;
   onOpenHowToPlay?: () => void;
@@ -66,6 +68,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   settings,
   activeTheme,
   user,
+  googleOAuthEnabled = false,
   backLabel = 'Back to Game',
   showGameShortcuts = true,
   onClose,
@@ -77,6 +80,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   onExportBackup,
   onImportBackup,
   onOpenLogin,
+  onAccountUpdated,
   onOpenStats,
   onOpenLeaderboard,
   onOpenHowToPlay,
@@ -472,9 +476,16 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           <DataTab
             settings={settings}
             user={user}
+            googleOAuthEnabled={googleOAuthEnabled}
             confirmClearData={confirmClearData}
             onCloseSettings={onClose}
             onOpenLogin={onOpenLogin}
+            onAccountUpdated={onAccountUpdated}
+            onStatusMessage={(msg) => {
+              setStatusMessage(msg);
+              setTimeout(() => setStatusMessage(null), 3000);
+            }}
+            onErrorMessage={setErrorMessage}
             onExportBackup={onExportBackup ? handleExport : undefined}
             onImportFile={handleImportFile}
             hasImportBackup={Boolean(onImportBackup)}

@@ -20,7 +20,8 @@ import type {
   SpawnMode,
 } from '../types/game';
 import type { ThemeDefinition, TileFont, TileShape, TileSkin } from '../types/settings';
-import { analyzeTopMistakes, reconstructReplayFrames } from '../utils/replayAndAnalysis';
+import { reconstructReplayFrames, analyzeTopMistakes } from '../utils/replayAndAnalysis';
+import { analyzeTopMistakesAsync } from '../utils/aiWorkerClient';
 import {
   getBoardShapeClass,
   getTileFontClass,
@@ -29,6 +30,17 @@ import {
 } from '../utils/tileColors';
 import { formatTileDisplay } from '../utils/tileSkins';
 import { useDialogA11y } from '../utils/dialogA11y';
+
+const EMPTY_BLOCKED_CELLS: GridCell[] = [];
+
+interface MistakeAnalysisState {
+  initialTiles: CompactTileSnapshot[];
+  replayEvents: ReplayEvent[];
+  gridSize: GridSize;
+  spawnMode: SpawnMode;
+  blockedCells: GridCell[];
+  findings: MistakeFinding[];
+}
 
 interface ReplayAndMistakesModalProps {
   isOpen: boolean;
@@ -56,7 +68,7 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
   replayEvents,
   gridSize,
   spawnMode,
-  blockedCells = [],
+  blockedCells = EMPTY_BLOCKED_CELLS,
   activeTheme,
   tileShape,
   tileFont,
@@ -68,6 +80,7 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
   const [isPlaying, setIsPlaying] = useState(false);
   const [speedMultiplier, setSpeedMultiplier] = useState<1 | 2 | 4 | 8>(2);
   const [inspectedMistake, setInspectedMistake] = useState<MistakeFinding | null>(null);
+  const [mistakeAnalysis, setMistakeAnalysis] = useState<MistakeAnalysisState | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
 
   useDialogA11y(isOpen, dialogRef);
@@ -77,10 +90,61 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
     return reconstructReplayFrames(initialTiles, replayEvents, gridSize, spawnMode, blockedCells);
   }, [isOpen, initialTiles, replayEvents, gridSize, spawnMode, blockedCells]);
 
-  const mistakes = useMemo(() => {
-    if (!isOpen) return [];
+  const hasWorkerRuntime = typeof Worker !== 'undefined';
+
+  const hasCurrentAnalysis =
+    mistakeAnalysis !== null &&
+    mistakeAnalysis.initialTiles === initialTiles &&
+    mistakeAnalysis.replayEvents === replayEvents &&
+    mistakeAnalysis.gridSize === gridSize &&
+    mistakeAnalysis.spawnMode === spawnMode &&
+    mistakeAnalysis.blockedCells === blockedCells;
+
+  const syncFallbackMistakes = useMemo(() => {
+    if (!isOpen || tab !== 'mistakes' || hasWorkerRuntime) return null;
     return analyzeTopMistakes(initialTiles, replayEvents, gridSize, spawnMode, 3, blockedCells);
-  }, [isOpen, initialTiles, replayEvents, gridSize, spawnMode, blockedCells]);
+  }, [isOpen, tab, hasWorkerRuntime, initialTiles, replayEvents, gridSize, spawnMode, blockedCells]);
+
+  useEffect(() => {
+    if (!isOpen || tab !== 'mistakes' || !hasWorkerRuntime) return;
+    if (hasCurrentAnalysis) return;
+
+    const controller = new AbortController();
+    analyzeTopMistakesAsync(
+      initialTiles,
+      replayEvents,
+      gridSize,
+      spawnMode,
+      3,
+      blockedCells,
+      controller.signal
+    ).then((findings) => {
+      if (controller.signal.aborted) return;
+      setMistakeAnalysis({
+        initialTiles,
+        replayEvents,
+        gridSize,
+        spawnMode,
+        blockedCells,
+        findings,
+      });
+    });
+
+    return () => controller.abort();
+  }, [
+    isOpen,
+    tab,
+    hasWorkerRuntime,
+    hasCurrentAnalysis,
+    initialTiles,
+    replayEvents,
+    gridSize,
+    spawnMode,
+    blockedCells,
+  ]);
+
+  const isAnalyzingMistakes = tab === 'mistakes' && hasWorkerRuntime && !hasCurrentAnalysis;
+  const mistakes = syncFallbackMistakes ?? (hasCurrentAnalysis ? mistakeAnalysis.findings : []);
 
   const maxFrameIdx = Math.max(0, frames.length - 1);
   const safeFrameIndex = Math.min(frameIndex, maxFrameIdx);
@@ -300,7 +364,11 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
             }
           >
             <BrainCircuit size={13} strokeWidth={1.6} />
-            <span>Mistake Review ({mistakes.length})</span>
+            <span>
+              {syncFallbackMistakes !== null || hasCurrentAnalysis
+                ? `Mistake Review (${mistakes.length})`
+                : 'Mistake Review'}
+            </span>
           </button>
         </div>
 
@@ -451,7 +519,13 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
               Expectimax heuristic review comparing your played direction against the highest-scoring option at key turns.
             </p>
 
-            {mistakes.length === 0 ? (
+            {isAnalyzingMistakes ? (
+              <div className="surface-subtle py-6 px-4 text-center rounded-xl">
+                <p className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+                  Analyzing key turns with Expectimax…
+                </p>
+              </div>
+            ) : mistakes.length === 0 ? (
               <div className="surface-subtle py-6 px-4 text-center rounded-xl space-y-1">
                 <p className="text-sm font-medium text-emerald-600 dark:text-emerald-400">
                   Clean run — no major blunders

@@ -73,6 +73,8 @@ export default async function handler(
         id: user.id,
         email: user.email,
         displayName: user.display_name,
+        hasPassword: Boolean(user.password_hash),
+        hasGoogleLinked: Boolean(user.google_sub),
       },
       bestScores,
       oauthProviders: { google: googleOAuthEnabled },

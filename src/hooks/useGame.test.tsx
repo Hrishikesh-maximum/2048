@@ -210,7 +210,7 @@ describe('useGame Blitz, Undo, Expiry, Elapsed Time & Power-Up Guards', () => {
     expect(h.get().blitzBonusSec).toBeNull();
     expect(h.callbacks.onWin2048).not.toHaveBeenCalled();
     expect(h.callbacks.onGameOverOrReset).toHaveBeenCalledTimes(1);
-    expect(h.callbacks.onGameOverOrReset).toHaveBeenCalledWith(4, 1000, 1024, 10);
+    expect(h.callbacks.onGameOverOrReset).toHaveBeenCalledWith(4, 1000, 1024, 10, 'blitz');
     expect(h.callbacks.onBestReplayCandidate).toHaveBeenCalledTimes(1);
     expect(h.callbacks.onBestReplayCandidate.mock.calls[0][0].timerSeconds).toBe(120);
   });
@@ -254,7 +254,7 @@ describe('useGame Blitz, Undo, Expiry, Elapsed Time & Power-Up Guards', () => {
     });
 
     expect(h.get().gameState.hasWon).toBe(true);
-    expect(h.callbacks.onWin2048).toHaveBeenCalledWith(4, 80, 4048, 2048);
+    expect(h.callbacks.onWin2048).toHaveBeenCalledWith(4, 80, 4048, 2048, 'blitz');
     expect(h.callbacks.onAchievementCheck).toHaveBeenCalledWith(
       expect.objectContaining({
         timerSeconds: 80,
@@ -538,5 +538,102 @@ describe('useGame Blitz, Undo, Expiry, Elapsed Time & Power-Up Guards', () => {
         .get()
         .gameState.replayEvents.map((e) => (e.kind === 'move' ? e.dir : null))
     ).toEqual(['LEFT', 'UP']);
+  });
+
+  it('keeps in-flight Auto-Pilot worker computation alive across 1s timer ticks without aborting on handleMove identity churn', async () => {
+    vi.resetModules();
+    let postCount = 0;
+
+    class DelayedHintWorker {
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      onerror: ((event: Event) => void) | null = null;
+      postMessage(payload: { id: number; kind: string }) {
+        postCount += 1;
+        setTimeout(() => {
+          this.onmessage?.({
+            data: {
+              id: payload.id,
+              ok: true,
+              candidates: [{ dir: 'LEFT', score: 100 }],
+            },
+          } as MessageEvent);
+        }, 1200);
+      }
+      terminate() {}
+    }
+
+    vi.stubGlobal('Worker', DelayedHintWorker);
+    localStorage.setItem('2048_grid_size', '4');
+    localStorage.setItem('2048_spawn_mode', 'progressive');
+    localStorage.setItem('2048_play_mode', 'standard');
+    localStorage.setItem(
+      '2048_game_state_4',
+      JSON.stringify({
+        tiles: [
+          { id: 'a1', value: 2, row: 0, col: 0 },
+          { id: 'a2', value: 2, row: 0, col: 1 },
+        ],
+        score: 0,
+        moves: 1,
+        timer: 5,
+        elapsedSeconds: 5,
+        isGameOver: false,
+        hasWon: false,
+        hasContinued: false,
+        replayEvents: [],
+        history: [],
+      })
+    );
+
+    const { useGame: useFreshGame } = await import('./useGame');
+    const ref: { current: ReturnType<typeof useFreshGame> | null } = { current: null };
+
+    function FreshHarness() {
+      ref.current = useFreshGame({
+        soundEnabled: false,
+        hapticsEnabled: false,
+        animationsEnabled: true,
+        animationSpeed: 'normal',
+        confettiEnabled: false,
+      });
+      return null;
+    }
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const localRoot = createRoot(host);
+    act(() => {
+      localRoot.render(<FreshHarness />);
+    });
+    cleanups.push(() => {
+      act(() => {
+        localRoot.unmount();
+      });
+      host.remove();
+    });
+
+    act(() => {
+      ref.current!.toggleAutoPlay();
+    });
+
+    // At 340ms Auto-Pilot starts the worker search
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(350);
+    });
+    expect(postCount).toBe(1);
+
+    // At 1000ms the 1-second timer tick updates gameState & handleMove identity; search must NOT abort
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(700);
+    });
+    expect(ref.current!.gameState.timer).toBe(6);
+    expect(postCount).toBe(1);
+
+    // At 1540ms worker resolves LEFT and schedules 120ms move commit -> completes cleanly
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(700);
+    });
+    expect(ref.current!.gameState.moves).toBeGreaterThanOrEqual(2);
+    expect(ref.current!.gameState.score).toBeGreaterThanOrEqual(4);
   });
 });

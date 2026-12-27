@@ -168,8 +168,8 @@ export function getAvailableSpawnValues(
   if (spawnMode === 'fibonacci') {
     return [1, 2];
   }
-  if (spawnMode === 'classic' || spawnMode === 'blitz' || spawnMode === 'maze') {
-    if (spawnMode === 'classic') return [2, 4];
+  if (spawnMode === 'classic') {
+    return [2, 4];
   }
 
   const maxValue = tiles.reduce((max, t) => Math.max(max, t.value), 0);

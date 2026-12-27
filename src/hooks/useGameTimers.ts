@@ -1,7 +1,8 @@
-import { useEffect, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
-import type { BestReplayRecord, Direction, GameState, GridSize, Tile } from '../types/game';
+import { useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+import type { BestReplayRecord, Direction, GameState, GridSize, SpawnMode, Tile } from '../types/game';
 import type { AutoPlaySpeed } from '../types/settings';
 import { getBestMoveHint } from '../utils/hintAI';
+import { getBestMoveHintAsync } from '../utils/aiWorkerClient';
 import { soundManager } from '../utils/audio';
 import { triggerHaptic } from '../utils/haptics';
 
@@ -32,7 +33,13 @@ interface UseGameTimersOptions {
   setSlidingTiles: Dispatch<SetStateAction<Tile[] | null>>;
   clearPendingMove: () => void;
   handleMove: (direction: Direction, fromAutoPlay?: boolean) => void;
-  onGameOverOrReset?: (gridSize: GridSize, score: number, biggestTile: number, moves: number) => void;
+  onGameOverOrReset?: (
+    gridSize: GridSize,
+    score: number,
+    biggestTile: number,
+    moves: number,
+    spawnMode?: SpawnMode
+  ) => void;
   onBestReplayCandidate?: (record: BestReplayRecord) => void;
 }
 
@@ -155,7 +162,13 @@ export function useGameTimers({
     if (hapticsEnabled) triggerHaptic('gameover');
     const big = gameState.tiles.reduce((m, t) => Math.max(m, t.value), 2);
     if (gameState.playMode !== 'duel') {
-      onGameOverOrReset?.(gameState.gridSize, gameState.score, big, gameState.moves);
+      onGameOverOrReset?.(
+        gameState.gridSize,
+        gameState.score,
+        big,
+        gameState.moves,
+        gameState.spawnMode
+      );
     }
     onBestReplayCandidate?.({
       score: gameState.score,
@@ -195,6 +208,12 @@ export function useGameTimers({
     timeUpHandledRef,
   ]);
 
+  // Keep latest handleMove in a ref so 1-second timer state ticks don't abort in-flight Auto-Pilot worker searches
+  const handleMoveRef = useRef(handleMove);
+  useEffect(() => {
+    handleMoveRef.current = handleMove;
+  }, [handleMove]);
+
   // AI Auto-Pilot loop
   useEffect(() => {
     if (
@@ -207,22 +226,44 @@ export function useGameTimers({
     }
 
     const intervalMs = autoPlaySpeed === 'turbo' ? 95 : autoPlaySpeed === 'fast' ? 190 : 340;
+    const controller = new AbortController();
     const timer = setTimeout(() => {
       if (isMovingRef.current) return;
-      const dir = getBestMoveHint(
+      if (typeof Worker === 'undefined') {
+        const dir = getBestMoveHint(
+          gameState.tiles,
+          gameState.gridSize,
+          gameState.spawnMode,
+          gameState.blockedCells
+        );
+        if (!dir) {
+          setIsAutoPlaying(false);
+          return;
+        }
+        handleMoveRef.current(dir, true);
+        return;
+      }
+
+      void getBestMoveHintAsync(
         gameState.tiles,
         gameState.gridSize,
         gameState.spawnMode,
-        gameState.blockedCells
-      );
-      if (!dir) {
-        setIsAutoPlaying(false);
-        return;
-      }
-      handleMove(dir, true);
+        gameState.blockedCells,
+        controller.signal
+      ).then((dir) => {
+        if (controller.signal.aborted || isMovingRef.current) return;
+        if (!dir) {
+          setIsAutoPlaying(false);
+          return;
+        }
+        handleMoveRef.current(dir, true);
+      });
     }, intervalMs);
 
-    return () => clearTimeout(timer);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
   }, [
     isAutoPlaying,
     isPaused,
@@ -234,7 +275,6 @@ export function useGameTimers({
     gameState.spawnMode,
     gameState.blockedCells,
     effectiveHasContinued,
-    handleMove,
     isMovingRef,
     setIsAutoPlaying,
   ]);
