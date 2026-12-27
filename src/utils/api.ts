@@ -1,4 +1,4 @@
-import type { GridSize, ModeStats, PlayerStatsMap } from '../types/game';
+import type { CompactTileSnapshot, GridSize, ModeStats, PlayerStatsMap, ReplayEvent } from '../types/game';
 import type { AuthUser, LeaderboardEntry, LeaderboardMode, UserBestScores } from '../types/auth';
 
 export interface SessionResponse {
@@ -117,6 +117,10 @@ export async function submitHighscore(payload: {
   biggestTile: number;
   moves: number;
   durationSeconds?: number;
+  replay?: {
+    initialTiles: CompactTileSnapshot[];
+    replayEvents: ReplayEvent[];
+  };
 }): Promise<{ ok: boolean; personalBest?: UserBestScores; offline?: boolean }> {
   try {
     const res = await fetch('/api/scores', {
@@ -160,6 +164,7 @@ export interface CloudProfileData {
   achievements: Record<string, string>;
   extraBests: Record<string, number>;
   stats5?: ModeStats;
+  modeStats?: Record<string, ModeStats>;
 }
 
 export async function fetchCloudProfile(): Promise<{

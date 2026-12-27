@@ -982,6 +982,15 @@ describe('Game-Focused Header, Controls & Menu Accessibility', () => {
     )!;
     expect(classicModeBtn.getAttribute('aria-pressed')).toBe('true');
     expect(blitzModeBtn.getAttribute('aria-pressed')).toBe('false');
+    const grid5Btn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+      (b) => b.textContent === '5×5 Board'
+    )!;
+    const grid4Btn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+      (b) => b.textContent === '4×4 Board'
+    )!;
+    expect(grid5Btn.getAttribute('aria-pressed')).toBe('true');
+    expect(grid4Btn.getAttribute('aria-pressed')).toBe('false');
+    expect(container.querySelector('button[aria-label="Close stats"]')?.className).toContain('min-h-11');
 
     // Switch to matching 6x6 blitz -> shows Best Blitz Run banner
     act(() => {
@@ -1177,6 +1186,13 @@ describe('Game-Focused Header, Controls & Menu Accessibility', () => {
       });
       expect(analyzeTopMistakesAsync).toHaveBeenCalledTimes(2);
       expect(container.textContent).toContain('AI preferred UP');
+      const tablist = container.querySelector('[role="tablist"]');
+      expect(tablist).not.toBeNull();
+      const mistakeTab = tablist?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]');
+      expect(mistakeTab?.textContent).toContain('Mistake Review');
+      expect(container.querySelector('button[aria-label="Close modal"]')?.className).toContain(
+        'min-h-11'
+      );
     } finally {
       vi.doUnmock('../utils/aiWorkerClient');
     }

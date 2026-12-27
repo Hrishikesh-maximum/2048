@@ -1,5 +1,14 @@
 import { useCallback, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
-import type { ActivePowerUpTool, GameState, ReplayEvent } from '../types/game';
+import type {
+  ActivePowerUpTool,
+  BestReplayRecord,
+  GameState,
+  GridSize,
+  ReplayEvent,
+  SavedGameState,
+  SpawnMode,
+  Tile,
+} from '../types/game';
 import type { AchievementCheckContext } from '../utils/achievements';
 import {
   applyHammerPowerUp,
@@ -15,8 +24,17 @@ interface UsePowerUpsOptions {
   setGameState: Dispatch<SetStateAction<GameState>>;
   isMovingRef: MutableRefObject<boolean>;
   hapticsEnabled: boolean;
+  currentUserIdRef?: { current: number | undefined };
   setIsAutoPlaying: Dispatch<SetStateAction<boolean>>;
+  onGameOverOrReset?: (
+    gridSize: GridSize,
+    score: number,
+    biggestTile: number,
+    moves: number,
+    spawnMode?: SpawnMode
+  ) => void;
   onAchievementCheck?: (ctx: AchievementCheckContext) => void;
+  onBestReplayCandidate?: (record: BestReplayRecord) => void;
 }
 
 /**
@@ -27,8 +45,11 @@ export function usePowerUps({
   setGameState,
   isMovingRef,
   hapticsEnabled,
+  currentUserIdRef,
   setIsAutoPlaying,
+  onGameOverOrReset,
   onAchievementCheck,
+  onBestReplayCandidate,
 }: UsePowerUpsOptions) {
   const [activePowerUpTool, setActivePowerUpTool] = useState<ActivePowerUpTool>(null);
   const [swapFirstTileId, setSwapFirstTileId] = useState<string | null>(null);
@@ -37,6 +58,17 @@ export function usePowerUps({
     setActivePowerUpTool(null);
     setSwapFirstTileId(null);
   }, []);
+
+  const buildUndoSnapshot = useCallback(
+    (): SavedGameState => ({
+      tiles: gameState.tiles,
+      score: gameState.score,
+      moves: gameState.moves,
+      powerUps: gameState.powerUps,
+      freezeActive: gameState.freezeActive,
+    }),
+    [gameState.tiles, gameState.score, gameState.moves, gameState.powerUps, gameState.freezeActive]
+  );
 
   const activatePowerUp = useCallback(
     (type: 'hammer' | 'swap' | 'freeze') => {
@@ -49,6 +81,8 @@ export function usePowerUps({
 
       if (type === 'freeze') {
         if (gameState.freezeActive) return;
+        const snapshot = buildUndoSnapshot();
+        const runOwnerUserId = gameState.ownerUserId ?? currentUserIdRef?.current;
         const nextFreezeEvent: ReplayEvent = {
           kind: 'powerup',
           type: 'freeze',
@@ -60,6 +94,11 @@ export function usePowerUps({
           freezeActive: true,
           powerUps: { ...prev.powerUps, freeze: Math.max(0, prev.powerUps.freeze - 1) },
           replayEvents: [...prev.replayEvents.slice(-1499), nextFreezeEvent],
+          ownerUserId: prev.ownerUserId ?? runOwnerUserId,
+          history:
+            prev.playMode === 'daily' || prev.playMode === 'duel'
+              ? []
+              : [...prev.history.slice(-4), snapshot],
         }));
         onAchievementCheck?.({
           biggestTile: gameState.tiles.reduce((m, t) => Math.max(m, t.value), 1),
@@ -85,7 +124,112 @@ export function usePowerUps({
         setSwapFirstTileId(null);
       }
     },
-    [gameState, activePowerUpTool, isMovingRef, setGameState, setIsAutoPlaying, onAchievementCheck]
+    [
+      gameState,
+      activePowerUpTool,
+      isMovingRef,
+      currentUserIdRef,
+      buildUndoSnapshot,
+      setGameState,
+      setIsAutoPlaying,
+      onAchievementCheck,
+    ]
+  );
+
+  const commitTilePowerUp = useCallback(
+    (type: 'hammer' | 'swap', nextTiles: Tile[]) => {
+      const gameOver = !canMakeAnyMove(
+        nextTiles,
+        gameState.gridSize,
+        gameState.spawnMode,
+        gameState.blockedCells
+      );
+      if (gameOver) {
+        soundManager.playGameOver();
+        if (hapticsEnabled) triggerHaptic('gameover');
+        setIsAutoPlaying(false);
+      } else {
+        soundManager.playMerge(type === 'swap' ? 32 : 16);
+        if (hapticsEnabled) triggerHaptic('merge');
+      }
+
+      const snapshot = buildUndoSnapshot();
+      const runOwnerUserId = gameState.ownerUserId ?? currentUserIdRef?.current;
+      const evt: ReplayEvent = {
+        kind: 'powerup',
+        type,
+        tilesAfter: serializeTiles(nextTiles),
+        scoreAfter: gameState.score,
+      };
+      const updatedEvents = [...gameState.replayEvents.slice(-1499), evt];
+      const biggestTile = nextTiles.reduce((m, t) => Math.max(m, t.value), 1);
+
+      setGameState((prev) => ({
+        ...prev,
+        tiles: nextTiles,
+        powerUps: { ...prev.powerUps, [type]: Math.max(0, prev.powerUps[type] - 1) },
+        isGameOver: gameOver,
+        replayEvents: updatedEvents,
+        ownerUserId: prev.ownerUserId ?? runOwnerUserId,
+        history:
+          prev.playMode === 'daily' || prev.playMode === 'duel'
+            ? []
+            : [...prev.history.slice(-4), snapshot],
+      }));
+
+      setActivePowerUpTool(null);
+      setSwapFirstTileId(null);
+
+      if (gameOver) {
+        if (gameState.playMode !== 'duel') {
+          onGameOverOrReset?.(
+            gameState.gridSize,
+            gameState.score,
+            biggestTile,
+            gameState.moves,
+            gameState.spawnMode
+          );
+        }
+        onBestReplayCandidate?.({
+          score: gameState.score,
+          biggestTile,
+          moves: gameState.moves,
+          timerSeconds: gameState.elapsedSeconds,
+          gridSize: gameState.gridSize,
+          spawnMode: gameState.spawnMode,
+          blockedCells: gameState.blockedCells,
+          initialTiles: gameState.initialTiles,
+          replayEvents: updatedEvents,
+          recordedAt: new Date().toISOString(),
+          ...(runOwnerUserId !== undefined ? { ownerUserId: runOwnerUserId } : {}),
+        });
+      }
+
+      onAchievementCheck?.({
+        biggestTile,
+        score: gameState.score,
+        gridSize: gameState.gridSize,
+        spawnMode: gameState.spawnMode,
+        playMode: gameState.playMode,
+        timerSeconds: gameState.elapsedSeconds,
+        undosUsed: gameState.undosUsed,
+        hintsUsed: gameState.hintsUsed,
+        hasWon: gameState.hasWon,
+        isGameOver: gameOver,
+        powerUpUsed: true,
+      });
+    },
+    [
+      gameState,
+      hapticsEnabled,
+      currentUserIdRef,
+      buildUndoSnapshot,
+      setGameState,
+      setIsAutoPlaying,
+      onGameOverOrReset,
+      onBestReplayCandidate,
+      onAchievementCheck,
+    ]
   );
 
   const handleTileClick = useCallback(
@@ -94,43 +238,10 @@ export function usePowerUps({
       if (gameState.isGameOver || gameState.timeUp) return;
       if (!activePowerUpTool) return;
 
-      const emitAchievement = (nextTiles: GameState['tiles']) => {
-        onAchievementCheck?.({
-          biggestTile: nextTiles.reduce((m, t) => Math.max(m, t.value), 1),
-          score: gameState.score,
-          gridSize: gameState.gridSize,
-          spawnMode: gameState.spawnMode,
-          playMode: gameState.playMode,
-          timerSeconds: gameState.elapsedSeconds,
-          undosUsed: gameState.undosUsed,
-          hintsUsed: gameState.hintsUsed,
-          hasWon: gameState.hasWon,
-          isGameOver: false,
-          powerUpUsed: true,
-        });
-      };
-
       if (activePowerUpTool === 'hammer') {
         const nextTiles = applyHammerPowerUp(gameState.tiles, tileId);
         if (!nextTiles) return;
-        soundManager.playMerge(16);
-        if (hapticsEnabled) triggerHaptic('merge');
-
-        const evt: ReplayEvent = {
-          kind: 'powerup',
-          type: 'hammer',
-          tilesAfter: serializeTiles(nextTiles),
-          scoreAfter: gameState.score,
-        };
-        setGameState((prev) => ({
-          ...prev,
-          tiles: nextTiles,
-          powerUps: { ...prev.powerUps, hammer: Math.max(0, prev.powerUps.hammer - 1) },
-          isGameOver: !canMakeAnyMove(nextTiles, prev.gridSize, prev.spawnMode, prev.blockedCells),
-          replayEvents: [...prev.replayEvents.slice(-1499), evt],
-        }));
-        setActivePowerUpTool(null);
-        emitAchievement(nextTiles);
+        commitTilePowerUp('hammer', nextTiles);
         return;
       }
 
@@ -146,36 +257,10 @@ export function usePowerUps({
         }
         const nextTiles = applySwapPowerUp(gameState.tiles, swapFirstTileId, tileId);
         if (!nextTiles) return;
-        soundManager.playMerge(32);
-        if (hapticsEnabled) triggerHaptic('merge');
-
-        const evt: ReplayEvent = {
-          kind: 'powerup',
-          type: 'swap',
-          tilesAfter: serializeTiles(nextTiles),
-          scoreAfter: gameState.score,
-        };
-        setGameState((prev) => ({
-          ...prev,
-          tiles: nextTiles,
-          powerUps: { ...prev.powerUps, swap: Math.max(0, prev.powerUps.swap - 1) },
-          isGameOver: !canMakeAnyMove(nextTiles, prev.gridSize, prev.spawnMode, prev.blockedCells),
-          replayEvents: [...prev.replayEvents.slice(-1499), evt],
-        }));
-        setActivePowerUpTool(null);
-        setSwapFirstTileId(null);
-        emitAchievement(nextTiles);
+        commitTilePowerUp('swap', nextTiles);
       }
     },
-    [
-      activePowerUpTool,
-      swapFirstTileId,
-      gameState,
-      isMovingRef,
-      hapticsEnabled,
-      setGameState,
-      onAchievementCheck,
-    ]
+    [activePowerUpTool, swapFirstTileId, gameState.isGameOver, gameState.timeUp, gameState.tiles, isMovingRef, commitTilePowerUp]
   );
 
   return {

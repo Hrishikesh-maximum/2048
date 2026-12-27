@@ -7,8 +7,8 @@ A modern, responsive 2048 puzzle game built with React, TypeScript, Tailwind CSS
 ## Features
 
 - **Play Immediately (Zero Login Gate)**: Opens directly onto the live `4×4` board with offline `localStorage` persistence. Optional Email + Password (`Log In` / `Sign Up`) and Google OAuth 2.0 sign-in are available anytime from the top bar, Settings, or end-of-game prompts for cloud leaderboards and profile sync.
-- **Grids & Modes**: Switch between **4×4**, **5×5**, and **6×6** boards across **Modern (Progressive)**, **Classic**, **Fibonacci**, **Arcade** (Hammer, Swap, Freeze power-ups, ice locks, `2×` tiles), **Blitz** (2:00 timed run with merge time bonuses), **Maze** (stone blockers), **Daily Challenge**, and seeded **Friend Duels**.
-- **Hybrid Rust/Wasm Core & AI**: Stack-allocated `#![no_std]` Rust WebAssembly (`14.1 kB` raw / `6.75 kB` gzipped) accelerates board moves, game-over checks, Expectimax **Hint** & **AI Auto-Pilot**, and **Match Replay & Mistake Review** off the main thread in a Web Worker (`src/workers/aiWorker.ts`), with synchronous TypeScript fallback.
+- **Grids & Modes**: Switch between **4×4**, **5×5**, and **6×6** boards across **Modern (Progressive)**, **Classic**, **Fibonacci**, **Arcade** (Hammer, Swap, Freeze power-ups with Undo snapshots, ice locks, `2×` tiles), **Blitz** (2:00 timed run with merge time bonuses & survival-duration tracking), **Maze** (stone blockers), **Daily Challenge**, and seeded **Friend Duels**, with per-mode stats synced across local backups and cloud profiles.
+- **Hybrid Rust/Wasm Core & AI**: Stack-allocated `#![no_std]` Rust WebAssembly (`14.1 kB` raw / `6.75 kB` gzipped) accelerates board moves, game-over checks, Expectimax **Hint** & **AI Auto-Pilot**, and **Match Replay & Mistake Review** off the main thread in a Web Worker (`src/workers/aiWorker.ts`), paired with a TypeScript fallback and server-side replay physics verification on submitted runs.
 - **Focused Board UI & Mobile Accessibility**: Zero-delay frame-1 tile slides with rapid input queueing, height-capped landscape/mobile board sizing inside `100dvh`, `44 px` touch targets, `6×6` compact badges, fixed non-overlapping status strip, bottom-docked dismissible toasts, collapsible mobile Peak/Leaderboard summary, ink-safe WCAG `--accent` & tile/badge contrast across all 18 themes, mouse/touch swipe + optional D-Pad, keyboard Replay controls, `ErrorBoundary`-protected lazy views, and dialog focus traps with focus restoration.
 - **Customization & PWA**: 18 curated themes (8 Light, 10 Dark), tile skins (`Numbers`, `2ⁿ Exponents`, `Periodic Elements`, `Cosmic`), JSON backup import/export, Web Audio effects, 12 achievements, and installable PWA shell.
 
@@ -90,6 +90,7 @@ npm run test:browser  # Run headless browser smoke checks against dist/
 │   │   ├── http.ts                 # Same-origin CSRF, JSON limits & prototype stripping
 │   │   ├── httpAndRateLimit.test.ts# CSRF, payload limit & distributed rate-limit tests
 │   │   ├── rateLimit.ts            # Per-IP memory & Upstash Redis rate limiter
+│   │   ├── replayVerify.ts         # Server-side replay physics, power-up & spawn verifier
 │   │   ├── scoresService.ts        # Shared leaderboard/best-score queries (all grids & modes)
 │   │   └── testHelpers.ts          # Shared mock Req/Res helpers for API tests
 │   ├── auth/
@@ -100,6 +101,7 @@ npm run test:browser  # Run headless browser smoke checks against dist/
 │   │   ├── login.ts                # POST /api/auth/login
 │   │   ├── logout.ts               # POST /api/auth/logout
 │   │   └── me.ts                   # GET /api/auth/me (session & oauthProviders state)
+│   ├── hardcoreSecurity.test.ts    # Penetration, replay-tampering, CSRF & rate-limit tests
 │   ├── health.ts                   # GET /api/health
 │   ├── profile.test.ts             # Profile sync merge, sanitization & concurrency tests
 │   ├── profile.ts                  # GET/POST /api/profile
@@ -107,17 +109,17 @@ npm run test:browser  # Run headless browser smoke checks against dist/
 │   ├── scoresAndStats.test.ts      # Score ceiling, SQLi & stats endpoint tests
 │   └── stats.ts                    # GET/POST /api/stats
 ├── db/
-│   └── schema.sql                  # MySQL / TiDB schema definitions (incl. mode_scores)
+│   └── schema.sql                  # MySQL / TiDB schema (incl. mode_scores & duration_seconds)
 ├── public/
 │   ├── favicon.svg                 # App icon
 │   ├── manifest.webmanifest        # PWA manifest
-│   └── sw.js                       # Offline shell service worker
+│   └── sw.js                       # Offline same-origin shell service worker
 ├── rust/
 │   └── engine/
 │       ├── Cargo.toml              # Dependency-free cdylib config
 │       ├── Cargo.lock
 │       └── src/
-│           └── lib.rs              # #![no_std] move & Expectimax Wasm engine
+│           └── lib.rs              # #![no_std] move, Expectimax & unit-tested Wasm engine
 ├── scripts/
 │   └── browser-smoke.mjs           # Headless CDP smoke & mobile viewport check
 ├── src/
@@ -129,6 +131,7 @@ npm run test:browser  # Run headless browser smoke checks against dist/
 │   │   │   ├── ThemesTab.tsx       # 18-theme gallery & filter tabs
 │   │   │   └── VisualsTab.tsx      # Tile skins, shapes, fonts, audio & high contrast
 │   │   ├── AchievementsModal.tsx   # 12-badge shelf modal
+│   │   ├── AuthShowcasePanel.tsx   # Interactive sign-in mode preview panel
 │   │   ├── BiggestBlockSign.tsx    # Peak tile showcase & live spawn pool
 │   │   ├── Board.tsx               # Touch/pointer grid, status strip & D-Pad
 │   │   ├── CloudAndAuthFlow.test.tsx # Cross-account replay & Gmail handle-lock tests
@@ -152,6 +155,7 @@ npm run test:browser  # Run headless browser smoke checks against dist/
 │   │   ├── useCloudSync.ts         # Cloud profile hydration, replay ownership & stats sync
 │   │   ├── useGame.test.tsx        # Timer, power-up, undo & replay hook tests
 │   │   ├── useGame.ts              # Game state, AI autoplay, Blitz/Duel & input queue
+│   │   ├── useGameKeyboardShortcuts.ts # Global gameplay shortcuts (modal/menu aware)
 │   │   ├── useGameTimers.ts        # Blitz countdown, elapsed timer & expiry handling
 │   │   ├── usePowerUps.test.tsx    # Freeze, Hammer, Swap & moving-lock unit tests
 │   │   ├── usePowerUps.ts          # Arcade Hammer, Swap & Freeze tool state
@@ -172,6 +176,7 @@ npm run test:browser  # Run headless browser smoke checks against dist/
 │   │   ├── contrast.ts             # WCAG luminance, ink & accessible accent helpers
 │   │   ├── dialogA11y.ts           # Shared dialog focus-trap & return-focus hook
 │   │   ├── duel.ts                 # Deterministic Friend Duel seed links
+│   │   ├── engineFuzz.test.ts      # 180-game Wasm/TS parity fuzz & Undo invariant suite
 │   │   ├── gameLogic.test.ts       # Core 4x4/6x6 & progressive mode tests
 │   │   ├── gameLogic.ts            # Pure-TS board rules & fallback engine
 │   │   ├── gameStorage.ts          # Snapshot persistence & memoized replay serialization
@@ -179,6 +184,7 @@ npm run test:browser  # Run headless browser smoke checks against dist/
 │   │   ├── hintAI.test.ts          # Expectimax depth & direction tests
 │   │   ├── hintAI.ts               # Expectimax heuristic AI & Wasm delegation
 │   │   ├── newModes.test.ts        # Fibonacci, Arcade, Blitz, Maze & replay tests
+│   │   ├── oauthErrors.ts          # Safe Map-based OAuth query error mapper
 │   │   ├── replayAndAnalysis.ts    # Replay reconstruction & Top-3 blunders
 │   │   ├── share.ts                # Share card text builder & clipboard helper
 │   │   ├── themes.test.ts          # Theme & settings sanitization tests
@@ -186,7 +192,7 @@ npm run test:browser  # Run headless browser smoke checks against dist/
 │   │   ├── tileColors.test.ts      # Tile tier & post-8192 color scaling tests
 │   │   ├── tileColors.ts           # Tile styles & WCAG luminance contrast helper
 │   │   ├── tileSkins.ts            # Numbers, Exponents, Elements & Cosmic labels
-│   │   ├── wasmEngine.test.ts      # Rust/Wasm vs TypeScript parity & fuzz tests
+│   │   ├── wasmEngine.test.ts      # Rust/Wasm vs TypeScript parity tests
 │   │   └── wasmEngine.ts           # WebAssembly loader & zero-alloc FFI bridge
 │   ├── wasm/
 │   │   └── game2048_engine.wasm    # Precompiled Wasm binary bundled by Vite

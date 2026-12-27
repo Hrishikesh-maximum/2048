@@ -130,6 +130,7 @@ export interface SanitizedCloudProfile {
   achievements: Record<string, string>;
   extraBests: Record<string, number>;
   stats5?: SanitizedStatsEntry;
+  modeStats?: Record<string, SanitizedStatsEntry>;
 }
 
 const VALID_ACHIEVEMENT_KEYS = new Set([
@@ -273,11 +274,14 @@ function sanitizeSettingsSnapshot(raw: unknown): Record<string, unknown> | undef
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-function sanitizeStats5(raw: unknown): SanitizedStatsEntry | undefined {
+const MODE_STAT_KEY_REGEX =
+  /^(4|5|6):(progressive|classic|fibonacci|arcade|blitz|maze)$/;
+
+function sanitizeStatsEntry(raw: unknown): SanitizedStatsEntry | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const obj = raw as Record<string, unknown>;
   const clampInt = (v: unknown, max: number) =>
-    typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max ? Math.floor(v) : 0;
+    typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.min(max, Math.floor(v)) : 0;
 
   return {
     gamesPlayed: clampInt(obj.gamesPlayed, 1_000_000),
@@ -296,15 +300,52 @@ function sanitizeStats5(raw: unknown): SanitizedStatsEntry | undefined {
   };
 }
 
+function sanitizeModeStatsMap(raw: unknown): Record<string, SanitizedStatsEntry> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out: Record<string, SanitizedStatsEntry> = {};
+  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (DANGEROUS_KEYS.has(key) || !MODE_STAT_KEY_REGEX.test(key)) continue;
+    const entry = sanitizeStatsEntry(val);
+    if (entry) {
+      out[key] = entry;
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function mergeSingleStatEntry(
+  a: SanitizedStatsEntry | undefined,
+  b: SanitizedStatsEntry | undefined
+): SanitizedStatsEntry | undefined {
+  if (!a) return b;
+  if (!b) return a;
+  return {
+    gamesPlayed: Math.max(a.gamesPlayed, b.gamesPlayed),
+    wins2048: Math.max(a.wins2048, b.wins2048),
+    fastestWinSeconds:
+      a.fastestWinSeconds === null
+        ? b.fastestWinSeconds
+        : b.fastestWinSeconds === null
+        ? a.fastestWinSeconds
+        : Math.min(a.fastestWinSeconds, b.fastestWinSeconds),
+    totalScore: Math.max(a.totalScore, b.totalScore),
+    totalMoves: Math.max(a.totalMoves, b.totalMoves),
+    bestScore: Math.max(a.bestScore, b.bestScore),
+    biggestTile: Math.max(a.biggestTile, b.biggestTile),
+  };
+}
+
 function sanitizeProfilePayload(raw: unknown): SanitizedCloudProfile {
   const obj = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
   const settings = sanitizeSettingsSnapshot(obj.settings);
-  const stats5 = sanitizeStats5(obj.stats5);
+  const stats5 = sanitizeStatsEntry(obj.stats5);
+  const modeStats = sanitizeModeStatsMap(obj.modeStats);
   return {
     ...(settings ? { settings } : {}),
     achievements: sanitizeAchievements(obj.achievements),
     extraBests: sanitizeExtraBests(obj.extraBests),
     ...(stats5 ? { stats5 } : {}),
+    ...(modeStats ? { modeStats } : {}),
   };
 }
 
@@ -332,31 +373,25 @@ function mergeProfiles(
   }
   const boundedExtraBests = pruneExtraBests(mergedExtraBests);
 
-  const a = existing.stats5;
-  const b = incoming.stats5;
-  const mergedStats5: SanitizedStatsEntry | undefined =
-    a && b
-      ? {
-          gamesPlayed: Math.max(a.gamesPlayed, b.gamesPlayed),
-          wins2048: Math.max(a.wins2048, b.wins2048),
-          fastestWinSeconds:
-            a.fastestWinSeconds === null
-              ? b.fastestWinSeconds
-              : b.fastestWinSeconds === null
-              ? a.fastestWinSeconds
-              : Math.min(a.fastestWinSeconds, b.fastestWinSeconds),
-          totalScore: Math.max(a.totalScore, b.totalScore),
-          totalMoves: Math.max(a.totalMoves, b.totalMoves),
-          bestScore: Math.max(a.bestScore, b.bestScore),
-          biggestTile: Math.max(a.biggestTile, b.biggestTile),
-        }
-      : b ?? a;
+  const mergedStats5 = mergeSingleStatEntry(existing.stats5, incoming.stats5);
+
+  const mergedModeStats: Record<string, SanitizedStatsEntry> = {};
+  const allModeKeys = new Set([
+    ...Object.keys(existing.modeStats ?? {}),
+    ...Object.keys(incoming.modeStats ?? {}),
+  ]);
+  for (const key of allModeKeys) {
+    if (DANGEROUS_KEYS.has(key) || !MODE_STAT_KEY_REGEX.test(key)) continue;
+    const mergedEntry = mergeSingleStatEntry(existing.modeStats?.[key], incoming.modeStats?.[key]);
+    if (mergedEntry) mergedModeStats[key] = mergedEntry;
+  }
 
   return {
     settings: incoming.settings ?? existing.settings,
     achievements: mergedAchievements,
     extraBests: boundedExtraBests,
     ...(mergedStats5 ? { stats5: mergedStats5 } : {}),
+    ...(Object.keys(mergedModeStats).length > 0 ? { modeStats: mergedModeStats } : {}),
   };
 }
 

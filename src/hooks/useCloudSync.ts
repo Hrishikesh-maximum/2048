@@ -1,5 +1,13 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import type { BestReplayRecord, GridSize, PlayerStatsMap, Tile } from '../types/game';
+import type {
+  BestReplayRecord,
+  CompactTileSnapshot,
+  GridSize,
+  ModeStats,
+  PlayerStatsMap,
+  ReplayEvent,
+  Tile,
+} from '../types/game';
 import type { AuthUser, LeaderboardEntry, LeaderboardMode, UserBestScores } from '../types/auth';
 import type { AppSettings } from '../types/settings';
 import {
@@ -20,6 +28,7 @@ interface UseCloudSyncOptions {
   settings: AppSettings;
   unlockedAchievements: Record<string, string>;
   stats: PlayerStatsMap;
+  modeStats?: Record<string, ModeStats>;
   bestScore: number;
   bestReplay: BestReplayRecord | null;
   gridSize: GridSize;
@@ -31,6 +40,8 @@ interface UseCloudSyncOptions {
   gameTiles: Tile[];
   gameMoves: number;
   gameElapsedSeconds: number;
+  gameInitialTiles?: CompactTileSnapshot[];
+  gameReplayEvents?: ReplayEvent[];
   isDaily: boolean;
   mergeRemoteBestScores: (
     best4: number,
@@ -65,6 +76,7 @@ export function useCloudSync({
   settings,
   unlockedAchievements,
   stats,
+  modeStats,
   bestScore,
   bestReplay,
   gridSize,
@@ -76,6 +88,8 @@ export function useCloudSync({
   gameTiles,
   gameMoves,
   gameElapsedSeconds,
+  gameInitialTiles,
+  gameReplayEvents,
   isDaily,
   mergeRemoteBestScores,
   mergeRemoteStats,
@@ -83,6 +97,7 @@ export function useCloudSync({
 }: UseCloudSyncOptions) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [hydratedUserId, setHydratedUserId] = useState<number | null>(null);
+  const [statsHydratedUserId, setStatsHydratedUserId] = useState<number | null>(null);
   const [googleOAuthEnabled, setGoogleOAuthEnabled] = useState<boolean>(() =>
     Boolean((import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim())
   );
@@ -193,6 +208,7 @@ export function useCloudSync({
       if (res.user) {
         signingOutSeqRef.current = null;
         setHydratedUserId(null);
+        setStatsHydratedUserId(null);
         userRef.current = res.user;
         setUser(res.user);
         if (res.bestScores) {
@@ -207,8 +223,11 @@ export function useCloudSync({
           fetchCloudProfile(),
         ]);
         if (cancelled || seq !== activeLoginSeqRef.current) return;
-        if (statsRes.ok && statsRes.stats) {
-          mergeRemoteStats(statsRes.stats);
+        if (statsRes.ok) {
+          if (statsRes.stats) {
+            mergeRemoteStats(statsRes.stats);
+          }
+          setStatsHydratedUserId(res.user.id);
         }
         if (profileRes.ok) {
           if (profileRes.profile) {
@@ -219,6 +238,7 @@ export function useCloudSync({
         void reconcileBestReplayOnAuth(res.bestScores, res.user.id, seq);
       } else {
         setHydratedUserId(null);
+        setStatsHydratedUserId(null);
       }
     });
     return () => {
@@ -253,6 +273,19 @@ export function useCloudSync({
         ...(activeLeaderboardMode === 'blitz'
           ? { durationSeconds: Math.max(0, Math.floor(gameElapsedSeconds)) }
           : {}),
+        ...(isDaily &&
+        gameInitialTiles &&
+        gameInitialTiles.length > 0 &&
+        gameReplayEvents &&
+        gameReplayEvents.length === gameMoves &&
+        gameReplayEvents.length <= 1500
+          ? {
+              replay: {
+                initialTiles: gameInitialTiles,
+                replayEvents: gameReplayEvents,
+              },
+            }
+          : {}),
       }).then((res) => {
         if (res.ok) {
           lastSyncedRef.current = {
@@ -275,6 +308,8 @@ export function useCloudSync({
     gameTiles,
     gameMoves,
     gameElapsedSeconds,
+    gameInitialTiles,
+    gameReplayEvents,
     gridSize,
     activeLeaderboardMode,
     isDaily,
@@ -282,9 +317,9 @@ export function useCloudSync({
     refreshLeaderboard,
   ]);
 
-  // Debounced sync of active grid personal stats (4x4, 5x5, 6x6)
+  // Debounced sync of active grid personal stats (gated on completed initial fetch so offline loads never clobber cloud)
   useEffect(() => {
-    if (!user) return;
+    if (!user || statsHydratedUserId !== user.id) return;
     const currentStats = stats[gridSize];
     if (!currentStats || (currentStats.gamesPlayed === 0 && currentStats.bestScore === 0)) return;
 
@@ -293,9 +328,9 @@ export function useCloudSync({
     }, 1000);
 
     return () => clearTimeout(timer);
-  }, [user, stats, gridSize]);
+  }, [user, statsHydratedUserId, stats, gridSize]);
 
-  // Debounced cloud sync of Settings & Achievements (authoritative mode bests/stats live in score tables)
+  // Debounced cloud sync of Settings, Achievements, Extra Bests & Mode Stats
   useEffect(() => {
     if (!user || hydratedUserId !== user.id) return;
     const timer = setTimeout(() => {
@@ -303,17 +338,19 @@ export function useCloudSync({
         settings: settings as unknown as Record<string, unknown>,
         achievements: unlockedAchievements,
         extraBests: collectExtraModeBests(),
+        ...(modeStats && Object.keys(modeStats).length > 0 ? { modeStats } : {}),
       });
     }, 1500);
 
     return () => clearTimeout(timer);
-  }, [user, hydratedUserId, settings, unlockedAchievements, bestScore]);
+  }, [user, hydratedUserId, settings, unlockedAchievements, modeStats, bestScore]);
 
   const handleLoginSuccess = useCallback(
     async (loggedInUser: AuthUser, remoteBests: UserBestScores) => {
       const seq = ++activeLoginSeqRef.current;
       signingOutSeqRef.current = null;
       setHydratedUserId(null);
+      setStatsHydratedUserId(null);
       userRef.current = loggedInUser;
       setUser(loggedInUser);
       mergeRemoteBestScores(
@@ -332,8 +369,11 @@ export function useCloudSync({
         fetchCloudProfile(),
       ]);
       if (seq !== activeLoginSeqRef.current) return;
-      if (statsRes.ok && statsRes.stats) {
-        mergeRemoteStats(statsRes.stats);
+      if (statsRes.ok) {
+        if (statsRes.stats) {
+          mergeRemoteStats(statsRes.stats);
+        }
+        setStatsHydratedUserId(loggedInUser.id);
       }
       if (profileRes.ok) {
         if (profileRes.profile) {
@@ -357,6 +397,7 @@ export function useCloudSync({
     const signOutSeq = ++activeLoginSeqRef.current;
     signingOutSeqRef.current = signOutSeq;
     setHydratedUserId(null);
+    setStatsHydratedUserId(null);
     if (userRef.current) {
       await logoutSession();
       if (activeLoginSeqRef.current === signOutSeq) {

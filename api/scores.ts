@@ -15,6 +15,7 @@ import {
   verifySameOrigin,
 } from './_lib/http.js';
 import { enforceDistributedRateLimit } from './_lib/rateLimit.js';
+import { verifySubmittedReplay } from './_lib/replayVerify.js';
 import { fetchUserBestScores } from './_lib/scoresService.js';
 
 interface LeaderboardRow extends RowDataPacket {
@@ -23,6 +24,7 @@ interface LeaderboardRow extends RowDataPacket {
   best_score: number;
   biggest_tile: number;
   moves: number;
+  duration_seconds?: number | null;
   updated_at: Date;
 }
 
@@ -97,11 +99,13 @@ function isPowerOfTwo(n: number): boolean {
   return Number.isSafeInteger(n) && n >= 2 && Number.isInteger(Math.log2(n));
 }
 
-function isValidTileForMode(tile: number, mode: ApiScoreMode): boolean {
+function isValidTileForMode(tile: number, mode: ApiScoreMode, gridSize: 4 | 5 | 6): boolean {
   if (mode === 'fibonacci') {
-    return Number.isSafeInteger(tile) && VALID_FIBONACCI_TILES.has(tile);
+    const maxFib = gridSize === 4 ? 10946 : gridSize === 5 ? 832040 : 134_217_728;
+    return Number.isSafeInteger(tile) && tile <= maxFib && VALID_FIBONACCI_TILES.has(tile);
   }
-  return isPowerOfTwo(tile);
+  const maxPow2 = gridSize === 4 ? 131_072 : 134_217_728;
+  return tile <= maxPow2 && isPowerOfTwo(tile);
 }
 
 function getMinimumMovesForTile(tile: number, mode: ApiScoreMode): number {
@@ -209,7 +213,7 @@ export default async function handler(
 
       if (usesNormalizedModeTable(gridSize, mode)) {
         const [modeRows] = await pool.execute<LeaderboardRow[]>(
-          `SELECT m.user_id, u.display_name, m.best_score, m.biggest_tile, m.moves, m.updated_at
+          `SELECT m.user_id, u.display_name, m.best_score, m.biggest_tile, m.moves, m.duration_seconds, m.updated_at
            FROM mode_scores m
            INNER JOIN users u ON u.id = m.user_id
            WHERE m.mode = ? AND m.grid_size = ? AND m.challenge_date = ? AND m.best_score > 0
@@ -249,6 +253,9 @@ export default async function handler(
         bestScore: row.best_score,
         biggestTile: row.biggest_tile,
         moves: row.moves,
+        ...(mode === 'blitz' && typeof row.duration_seconds === 'number'
+          ? { durationSeconds: Number(row.duration_seconds) }
+          : {}),
         isCurrentUser: Boolean(session && row.user_id === session.userId),
       }));
 
@@ -296,10 +303,11 @@ export default async function handler(
       biggestTile?: unknown;
       moves?: unknown;
       durationSeconds?: unknown;
+      replay?: unknown;
     };
 
     try {
-      body = await readJsonBody(req);
+      body = await readJsonBody(req, 64 * 1024);
     } catch (err) {
       const isTooLarge = err instanceof Error && err.message === 'PAYLOAD_TOO_LARGE';
       sendJson(res, isTooLarge ? 413 : 400, {
@@ -340,7 +348,7 @@ export default async function handler(
       (biggestTile >= 8 && score < biggestTile) ||
       !Number.isFinite(biggestTile) ||
       biggestTile > 134_217_728 ||
-      !isValidTileForMode(biggestTile, mode) ||
+      !isValidTileForMode(biggestTile, mode, gridSize) ||
       !Number.isFinite(moves) ||
       moves < 0 ||
       moves > (mode === 'blitz' ? 25_000 : 1_000_000) ||
@@ -348,8 +356,21 @@ export default async function handler(
         (!Number.isFinite(durationSeconds) ||
           durationSeconds! < 0 ||
           durationSeconds! > (mode === 'blitz' ? 1800 : 1_000_000))) ||
+      (mode === 'blitz' &&
+        hasDuration &&
+        moves > Math.max(25, durationSeconds! * 25 + 15)) ||
       moves < getMinimumMovesForTile(biggestTile, mode) ||
-      score > getMaxScoreForSubmission(moves, biggestTile, mode)
+      score > getMaxScoreForSubmission(moves, biggestTile, mode) ||
+      (body.replay !== undefined &&
+        !verifySubmittedReplay({
+          rawReplay: body.replay,
+          gridSize,
+          mode,
+          dailyDate,
+          claimedScore: score,
+          claimedBiggestTile: biggestTile,
+          claimedMoves: moves,
+        }))
     ) {
       sendJson(res, 400, { ok: false, error: 'Invalid score submission data.' });
       return;
@@ -368,10 +389,13 @@ export default async function handler(
       }
 
       if (usesNormalizedModeTable(gridSize, mode)) {
+        const persistedDuration =
+          mode === 'blitz' && hasDuration && durationSeconds !== undefined ? durationSeconds : null;
         await pool.execute<ResultSetHeader>(
-          `INSERT INTO mode_scores (user_id, mode, grid_size, challenge_date, best_score, biggest_tile, moves)
-           VALUES (?, ?, ?, ?, ?, ?, ?)
+          `INSERT INTO mode_scores (user_id, mode, grid_size, challenge_date, best_score, biggest_tile, moves, duration_seconds)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
            ON DUPLICATE KEY UPDATE
+             duration_seconds = IF(VALUES(best_score) > best_score, VALUES(duration_seconds), duration_seconds),
              moves = IF(VALUES(best_score) > best_score, VALUES(moves), moves),
              biggest_tile = GREATEST(biggest_tile, VALUES(biggest_tile)),
              best_score = GREATEST(best_score, VALUES(best_score))`,
@@ -383,6 +407,7 @@ export default async function handler(
             score,
             biggestTile,
             moves,
+            persistedDuration,
           ]
         );
       } else if (mode === 'daily') {

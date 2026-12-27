@@ -320,7 +320,8 @@ export async function readJsonBody<T = Record<string, unknown>>(
           finish(() => reject(new Error('INVALID_JSON')));
           return;
         }
-        finish(() => resolve(stripDangerousKeys(parsed as Record<string, unknown>) as T));
+        const clean = stripDangerousKeys(parsed as Record<string, unknown>) as T;
+        finish(() => resolve(clean));
       } catch {
         finish(() => reject(new Error('INVALID_JSON')));
       }

@@ -181,6 +181,64 @@ describe('/api/profile Persistence, Concurrency & Sanitization', () => {
       );
       expect(getRes.getStatus()).toBe(200);
       expect(getRes.getJson().profile.extraBests).toEqual(post2.getJson().profile.extraBests);
+
+      // Sanitizes & monotonically merges modeStats while rejecting invalid mode keys
+      const modeStatsPost1 = createMockResponse();
+      await profileHandler(
+        createJsonPostReq(
+          {
+            modeStats: {
+              '4:blitz': {
+                gamesPlayed: 5,
+                wins2048: 1,
+                fastestWinSeconds: 85,
+                totalScore: 22000,
+                totalMoves: 400,
+                bestScore: 8400,
+                biggestTile: 2048,
+              },
+              '9:invalid': { gamesPlayed: 99, wins2048: 9, fastestWinSeconds: 1, totalScore: 1, totalMoves: 1, bestScore: 1, biggestTile: 2048 },
+            },
+          },
+          '198.51.102.23',
+          user2Cookie
+        ),
+        modeStatsPost1.res
+      );
+      expect(modeStatsPost1.getStatus()).toBe(200);
+      expect(modeStatsPost1.getJson().profile.modeStats['9:invalid']).toBeUndefined();
+
+      const modeStatsPost2 = createMockResponse();
+      await profileHandler(
+        createJsonPostReq(
+          {
+            modeStats: {
+              '4:blitz': {
+                gamesPlayed: 3,
+                wins2048: 2,
+                fastestWinSeconds: 120,
+                totalScore: 10000,
+                totalMoves: 200,
+                bestScore: 9200,
+                biggestTile: 2048,
+              },
+            },
+          },
+          '198.51.102.24',
+          user2Cookie
+        ),
+        modeStatsPost2.res
+      );
+      expect(modeStatsPost2.getStatus()).toBe(200);
+      expect(modeStatsPost2.getJson().profile.modeStats['4:blitz']).toEqual({
+        gamesPlayed: 5,
+        wins2048: 2,
+        fastestWinSeconds: 85,
+        totalScore: 22000,
+        totalMoves: 400,
+        bestScore: 9200,
+        biggestTile: 2048,
+      });
     } finally {
       vi.doUnmock('./_lib/db.js');
       vi.resetModules();

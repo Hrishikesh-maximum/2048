@@ -117,7 +117,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="w-9 h-9 inline-flex items-center justify-center rounded-lg hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
+            className="min-w-11 min-h-11 sm:min-w-9 sm:min-h-9 sm:w-9 sm:h-9 inline-flex items-center justify-center rounded-lg hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
             style={{ color: 'var(--text-muted)' }}
             aria-label="Close highscores"
           >
@@ -133,8 +133,9 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
               <button
                 key={id}
                 type="button"
+                aria-pressed={active}
                 onClick={() => setSelectedMode(id)}
-                className="flex-1 min-w-[74px] py-1.5 px-2 rounded-md text-xs font-medium transition-colors cursor-pointer"
+                className="flex-1 min-w-[74px] min-h-11 sm:min-h-0 py-1.5 px-2 rounded-md text-xs font-medium transition-colors cursor-pointer"
                 style={
                   active
                     ? { backgroundColor: 'var(--text-primary)', color: 'var(--bg-page)' }
@@ -157,8 +158,9 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                   <button
                     key={size}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => setSelectedGrid(size)}
-                    className="px-2.5 sm:px-3 py-1 rounded-md text-xs font-medium tabular-nums transition-colors cursor-pointer"
+                    className="px-2.5 sm:px-3 min-h-11 sm:min-h-0 py-1 rounded-md text-xs font-medium tabular-nums transition-colors cursor-pointer"
                     style={
                       active
                         ? { backgroundColor: 'var(--surface-card)', color: 'var(--text-primary)' }
@@ -239,6 +241,9 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                     </p>
                     <p className="text-[11px] tabular-nums truncate" style={{ color: 'var(--text-muted)' }}>
                       {entry.moves} moves
+                      {selectedMode === 'blitz' && typeof entry.durationSeconds === 'number'
+                        ? ` · ${entry.durationSeconds}s`
+                        : ''}
                     </p>
                   </div>
                 </div>

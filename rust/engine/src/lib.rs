@@ -1046,3 +1046,87 @@ pub extern "C" fn wasm_score_candidates(
 
     cand_count as u32
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    // Serialize access to shared static IO across concurrent cargo test threads.
+    static TEST_IO_LOCK: Mutex<()> = Mutex::new(());
+
+    fn set_input_tiles(tiles: &[(u32, u8, u8, u8)]) {
+        let io = unsafe { &mut *IO.0.get() };
+        for (i, &(v, r, c, f)) in tiles.iter().enumerate() {
+            io.in_values[i] = v;
+            io.in_rows[i] = r;
+            io.in_cols[i] = c;
+            io.in_flags[i] = f;
+        }
+    }
+
+    #[test]
+    fn merges_and_respects_maze_walls_and_frozen_thaw() {
+        let _guard = TEST_IO_LOCK.lock().expect("lock test IO");
+        // Blocked cell at (0, 1) prevents (0, 2) from merging with (0, 0) when sliding LEFT
+        set_input_tiles(&[(4, 0, 0, 0), (4, 0, 2, 0)]);
+        let blocked_lo = 1u32 << 1; // row 0, col 1
+        let out_len = wasm_move_board(2, DIR_LEFT, 4, 5, blocked_lo, 0);
+        let io = unsafe { &*IO.0.get() };
+        assert_eq!(out_len, 2);
+        assert_eq!(io.out_meta[1], 0); // has_moved = 0 because wall stops tile at col 2
+
+        // Frozen tile stays pinned while adjacent 2+2 merge thaws it and applies 2x multiplier
+        set_input_tiles(&[
+            (2, 0, 0, FLAG_MULTIPLIER_2X),
+            (2, 0, 1, 0),
+            (8, 1, 0, FLAG_FROZEN),
+        ]);
+        let out2 = wasm_move_board(3, DIR_LEFT, 4, 3, 0, 0);
+        let io = unsafe { &*IO.0.get() };
+        assert_eq!(out2, 2);
+        assert_eq!(io.out_meta[1], 1); // has_moved = 1
+        assert_eq!(io.out_meta[2], 8); // (2+2)*2 = 8 points
+        // Frozen (8) at (1,0) is adjacent to merged (4) at (0,0), so FLAG_FROZEN is cleared
+        let thawed = (0..out2 as usize)
+            .find(|&idx| io.out_values[idx] == 8)
+            .expect("frozen 8 tile present");
+        assert_eq!(io.out_flags[thawed] & FLAG_FROZEN, 0);
+    }
+
+    #[test]
+    fn fibonacci_rules_and_can_make_move() {
+        let _guard = TEST_IO_LOCK.lock().expect("lock test IO");
+        set_input_tiles(&[(2, 0, 0, 0), (2, 0, 1, 0), (1, 1, 0, 0), (2, 1, 1, 0)]);
+        let out = wasm_move_board(4, DIR_LEFT, 4, MODE_FIBONACCI, 0, 0);
+        let io = unsafe { &*IO.0.get() };
+        assert_eq!(out, 3);
+        assert_eq!(io.out_meta[2], 3); // 1+2=3 merges, 2+2 does not merge
+
+        // Full 4x4 non-mergeable classic board returns 0 from wasm_can_make_any_move
+        let mut idx = 0;
+        let io_mut = unsafe { &mut *IO.0.get() };
+        for r in 0..4u8 {
+            for c in 0..4u8 {
+                io_mut.in_values[idx] = if (r + c) % 2 == 0 { 2 } else { 4 };
+                io_mut.in_rows[idx] = r;
+                io_mut.in_cols[idx] = c;
+                io_mut.in_flags[idx] = 0;
+                idx += 1;
+            }
+        }
+        assert_eq!(wasm_can_make_any_move(16, 4, 0, 0, 0), 0);
+    }
+
+    #[test]
+    fn scores_expectimax_candidates_on_5x5() {
+        let _guard = TEST_IO_LOCK.lock().expect("lock test IO");
+        set_input_tiles(&[(128, 0, 0, 0), (128, 0, 1, 0), (4, 3, 4, 0)]);
+        let count = wasm_score_candidates(3, 5, 0, 2, 0, 0);
+        assert!(count > 0);
+        let io = unsafe { &*IO.0.get() };
+        for i in 1..count as usize {
+            assert!(io.cand_scores[i - 1] >= io.cand_scores[i]);
+        }
+    }
+}

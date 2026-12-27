@@ -181,7 +181,10 @@ export function useGame({
     setSlidingTiles(null);
   }, []);
 
+  const latestSnapshotRef = useRef(gameState);
+
   useEffect(() => {
+    latestSnapshotRef.current = gameState;
     elapsedSecondsRef.current = gameState.elapsedSeconds;
     liveMetaRef.current = {
       timer: gameState.timer,
@@ -190,14 +193,7 @@ export function useGame({
       spawnMode: gameState.spawnMode,
       isEnded: gameState.isGameOver || Boolean(gameState.timeUp),
     };
-  }, [
-    gameState.timer,
-    gameState.elapsedSeconds,
-    gameState.moves,
-    gameState.spawnMode,
-    gameState.isGameOver,
-    gameState.timeUp,
-  ]);
+  }, [gameState]);
 
   useEffect(() => {
     const popupTimers = popupTimerIdsRef.current;
@@ -225,28 +221,33 @@ export function useGame({
     setGameState,
     isMovingRef,
     hapticsEnabled,
+    currentUserIdRef,
     setIsAutoPlaying,
+    onGameOverOrReset,
     onAchievementCheck,
+    onBestReplayCandidate,
   });
 
   const handleMove = useCallback(
     (direction: Direction, fromAutoPlay = false) => {
+      const snap = latestSnapshotRef.current;
+      const snapContinued = snap.hasContinued || autoContinue2048;
       if (isMovingRef.current) {
-        if (!fromAutoPlay && !gameState.isGameOver && !gameState.timeUp && !liveMetaRef.current.isEnded) {
+        if (!fromAutoPlay && !snap.isGameOver && !snap.timeUp && !liveMetaRef.current.isEnded) {
           queuedDirectionRef.current = direction;
         }
         return;
       }
-      if (gameState.isGameOver || gameState.timeUp || liveMetaRef.current.isEnded) return;
-      if (gameState.hasWon && !effectiveHasContinued) return;
+      if (snap.isGameOver || snap.timeUp || liveMetaRef.current.isEnded) return;
+      if (snap.hasWon && !snapContinued) return;
 
-      const size = gameState.gridSize;
+      const size = snap.gridSize;
       const result = moveBoard(
-        gameState.tiles,
+        snap.tiles,
         direction,
         size,
-        gameState.spawnMode,
-        gameState.blockedCells
+        snap.spawnMode,
+        snap.blockedCells
       );
 
       if (!result.hasMoved) {
@@ -306,22 +307,22 @@ export function useGame({
 
       // Blitz time bonus on 64+ merges (applied & toasted only when move commits)
       const timeBonusSec =
-        gameState.spawnMode === 'blitz' && result.highestMergedTile >= 64
+        snap.spawnMode === 'blitz' && result.highestMergedTile >= 64
           ? getBlitzTimeBonusSec(result.highestMergedTile)
           : 0;
 
       const previousStateSnapshot: SavedGameState = {
-        tiles: gameState.tiles,
-        score: gameState.score,
-        moves: gameState.moves,
-        powerUps: gameState.powerUps,
-        freezeActive: gameState.freezeActive,
+        tiles: snap.tiles,
+        score: snap.score,
+        moves: snap.moves,
+        powerUps: snap.powerUps,
+        freezeActive: snap.freezeActive,
         ...(timeBonusSec > 0 ? { blitzBonusSec: timeBonusSec } : {}),
       };
 
-      const newScore = gameState.score + totalTurnScore;
-      const newMoves = gameState.moves + 1;
-      const runOwnerUserId = gameState.ownerUserId ?? currentUserIdRef?.current;
+      const newScore = snap.score + totalTurnScore;
+      const newMoves = snap.moves + 1;
+      const runOwnerUserId = snap.ownerUserId ?? currentUserIdRef?.current;
       const moveDelayMs = fromAutoPlay
         ? autoPlaySpeed === 'turbo'
           ? 35
@@ -355,9 +356,9 @@ export function useGame({
           blitzToastTimerRef.current = setTimeout(() => setBlitzBonusSec(null), 1100);
         }
 
-        let nextRngState = gameState.rngState;
+        let nextRngState = snap.rngState;
         const rng =
-          gameState.playMode === 'daily' || gameState.playMode === 'duel'
+          snap.playMode === 'daily' || snap.playMode === 'duel'
             ? () => {
                 const [val, next] = nextSeededRandom(nextRngState);
                 nextRngState = next;
@@ -365,34 +366,34 @@ export function useGame({
               }
             : Math.random;
 
-        const spawnedTile = gameState.freezeActive
+        const spawnedTile = snap.freezeActive
           ? null
           : spawnRandomTile(
               result.tiles,
               size,
-              gameState.spawnMode,
+              snap.spawnMode,
               rng,
               newMoves,
-              gameState.blockedCells
+              snap.blockedCells
             );
         const updatedTiles = spawnedTile ? [...result.tiles, spawnedTile] : result.tiles;
 
         const biggestTile = updatedTiles.reduce((max, t) => Math.max(max, t.value), 1);
         const won =
-          !gameState.hasWon &&
-          !gameState.hasContinued &&
-          hasWinningTile(updatedTiles, gameState.spawnMode);
+          !snap.hasWon &&
+          !snap.hasContinued &&
+          hasWinningTile(updatedTiles, snap.spawnMode);
         const gameOver = !canMakeAnyMove(
           updatedTiles,
           size,
-          gameState.spawnMode,
-          gameState.blockedCells
+          snap.spawnMode,
+          snap.blockedCells
         );
 
-        let nextPowerUps = gameState.powerUps;
-        let nextMilestoneMax = gameState.powerUpMilestoneMax;
+        let nextPowerUps = snap.powerUps;
+        let nextMilestoneMax = snap.powerUpMilestoneMax;
         if (
-          gameState.spawnMode === 'arcade' &&
+          snap.spawnMode === 'arcade' &&
           biggestTile >= 128 &&
           biggestTile > nextMilestoneMax
         ) {
@@ -425,14 +426,14 @@ export function useGame({
             : {}),
           scoreAfter: newScore,
         };
-        const updatedEvents = [...gameState.replayEvents.slice(-1499), nextReplayEvent];
+        const updatedEvents = [...snap.replayEvents.slice(-1499), nextReplayEvent];
 
         if (won) {
           soundManager.playWin();
           if (hapticsEnabled) triggerHaptic('win');
           if (confettiEnabled && animationsEnabled) launchVictoryConfetti();
-          if (!gameState.winRecorded && gameState.playMode !== 'duel') {
-            onWin2048?.(size, currentElapsed, newScore, biggestTile, gameState.spawnMode);
+          if (!snap.winRecorded && snap.playMode !== 'duel') {
+            onWin2048?.(size, currentElapsed, newScore, biggestTile, snap.spawnMode);
           }
           onBestReplayCandidate?.({
             score: newScore,
@@ -440,9 +441,9 @@ export function useGame({
             moves: newMoves,
             timerSeconds: currentElapsed,
             gridSize: size,
-            spawnMode: gameState.spawnMode,
-            blockedCells: gameState.blockedCells,
-            initialTiles: gameState.initialTiles,
+            spawnMode: snap.spawnMode,
+            blockedCells: snap.blockedCells,
+            initialTiles: snap.initialTiles,
             replayEvents: updatedEvents,
             recordedAt: new Date().toISOString(),
             ...(runOwnerUserId !== undefined ? { ownerUserId: runOwnerUserId } : {}),
@@ -454,8 +455,8 @@ export function useGame({
           soundManager.playGameOver();
           if (hapticsEnabled) triggerHaptic('gameover');
           setIsAutoPlaying(false);
-          if (gameState.playMode !== 'duel') {
-            onGameOverOrReset?.(size, newScore, biggestTile, newMoves, gameState.spawnMode);
+          if (snap.playMode !== 'duel') {
+            onGameOverOrReset?.(size, newScore, biggestTile, newMoves, snap.spawnMode);
           }
           onBestReplayCandidate?.({
             score: newScore,
@@ -463,43 +464,43 @@ export function useGame({
             moves: newMoves,
             timerSeconds: currentElapsed,
             gridSize: size,
-            spawnMode: gameState.spawnMode,
-            blockedCells: gameState.blockedCells,
-            initialTiles: gameState.initialTiles,
+            spawnMode: snap.spawnMode,
+            blockedCells: snap.blockedCells,
+            initialTiles: snap.initialTiles,
             replayEvents: updatedEvents,
             recordedAt: new Date().toISOString(),
             ...(runOwnerUserId !== undefined ? { ownerUserId: runOwnerUserId } : {}),
           });
-        } else if (newScore > gameState.bestScore && newMoves >= 4) {
+        } else if (newScore > snap.bestScore && newMoves >= 4) {
           onBestReplayCandidate?.({
             score: newScore,
             biggestTile,
             moves: newMoves,
             timerSeconds: currentElapsed,
             gridSize: size,
-            spawnMode: gameState.spawnMode,
-            blockedCells: gameState.blockedCells,
-            initialTiles: gameState.initialTiles,
+            spawnMode: snap.spawnMode,
+            blockedCells: snap.blockedCells,
+            initialTiles: snap.initialTiles,
             replayEvents: updatedEvents,
             recordedAt: new Date().toISOString(),
             ...(runOwnerUserId !== undefined ? { ownerUserId: runOwnerUserId } : {}),
           });
         }
 
-        if (gameState.playMode !== 'duel') {
-          onProgress?.(size, newScore, biggestTile, gameState.spawnMode);
+        if (snap.playMode !== 'duel') {
+          onProgress?.(size, newScore, biggestTile, snap.spawnMode);
         }
 
         onAchievementCheck?.({
           biggestTile,
           score: newScore,
           gridSize: size,
-          spawnMode: gameState.spawnMode,
-          playMode: gameState.playMode,
+          spawnMode: snap.spawnMode,
+          playMode: snap.playMode,
           timerSeconds: currentElapsed,
-          undosUsed: gameState.undosUsed,
-          hintsUsed: gameState.hintsUsed,
-          hasWon: won || gameState.hasWon,
+          undosUsed: snap.undosUsed,
+          hintsUsed: snap.hintsUsed,
+          hasWon: won || snap.hasWon,
           isGameOver: gameOver,
         });
 
@@ -508,8 +509,8 @@ export function useGame({
             prev.isGameOver ||
             prev.timeUp ||
             prev.gridSize !== size ||
-            prev.spawnMode !== gameState.spawnMode ||
-            prev.playMode !== gameState.playMode
+            prev.spawnMode !== snap.spawnMode ||
+            prev.playMode !== snap.playMode
           ) {
             return prev;
           }
@@ -541,8 +542,6 @@ export function useGame({
       }, moveDelayMs);
     },
     [
-      gameState,
-      effectiveHasContinued,
       hapticsEnabled,
       animationsEnabled,
       animationSpeed,
@@ -583,7 +582,7 @@ export function useGame({
   });
 
   // Persist immediately on gameplay/state mutations, throttle timer-only ticks to every 5s, and flush on hide
-  const lastStructuralPersistRef = useRef<{
+  const prevPersistRef = useRef<{
     tiles: Tile[];
     moves: number;
     score: number;
@@ -598,14 +597,9 @@ export function useGame({
     spawnMode: SpawnMode;
     playMode: GameState['playMode'];
   } | null>(null);
-  const latestSnapshotRef = useRef(gameState);
 
   useEffect(() => {
-    latestSnapshotRef.current = gameState;
-  }, [gameState]);
-
-  useEffect(() => {
-    const prev = lastStructuralPersistRef.current;
+    const prev = prevPersistRef.current;
     const structuralChanged =
       !prev ||
       prev.tiles !== gameState.tiles ||
@@ -626,7 +620,7 @@ export function useGame({
       return;
     }
 
-    lastStructuralPersistRef.current = {
+    prevPersistRef.current = {
       tiles: gameState.tiles,
       moves: gameState.moves,
       score: gameState.score,

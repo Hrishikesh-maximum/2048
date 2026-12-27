@@ -249,16 +249,18 @@ async function main() {
         const dialog = document.querySelector('[role="dialog"]');
         const text = dialog ? dialog.innerText : '';
         const closeBtn = dialog ? dialog.querySelector('button[aria-label^="Close"]') : null;
+        const pressedTabs = dialog ? dialog.querySelectorAll('button[aria-pressed="true"]').length : 0;
         const result = {
           opened: Boolean(dialog),
           has5x5: text.includes('5×5 Board'),
           hasFibonacci: text.includes('Fibonacci'),
+          hasPressedState: pressedTabs >= 2,
         };
         if (closeBtn) closeBtn.click();
         else window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
         return result;
       })()`);
-      if (!lbCheck.opened || !lbCheck.has5x5 || !lbCheck.hasFibonacci) {
+      if (!lbCheck.opened || !lbCheck.has5x5 || !lbCheck.hasFibonacci || !lbCheck.hasPressedState) {
         throw new Error(`Leaderboard UI smoke failed: ${JSON.stringify(lbCheck)}`);
       }
       await new Promise((r) => setTimeout(r, 250));

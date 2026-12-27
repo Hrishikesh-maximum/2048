@@ -92,6 +92,7 @@ CREATE TABLE IF NOT EXISTS mode_scores (
   best_score INT UNSIGNED NOT NULL DEFAULT 0,
   biggest_tile INT UNSIGNED NOT NULL DEFAULT 2,
   moves INT UNSIGNED NOT NULL DEFAULT 0,
+  duration_seconds INT UNSIGNED NULL,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   UNIQUE KEY uq_mode_score (user_id, mode, grid_size, challenge_date),
   INDEX idx_mode_grid_score (mode, grid_size, challenge_date, best_score DESC),

@@ -178,6 +178,7 @@ export default async function handler(
       !Number.isFinite(wins2048) ||
       wins2048 < 0 ||
       wins2048 > 1_000_000 ||
+      wins2048 > gamesPlayed + 1 ||
       (fastestWinSeconds !== null &&
         (wins2048 <= 0 ||
           !Number.isFinite(fastestWinSeconds) ||
@@ -190,6 +191,7 @@ export default async function handler(
       !Number.isFinite(totalMoves) ||
       totalMoves < 0 ||
       totalMoves > 100_000_000 ||
+      (wins2048 > 0 && totalMoves < wins2048 * 30) ||
       !Number.isFinite(bestScore) ||
       bestScore < 0 ||
       bestScore > 100_000_000 ||

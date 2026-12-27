@@ -70,7 +70,9 @@ describe('usePowerUps', () => {
     let state = initialState;
     const isMovingRef = { current: initialMoving };
     const setIsAutoPlaying = vi.fn();
+    const onGameOverOrReset = vi.fn();
     const onAchievementCheck = vi.fn();
+    const onBestReplayCandidate = vi.fn();
     let api!: ReturnType<typeof usePowerUps>;
 
     const setGameState: React.Dispatch<React.SetStateAction<GameState>> = (updater) => {
@@ -85,7 +87,9 @@ describe('usePowerUps', () => {
         isMovingRef,
         hapticsEnabled: false,
         setIsAutoPlaying,
+        onGameOverOrReset,
         onAchievementCheck,
+        onBestReplayCandidate,
       });
       return null;
     };
@@ -103,7 +107,9 @@ describe('usePowerUps', () => {
       getApi: () => api,
       isMovingRef,
       setIsAutoPlaying,
+      onGameOverOrReset,
       onAchievementCheck,
+      onBestReplayCandidate,
     };
   }
 
@@ -198,5 +204,49 @@ describe('usePowerUps', () => {
       tilesAfter: serializeTiles(h.getState().tiles),
       scoreAfter: h.getState().score,
     });
+    // Each power-up records an Undo history snapshot matching replayEvents
+    expect(h.getState().history).toHaveLength(3);
+  });
+
+  it('triggers game-over completion callbacks and best-replay telemetry when Swap leaves zero moves', () => {
+    // 4x4 full board where only row 0 cols 0-1 (two 2s) can merge; swapping them locks the entire board
+    const fullValues = [
+      [2, 2, 8, 16],
+      [32, 64, 128, 256],
+      [512, 1024, 4, 8],
+      [16, 32, 64, 128],
+    ];
+    const tiles = fullValues.flatMap((row, r) =>
+      row.map((value, c) => ({ id: `f-${r}-${c}`, value, row: r, col: c }))
+    );
+    const h = mountPowerUps(
+      makeArcadeState({
+        tiles,
+        score: 8800,
+        moves: 75,
+        powerUps: { hammer: 0, swap: 1, freeze: 0 },
+      }),
+      false
+    );
+
+    act(() => {
+      h.getApi().activatePowerUp('swap');
+    });
+    act(() => {
+      h.getApi().handleTileClick('f-0-1');
+    });
+    act(() => {
+      h.getApi().handleTileClick('f-2-2');
+    });
+
+    expect(h.getState().isGameOver).toBe(true);
+    expect(h.onGameOverOrReset).toHaveBeenCalledWith(4, 8800, 1024, 75, 'arcade');
+    expect(h.onBestReplayCandidate).toHaveBeenCalledTimes(1);
+    expect(h.onAchievementCheck).toHaveBeenCalledWith(
+      expect.objectContaining({
+        isGameOver: true,
+        powerUpUsed: true,
+      })
+    );
   });
 });

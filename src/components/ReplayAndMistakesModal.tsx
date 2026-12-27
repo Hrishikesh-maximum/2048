@@ -327,7 +327,7 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="w-9 h-9 inline-flex items-center justify-center rounded-lg hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
+            className="min-w-11 min-h-11 sm:min-w-9 sm:min-h-9 sm:w-9 sm:h-9 inline-flex items-center justify-center rounded-lg hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
             style={{ color: 'var(--text-muted)' }}
             aria-label="Close modal"
           >
@@ -336,11 +336,13 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
         </div>
 
         {/* Mode Tabs */}
-        <div className="surface-raised grid grid-cols-2 gap-1 p-1 rounded-lg mb-3">
+        <div role="tablist" aria-label="Replay views" className="surface-raised grid grid-cols-2 gap-1 p-1 rounded-lg mb-3">
           <button
             type="button"
+            role="tab"
+            aria-selected={tab === 'replay'}
             onClick={() => setTab('replay')}
-            className="flex items-center justify-center gap-1.5 h-8 rounded-md text-xs font-medium transition-colors cursor-pointer"
+            className="flex items-center justify-center gap-1.5 min-h-11 sm:min-h-0 sm:h-8 rounded-md text-xs font-medium transition-colors cursor-pointer"
             style={
               tab === 'replay'
                 ? { backgroundColor: 'var(--text-primary)', color: 'var(--bg-page)' }
@@ -352,11 +354,13 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={tab === 'mistakes'}
             onClick={() => {
               setIsPlaying(false);
               setTab('mistakes');
             }}
-            className="flex items-center justify-center gap-1.5 h-8 rounded-md text-xs font-medium transition-colors cursor-pointer"
+            className="flex items-center justify-center gap-1.5 min-h-11 sm:min-h-0 sm:h-8 rounded-md text-xs font-medium transition-colors cursor-pointer"
             style={
               tab === 'mistakes'
                 ? { backgroundColor: 'var(--text-primary)', color: 'var(--bg-page)' }

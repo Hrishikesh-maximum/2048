@@ -208,28 +208,42 @@ export function useStats() {
     []
   );
 
-  const mergeRemoteStats = useCallback((remote: Partial<PlayerStatsMap>) => {
-    setStats((prev) => {
-      const mergeOne = (a: ModeStats, b: ModeStats): ModeStats => ({
-        gamesPlayed: Math.max(a.gamesPlayed, b.gamesPlayed),
-        wins2048: Math.max(a.wins2048, b.wins2048),
-        bestScore: Math.max(a.bestScore, b.bestScore),
-        biggestTile: Math.max(a.biggestTile, b.biggestTile),
-        fastestWinSeconds:
-          a.fastestWinSeconds === null
-            ? b.fastestWinSeconds
-            : b.fastestWinSeconds === null
-            ? a.fastestWinSeconds
-            : Math.min(a.fastestWinSeconds, b.fastestWinSeconds),
-        totalScore: Math.max(a.totalScore, b.totalScore),
-        totalMoves: Math.max(a.totalMoves, b.totalMoves),
-      });
+  const mergeModeStatBucket = (a: ModeStats, b: ModeStats): ModeStats => ({
+    gamesPlayed: Math.max(a.gamesPlayed, b.gamesPlayed),
+    wins2048: Math.max(a.wins2048, b.wins2048),
+    bestScore: Math.max(a.bestScore, b.bestScore),
+    biggestTile: Math.max(a.biggestTile, b.biggestTile),
+    fastestWinSeconds:
+      a.fastestWinSeconds === null
+        ? b.fastestWinSeconds
+        : b.fastestWinSeconds === null
+        ? a.fastestWinSeconds
+        : Math.min(a.fastestWinSeconds, b.fastestWinSeconds),
+    totalScore: Math.max(a.totalScore, b.totalScore),
+    totalMoves: Math.max(a.totalMoves, b.totalMoves),
+  });
 
-      return {
-        4: mergeOne(prev[4], sanitizeModeStats(remote[4])),
-        5: mergeOne(prev[5] ?? createEmptyModeStats(), sanitizeModeStats(remote[5])),
-        6: mergeOne(prev[6], sanitizeModeStats(remote[6])),
-      };
+  const mergeRemoteStats = useCallback((remote: Partial<PlayerStatsMap>) => {
+    setStats((prev) => ({
+      4: mergeModeStatBucket(prev[4], sanitizeModeStats(remote[4])),
+      5: mergeModeStatBucket(prev[5] ?? createEmptyModeStats(), sanitizeModeStats(remote[5])),
+      6: mergeModeStatBucket(prev[6], sanitizeModeStats(remote[6])),
+    }));
+  }, []);
+
+  const mergeRemoteModeStats = useCallback((remote: Record<string, ModeStats>) => {
+    setModeStats((prev) => {
+      const next: Record<string, ModeStats> = { ...prev };
+      let changed = false;
+      for (const [k, rawVal] of Object.entries(remote)) {
+        const [gStr, mode] = k.split(':');
+        if ((gStr !== '4' && gStr !== '5' && gStr !== '6') || !VALID_MODES.has(mode)) continue;
+        const sanitized = sanitizeModeStats(rawVal);
+        const merged = prev[k] ? mergeModeStatBucket(prev[k], sanitized) : sanitized;
+        next[k] = merged;
+        changed = true;
+      }
+      return changed ? next : prev;
     });
   }, []);
 
@@ -251,6 +265,7 @@ export function useStats() {
     recordGameCompleted,
     updateLivePeaks,
     mergeRemoteStats,
+    mergeRemoteModeStats,
     resetLocalStats,
   };
 }

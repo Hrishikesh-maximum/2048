@@ -135,7 +135,7 @@ export const StatsModal: React.FC<StatsModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="w-9 h-9 inline-flex items-center justify-center rounded-lg hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
+            className="min-w-11 min-h-11 sm:min-w-9 sm:min-h-9 sm:w-9 sm:h-9 inline-flex items-center justify-center rounded-lg hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
             style={{ color: 'var(--text-muted)' }}
             aria-label="Close stats"
           >
@@ -151,8 +151,9 @@ export const StatsModal: React.FC<StatsModalProps> = ({
               <button
                 key={size}
                 type="button"
+                aria-pressed={active}
                 onClick={() => setSelectedGrid(size)}
-                className="px-3.5 sm:px-3 h-8 sm:h-7 rounded-md text-xs font-medium tabular-nums transition-colors duration-150 cursor-pointer"
+                className="px-3.5 sm:px-3 min-h-11 sm:min-h-0 sm:h-7 rounded-md text-xs font-medium tabular-nums transition-colors duration-150 cursor-pointer"
                 style={
                   active
                     ? { backgroundColor: 'var(--text-primary)', color: 'var(--bg-page)' }
@@ -175,7 +176,7 @@ export const StatsModal: React.FC<StatsModalProps> = ({
                 type="button"
                 aria-pressed={active}
                 onClick={() => setSelectedMode(id)}
-                className="px-2 h-7 rounded-md text-[11px] font-medium transition-colors duration-150 cursor-pointer"
+                className="px-2.5 sm:px-2 min-h-11 sm:min-h-0 sm:h-7 rounded-md text-[11px] font-medium transition-colors duration-150 cursor-pointer"
                 style={
                   active
                     ? { backgroundColor: 'var(--text-primary)', color: 'var(--bg-page)' }

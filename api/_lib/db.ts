@@ -71,13 +71,14 @@ function getDbConfig(): DbConfig {
   };
 }
 
-const SCHEMA_VERSION = 6;
+const SCHEMA_VERSION = 7;
 
 interface MetadataStatusRow extends RowDataPacket {
   table_count: number;
   google_sub_col?: number;
   google_sub_idx?: number;
   password_hash_col?: number;
+  mode_duration_col?: number;
 }
 
 const globalForDb = globalThis as typeof globalThis & {
@@ -196,6 +197,7 @@ async function createTables(conn: mysql.Connection): Promise<void> {
       best_score INT UNSIGNED NOT NULL DEFAULT 0,
       biggest_tile INT UNSIGNED NOT NULL DEFAULT 2,
       moves INT UNSIGNED NOT NULL DEFAULT 0,
+      duration_seconds INT UNSIGNED NULL,
       updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       UNIQUE KEY uq_mode_score (user_id, mode, grid_size, challenge_date),
       INDEX idx_mode_grid_score (mode, grid_size, challenge_date, best_score DESC),
@@ -250,6 +252,19 @@ async function ensureGoogleSubColumn(
   }
 }
 
+async function ensureModeScoresDurationColumn(
+  executor: Pick<Pool, 'query'> | Pick<mysql.Connection, 'query'>
+): Promise<void> {
+  try {
+    await executor.query(`ALTER TABLE mode_scores ADD COLUMN duration_seconds INT UNSIGNED NULL`);
+  } catch (err) {
+    const mysqlErr = err as { code?: string; errno?: number };
+    if (mysqlErr.code !== 'ER_DUP_FIELDNAME' && mysqlErr.errno !== 1060) {
+      throw err;
+    }
+  }
+}
+
 async function ensureSchemaOnPool(pool: Pool, config: DbConfig): Promise<void> {
   if (process.env.DB_AUTO_MIGRATE === 'false') {
     return;
@@ -277,7 +292,12 @@ async function ensureSchemaOnPool(pool: Pool, config: DbConfig): Promise<void> {
           FROM information_schema.columns
           WHERE table_schema = DATABASE()
             AND LOWER(table_name) = 'users'
-            AND LOWER(column_name) = 'password_hash') AS password_hash_col`
+            AND LOWER(column_name) = 'password_hash') AS password_hash_col,
+         (SELECT COUNT(*)
+          FROM information_schema.columns
+          WHERE table_schema = DATABASE()
+            AND LOWER(table_name) = 'mode_scores'
+            AND LOWER(column_name) = 'duration_seconds') AS mode_duration_col`
     );
     const meta = rows[0];
     const tableCount = Number(meta?.table_count ?? 0);
@@ -285,14 +305,20 @@ async function ensureSchemaOnPool(pool: Pool, config: DbConfig): Promise<void> {
       const hasGoogleSubCol = Number(meta?.google_sub_col ?? 0) > 0;
       const hasGoogleSubIdx = Number(meta?.google_sub_idx ?? 0) > 0;
       const hasPasswordHashCol = Number(meta?.password_hash_col ?? 0) > 0;
-      if (hasGoogleSubCol && hasGoogleSubIdx && hasPasswordHashCol) {
+      const hasModeDurationCol = Number(meta?.mode_duration_col ?? 0) > 0;
+      if (hasGoogleSubCol && hasGoogleSubIdx && hasPasswordHashCol && hasModeDurationCol) {
         return;
       }
-      await ensureGoogleSubColumn(pool, {
-        hasGoogleSubCol,
-        hasGoogleSubIdx,
-        hasPasswordHashCol,
-      });
+      if (!hasGoogleSubCol || !hasGoogleSubIdx || !hasPasswordHashCol) {
+        await ensureGoogleSubColumn(pool, {
+          hasGoogleSubCol,
+          hasGoogleSubIdx,
+          hasPasswordHashCol,
+        });
+      }
+      if (!hasModeDurationCol) {
+        await ensureModeScoresDurationColumn(pool);
+      }
       return;
     }
 
@@ -300,6 +326,7 @@ async function ensureSchemaOnPool(pool: Pool, config: DbConfig): Promise<void> {
     try {
       await createTables(conn);
       await ensureGoogleSubColumn(conn);
+      await ensureModeScoresDurationColumn(conn);
       return;
     } finally {
       conn.release();

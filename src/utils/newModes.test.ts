@@ -666,4 +666,40 @@ describe('Maze Mode, 5x5 Grid, Blitz & Combo Fever Mechanics', () => {
       }
     }
   });
+
+  it('roundtrips per-mode stats in backup export/import and parses OAuth query errors safely', async () => {
+    const { DEFAULT_SETTINGS } = await import('../hooks/useSettings');
+    const { buildBackupPayload, parseValidatedBackupJson, serializeBackupPayload } = await import(
+      './backup'
+    );
+    const { parseOAuthQueryError } = await import('./oauthErrors');
+
+    const baseStat = {
+      gamesPlayed: 2,
+      wins2048: 1,
+      bestScore: 8000,
+      biggestTile: 2048,
+      fastestWinSeconds: 95,
+      totalScore: 12000,
+      totalMoves: 380,
+    };
+    const payload = buildBackupPayload(
+      DEFAULT_SETTINGS,
+      { 4: baseStat, 5: baseStat, 6: baseStat },
+      {},
+      null,
+      { '4:blitz': baseStat }
+    );
+    const parsed = parseValidatedBackupJson(serializeBackupPayload(payload));
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.data.modeStats?.['4:blitz']?.bestScore).toBe(8000);
+    }
+
+    expect(parseOAuthQueryError('')).toBeNull();
+    expect(parseOAuthQueryError('?authError=__proto__')).toBe(
+      'Google sign-in could not be completed. Please try again.'
+    );
+    expect(parseOAuthQueryError('?authError=access_denied')).toContain('cancelled');
+  });
 });

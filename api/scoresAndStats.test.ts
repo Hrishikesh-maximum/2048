@@ -191,6 +191,140 @@ describe('/api/scores & /api/stats Security & Validation', () => {
       );
       expect(getStats.getStatus()).toBe(200);
       expect(getStats.getJson().stats['5'].bestScore).toBe(6400);
+
+      // Tightened anti-cheat: rejects impossible 4x4 tile > 131072, zero-second blitz spam, and inflated wins2048
+      const impossibleTileRes = createMockResponse();
+      await scoresHandler(
+        createJsonPostReq(
+          { gridSize: 4, mode: 'progressive', score: 100_000_000, biggestTile: 134_217_728, moves: 300 },
+          '198.51.105.60',
+          cookie
+        ),
+        impossibleTileRes.res
+      );
+      expect(impossibleTileRes.getStatus()).toBe(400);
+
+      const impossibleBlitzRes = createMockResponse();
+      await scoresHandler(
+        createJsonPostReq(
+          { gridSize: 4, mode: 'blitz', score: 8000, biggestTile: 512, moves: 5000, durationSeconds: 0 },
+          '198.51.105.61',
+          cookie
+        ),
+        impossibleBlitzRes.res
+      );
+      expect(impossibleBlitzRes.getStatus()).toBe(400);
+
+      const inflatedWinsRes = createMockResponse();
+      await statsHandler(
+        createJsonPostReq(
+          { gridSize: 4, gamesPlayed: 0, wins2048: 10, fastestWinSeconds: 30, totalScore: 50000, totalMoves: 5000, bestScore: 25000, biggestTile: 2048 },
+          '198.51.105.62',
+          cookie
+        ),
+        inflatedWinsRes.res
+      );
+      expect(inflatedWinsRes.getStatus()).toBe(400);
+
+      // Persists valid Blitz durationSeconds cleanly
+      const validBlitzRes = createMockResponse();
+      await scoresHandler(
+        createJsonPostReq(
+          { gridSize: 4, mode: 'blitz', score: 4200, biggestTile: 512, moves: 140, durationSeconds: 95 },
+          '198.51.105.63',
+          cookie
+        ),
+        validBlitzRes.res
+      );
+      expect(validBlitzRes.getStatus()).toBe(200);
+      expect(
+        recordedQueries.some(
+          (q) =>
+            q.sql.includes('INSERT INTO mode_scores') &&
+            q.params[1] === 'blitz' &&
+            q.params[7] === 95
+        )
+      ).toBe(true);
+
+      // Deterministic Daily replay verification: accepts matching replay & rejects spoofed score
+      const { createFreshBoard } = await import('../src/utils/gameStorage');
+      const { moveBoard, nextSeededRandom, serializeTiles, spawnRandomTile } = await import('../src/utils/gameLogic');
+      const todayKey = new Date().toISOString().slice(0, 10);
+      const freshDaily = createFreshBoard(4, 'progressive', 'daily', todayKey, null);
+      let firstDir: 'LEFT' | 'RIGHT' | 'UP' | 'DOWN' = 'LEFT';
+      let movedResult = moveBoard(freshDaily.tiles, firstDir, 4, 'progressive', []);
+      for (const candidateDir of ['LEFT', 'RIGHT', 'UP', 'DOWN'] as const) {
+        const res = moveBoard(freshDaily.tiles, candidateDir, 4, 'progressive', []);
+        if (res.hasMoved) {
+          firstDir = candidateDir;
+          movedResult = res;
+          break;
+        }
+      }
+      let seedState = freshDaily.rngState;
+      const spawnedDaily = spawnRandomTile(
+        movedResult.tiles,
+        4,
+        'progressive',
+        () => {
+          const [v, next] = nextSeededRandom(seedState);
+          seedState = next;
+          return v;
+        },
+        1,
+        []
+      )!;
+      const allAfterDaily = [...movedResult.tiles, spawnedDaily];
+      const peakDaily = Math.max(...allAfterDaily.map((t) => t.value));
+      const validReplayPayload = {
+        initialTiles: serializeTiles(freshDaily.tiles),
+        replayEvents: [
+          {
+            kind: 'move',
+            dir: firstDir,
+            spawn: serializeTiles([spawnedDaily])[0],
+            scoreAfter: movedResult.scoreGained,
+          },
+        ],
+      };
+
+      const validDailyReplayRes = createMockResponse();
+      await scoresHandler(
+        createJsonPostReq(
+          {
+            gridSize: 4,
+            mode: 'daily',
+            dailyDate: todayKey,
+            score: movedResult.scoreGained,
+            biggestTile: peakDaily,
+            moves: 1,
+            replay: validReplayPayload,
+          },
+          '198.51.105.64',
+          cookie
+        ),
+        validDailyReplayRes.res
+      );
+      expect(validDailyReplayRes.getStatus()).toBe(200);
+
+      const spoofedReplayRes = createMockResponse();
+      await scoresHandler(
+        createJsonPostReq(
+          {
+            gridSize: 4,
+            mode: 'daily',
+            dailyDate: todayKey,
+            score: 99999,
+            biggestTile: 4,
+            moves: 1,
+            replay: validReplayPayload,
+          },
+          '198.51.105.65',
+          cookie
+        ),
+        spoofedReplayRes.res
+      );
+      expect(spoofedReplayRes.getStatus()).toBe(400);
     } finally {
       vi.doUnmock('./_lib/db.js');
       vi.resetModules();

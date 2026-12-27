@@ -397,6 +397,7 @@ export function clearBestReplay(): void {
 export interface ParsedBackupImport {
   settings?: unknown;
   stats?: Partial<PlayerStatsMap>;
+  modeStats?: Record<string, ModeStats>;
   achievements?: UnlockedAchievementsMap;
   bestReplay?: BestReplayRecord | null;
   extraBests?: Record<string, number>;
@@ -488,6 +489,18 @@ export function parseValidatedBackupJson(
     }
   }
 
+  if (root.modeStats && typeof root.modeStats === 'object' && !Array.isArray(root.modeStats)) {
+    const cleanModeStats: Record<string, ModeStats> = {};
+    for (const [k, v] of Object.entries(root.modeStats as Record<string, unknown>)) {
+      if (!/^(?:4|5|6):(?:progressive|classic|fibonacci|arcade|blitz|maze)$/.test(k)) continue;
+      const entry = sanitizeStatsEntry(v);
+      if (entry) cleanModeStats[k] = entry;
+    }
+    if (Object.keys(cleanModeStats).length > 0) {
+      data.modeStats = cleanModeStats;
+    }
+  }
+
   if (root.localData && typeof root.localData === 'object' && !Array.isArray(root.localData)) {
     const bests: Record<string, number> = {};
     for (const [k, v] of Object.entries(root.localData as Record<string, unknown>)) {
@@ -521,6 +534,7 @@ export interface BackupPayload {
   exportedAt: string;
   settings: AppSettings;
   stats: PlayerStatsMap;
+  modeStats?: Record<string, ModeStats>;
   achievements: UnlockedAchievementsMap;
   bestReplay: BestReplayRecord | null;
   localData: Record<string, string>;
@@ -615,12 +629,14 @@ export function buildBackupPayload(
   settings: AppSettings,
   stats: PlayerStatsMap,
   achievements: UnlockedAchievementsMap,
-  bestReplay: BestReplayRecord | null
+  bestReplay: BestReplayRecord | null,
+  modeStats?: Record<string, ModeStats>
 ): BackupPayload {
   const rawPayload: BackupPayload = {
     exportedAt: new Date().toISOString(),
     settings,
     stats,
+    ...(modeStats && Object.keys(modeStats).length > 0 ? { modeStats } : {}),
     achievements,
     bestReplay,
     localData: collectBoundedLocalBackupData(),

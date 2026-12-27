@@ -13,10 +13,10 @@ import { useGame } from './hooks/useGame';
 import { useStats } from './hooks/useStats';
 import { useSettings } from './hooks/useSettings';
 import { useCloudSync } from './hooks/useCloudSync';
+import { useGameKeyboardShortcuts } from './hooks/useGameKeyboardShortcuts';
 import { useToastTimers } from './hooks/useToastTimers';
 import type {
   BestReplayRecord,
-  Direction,
   GridCell,
   GridSize,
   UnlockedAchievementsMap,
@@ -42,6 +42,7 @@ import {
   serializeBackupPayload,
 } from './utils/backup';
 import { buildDuelShareUrl, generateDuelSeed } from './utils/duel';
+import { parseOAuthQueryError } from './utils/oauthErrors';
 import { copyShareSummary } from './utils/share';
 import { Header } from './components/Header';
 import { Controls } from './components/Controls';
@@ -88,31 +89,9 @@ export const App: React.FC = () => {
     resetSettings,
   } = useSettings();
 
-  const [oauthLoginError, setOauthLoginError] = useState<string | null>(() => {
-    if (typeof window === 'undefined' || !window.location.search) return null;
-    const authError = new URLSearchParams(window.location.search).get('authError');
-    if (!authError) return null;
-    const errorMessages = new Map<string, string>([
-      ['access_denied', 'Google sign-in was cancelled. You can retry or continue as Guest.'],
-      ['oauth_not_configured', 'Google OAuth 2.0 is not configured on this server.'],
-      ['invalid_oauth_state', 'Sign-in session expired or did not match. Please try again.'],
-      ['email_not_verified', 'Please use a Google account with a verified email address.'],
-      [
-        'ownership_proof_required',
-        'Existing account requires verified domain authority or active-session link confirmation.',
-      ],
-      [
-        'oauth_account_conflict',
-        'This email is already linked to a different Google account.',
-      ],
-      [
-        'database_offline',
-        'Leaderboard database is temporarily unavailable. Play as Guest to save locally.',
-      ],
-      ['oauth_failed', 'Google sign-in could not be completed. Please try again.'],
-    ]);
-    return errorMessages.get(authError) ?? errorMessages.get('oauth_failed')!;
-  });
+  const [oauthLoginError, setOauthLoginError] = useState<string | null>(() =>
+    typeof window === 'undefined' ? null : parseOAuthQueryError(window.location.search)
+  );
   const [isLoginOpen, setIsLoginOpen] = useState<boolean>(() => Boolean(oauthLoginError));
   const [isMobileRailOpen, setIsMobileRailOpen] = useState(false);
 
@@ -158,6 +137,7 @@ export const App: React.FC = () => {
     recordGameCompleted,
     updateLivePeaks,
     mergeRemoteStats,
+    mergeRemoteModeStats,
     resetLocalStats,
   } = useStats();
 
@@ -295,8 +275,11 @@ export const App: React.FC = () => {
       if (profile.stats5) {
         mergeRemoteStats({ 5: profile.stats5 });
       }
+      if (profile.modeStats) {
+        mergeRemoteModeStats(profile.modeStats);
+      }
     },
-    [applySettingsSnapshot, reloadActiveBestFromStorage, mergeRemoteStats]
+    [applySettingsSnapshot, reloadActiveBestFromStorage, mergeRemoteStats, mergeRemoteModeStats]
   );
 
   const {
@@ -312,6 +295,7 @@ export const App: React.FC = () => {
     settings,
     unlockedAchievements,
     stats,
+    modeStats,
     bestScore,
     bestReplay,
     gridSize,
@@ -323,6 +307,8 @@ export const App: React.FC = () => {
     gameTiles: gameState.tiles,
     gameMoves: gameState.moves,
     gameElapsedSeconds: gameState.elapsedSeconds,
+    gameInitialTiles: gameState.initialTiles,
+    gameReplayEvents: gameState.replayEvents,
     isDaily: playMode === 'daily',
     mergeRemoteBestScores,
     mergeRemoteStats,
@@ -393,156 +379,44 @@ export const App: React.FC = () => {
     }
   }, [isSettingsOpen, isLoginOpen]);
 
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (isAnyOverlayOpen) {
-        if (e.key === 'Escape') {
-          setIsLoginOpen(false);
-          setIsSettingsOpen(false);
-          setIsConfirmRestartOpen(false);
-          setIsHowToPlayOpen(false);
-          setIsLeaderboardOpen(false);
-          setIsStatsOpen(false);
-          setIsAchievementsOpen(false);
-          setIsReplayOpen(false);
-          setIsBestReplayOpen(false);
-        }
-        return;
-      }
+  const dismissAllOverlays = useCallback(() => {
+    setIsLoginOpen(false);
+    setIsSettingsOpen(false);
+    setIsConfirmRestartOpen(false);
+    setIsHowToPlayOpen(false);
+    setIsLeaderboardOpen(false);
+    setIsStatsOpen(false);
+    setIsAchievementsOpen(false);
+    setIsReplayOpen(false);
+    setIsBestReplayOpen(false);
+  }, []);
 
-      if (isModeMenuOpen || isMoreMenuOpen) {
-        return;
-      }
+  const handleOpenReplayModal = useCallback(() => {
+    setIsReplayOpen(true);
+  }, []);
 
-      if (e.key === 'Escape' && activePowerUpTool) {
-        e.preventDefault();
-        cancelPowerUp();
-        return;
-      }
-
-      if (e.ctrlKey || e.metaKey) {
-        if ((e.key === 'z' || e.key === 'Z') && canUndo) {
-          e.preventDefault();
-          undoLastMove();
-        }
-        return;
-      }
-
-      let direction: Direction | null = null;
-
-      switch (e.key) {
-        case 'ArrowUp':
-          direction = 'UP';
-          break;
-        case 'ArrowDown':
-          direction = 'DOWN';
-          break;
-        case 'ArrowLeft':
-          direction = 'LEFT';
-          break;
-        case 'ArrowRight':
-          direction = 'RIGHT';
-          break;
-        case 'w':
-        case 'W':
-          if (!settings.wasdEnabled) return;
-          direction = 'UP';
-          break;
-        case 's':
-        case 'S':
-          if (!settings.wasdEnabled) return;
-          direction = 'DOWN';
-          break;
-        case 'a':
-        case 'A':
-          if (!settings.wasdEnabled) return;
-          direction = 'LEFT';
-          break;
-        case 'd':
-        case 'D':
-          if (!settings.wasdEnabled) return;
-          direction = 'RIGHT';
-          break;
-        case 'h':
-        case 'H':
-          if (!settings.hintsEnabled) return;
-          e.preventDefault();
-          requestHint();
-          return;
-        case ' ':
-          if (!settings.hintsEnabled) return;
-          if (document.activeElement?.tagName === 'BUTTON') return;
-          if (e.shiftKey || isAutoPlaying) {
-            e.preventDefault();
-            toggleAutoPlay();
-          }
-          return;
-        case '1':
-          if (spawnMode === 'arcade') {
-            e.preventDefault();
-            activatePowerUp('hammer');
-          }
-          return;
-        case '2':
-          if (spawnMode === 'arcade') {
-            e.preventDefault();
-            activatePowerUp('swap');
-          }
-          return;
-        case '3':
-          if (spawnMode === 'arcade') {
-            e.preventDefault();
-            activatePowerUp('freeze');
-          }
-          return;
-        case 'm':
-        case 'M':
-          e.preventDefault();
-          toggleSound();
-          return;
-        case 't':
-        case 'T':
-          e.preventDefault();
-          toggleLightDark();
-          return;
-        case 'r':
-        case 'R':
-          e.preventDefault();
-          setIsReplayOpen(true);
-          return;
-        default:
-          return;
-      }
-
-      if (direction) {
-        e.preventDefault();
-        stopAutoPlay();
-        handleMove(direction);
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [
+  useGameKeyboardShortcuts({
     isAnyOverlayOpen,
     isModeMenuOpen,
     isMoreMenuOpen,
     isAutoPlaying,
     activePowerUpTool,
-    cancelPowerUp,
-    settings.wasdEnabled,
-    settings.hintsEnabled,
+    wasdEnabled: settings.wasdEnabled,
+    hintsEnabled: settings.hintsEnabled,
     spawnMode,
-    handleMove,
-    undoLastMove,
-    requestHint,
-    toggleAutoPlay,
-    stopAutoPlay,
-    activatePowerUp,
-    toggleSound,
-    toggleLightDark,
     canUndo,
-  ]);
+    onDismissOverlays: dismissAllOverlays,
+    onCancelPowerUp: cancelPowerUp,
+    onMove: handleMove,
+    onStopAutoPlay: stopAutoPlay,
+    onUndo: undoLastMove,
+    onRequestHint: requestHint,
+    onToggleAutoPlay: toggleAutoPlay,
+    onActivatePowerUp: activatePowerUp,
+    onToggleSound: toggleSound,
+    onToggleLightDark: toggleLightDark,
+    onOpenReplay: handleOpenReplayModal,
+  });
 
   const handleNewGameClick = useCallback(() => {
     if (settings.confirmRestart && (gameState.score > 0 || gameState.moves > 0)) {
@@ -582,7 +456,13 @@ export const App: React.FC = () => {
 
   const handleExportBackup = useCallback(() => {
     try {
-      const payload = buildBackupPayload(settings, stats, unlockedAchievements, bestReplay);
+      const payload = buildBackupPayload(
+        settings,
+        stats,
+        unlockedAchievements,
+        bestReplay,
+        modeStats
+      );
       const serialized = serializeBackupPayload(payload);
       const blob = new Blob([serialized], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -596,7 +476,7 @@ export const App: React.FC = () => {
     } catch (e) {
       console.error('Failed to export backup', e);
     }
-  }, [settings, stats, unlockedAchievements, bestReplay]);
+  }, [settings, stats, unlockedAchievements, bestReplay, modeStats]);
 
   const handleImportBackup = useCallback(
     (rawJson: string): { ok: boolean; message: string } => {
@@ -617,6 +497,9 @@ export const App: React.FC = () => {
       if (data.stats) {
         mergeRemoteStats(data.stats);
       }
+      if (data.modeStats) {
+        mergeRemoteModeStats(data.modeStats);
+      }
       if (data.extraBests) {
         applyMergedExtraBests(data.extraBests);
         reloadActiveBestFromStorage();
@@ -627,7 +510,7 @@ export const App: React.FC = () => {
       }
       return { ok: true, message: 'Backup restored cleanly (settings, stats & badges merged).' };
     },
-    [applySettingsSnapshot, mergeRemoteStats, reloadActiveBestFromStorage]
+    [applySettingsSnapshot, mergeRemoteStats, mergeRemoteModeStats, reloadActiveBestFromStorage]
   );
 
   const handleClearLocalScores = useCallback(() => {

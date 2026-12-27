@@ -29,5 +29,6 @@ export interface LeaderboardEntry {
   bestScore: number;
   biggestTile: number;
   moves: number;
+  durationSeconds?: number;
   isCurrentUser: boolean;
 }
