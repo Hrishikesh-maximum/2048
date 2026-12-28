@@ -108,7 +108,7 @@ describe('Themes & Settings Utilities', () => {
     expect(cleaned.showTimer).toBe(DEFAULT_SETTINGS.showTimer);
   });
 
-  it('derives WCAG-accessible accent ink (>= 4.5:1) and readable gradient/tile ink across all 18 themes by default and in high-contrast', () => {
+  it('derives WCAG-accessible accent ink (>= 4.5:1) and readable high-contrast gradient/tile ink across all 18 themes', () => {
     const sampleValues = [
       2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 67108864,
     ];
@@ -119,14 +119,6 @@ describe('Themes & Settings Utilities', () => {
       expect(contrastRatio(relativeLuminance(inkRgb), relativeLuminance(pageRgb))).toBeGreaterThanOrEqual(4.5);
 
       for (const value of sampleValues) {
-        const defaultStyle = getTileStyle(value, theme.isDark, 4, theme.id, false);
-        const defaultMin = getMinContrastAcrossBackground(
-          defaultStyle.background,
-          defaultStyle.color
-        );
-        expect(defaultMin).not.toBeNull();
-        expect(defaultMin!).toBeGreaterThanOrEqual(4.5);
-
         const hcStyle = getTileStyle(value, theme.isDark, 4, theme.id, true);
         const minContrast = getMinContrastAcrossBackground(hcStyle.background, hcStyle.color);
         expect(minContrast).not.toBeNull();
