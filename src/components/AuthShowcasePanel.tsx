@@ -206,7 +206,7 @@ export const AuthShowcasePanel: React.FC<AuthShowcasePanelProps> = ({
           </div>
 
           <div className="surface-raised inline-flex p-0.5 rounded-lg">
-            {([4, 6] as GridSize[]).map((size) => {
+            {([4, 5, 6] as GridSize[]).map((size) => {
               const active = previewGrid === size;
               return (
                 <button
@@ -251,7 +251,7 @@ export const AuthShowcasePanel: React.FC<AuthShowcasePanelProps> = ({
                 No {previewGrid}×{previewGrid} scores recorded yet
               </p>
               <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                Sign in with Gmail and finish a game to claim the top rank.
+                Sign in and finish a game to claim the top rank.
               </p>
             </div>
           ) : (

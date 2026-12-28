@@ -28,6 +28,8 @@ type AiWorkerRequest =
       spawnMode: SpawnMode;
       topN: number;
       blockedCells: GridCell[];
+      initialScore?: number;
+      truncatedMoves?: number;
     };
 
 const WASM_INIT_TIMEOUT_MS = 3000;
@@ -79,7 +81,9 @@ self.onmessage = async (event: MessageEvent<AiWorkerRequest>) => {
       payload.gridSize,
       payload.spawnMode,
       payload.topN,
-      payload.blockedCells
+      payload.blockedCells,
+      payload.initialScore ?? 0,
+      payload.truncatedMoves ?? 0
     );
     self.postMessage({ id: payload.id, ok: true, findings });
   } catch (err) {

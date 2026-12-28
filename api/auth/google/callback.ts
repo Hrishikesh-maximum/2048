@@ -107,6 +107,7 @@ export default async function handler(
     clientSecret: googleClientSecret,
     redirectUri: redirectInfo.redirectUri,
     codeVerifier: storedState.codeVerifier,
+    expectedNonce: storedState.nonce,
   });
 
   if (!exchanged.ok) {

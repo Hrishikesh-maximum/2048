@@ -43,6 +43,7 @@ interface UseCloudSyncOptions {
   gameInitialTiles?: CompactTileSnapshot[];
   gameReplayEvents?: ReplayEvent[];
   isDaily: boolean;
+  isGameEnded?: boolean;
   mergeRemoteBestScores: (
     best4: number,
     best6: number,
@@ -101,6 +102,7 @@ export function useCloudSync({
   gameInitialTiles,
   gameReplayEvents,
   isDaily,
+  isGameEnded = false,
   mergeRemoteBestScores,
   mergeRemoteStats,
   applyCloudProfile,
@@ -337,6 +339,7 @@ export function useCloudSync({
       return;
     }
 
+    const debounceMs = isDaily && !isGameEnded ? 2500 : 600;
     const timer = setTimeout(() => {
       const basePayload = {
         gridSize: leaderboardGridSize,
@@ -355,7 +358,7 @@ export function useCloudSync({
         gameInitialTiles.length === 2 &&
         gameReplayEvents &&
         gameReplayEvents.length === gameMoves &&
-        gameReplayEvents.length <= 1500
+        gameReplayEvents.length <= 3500
           ? {
               initialTiles: gameInitialTiles,
               replayEvents: gameReplayEvents,
@@ -380,7 +383,7 @@ export function useCloudSync({
           refreshLeaderboard();
         }
       });
-    }, 600);
+    }, debounceMs);
 
     return () => clearTimeout(timer);
   }, [
@@ -396,6 +399,7 @@ export function useCloudSync({
     gridSize,
     activeLeaderboardMode,
     isDaily,
+    isGameEnded,
     dailyDate,
     refreshLeaderboard,
   ]);
@@ -503,6 +507,23 @@ export function useCloudSync({
     };
   }, []);
 
+  const clearDeletedSession = useCallback(() => {
+    activeLoginSeqRef.current += 1;
+    clearStatsRetryTimer();
+    statsHydratingSeqRef.current = null;
+    signingOutSeqRef.current = null;
+    setHydratedUserId(null);
+    setStatsHydratedUserId(null);
+    userRef.current = null;
+    setUser(null);
+    lastSyncedRef.current = {
+      score: 0,
+      biggestTile: 2,
+      gridSize: 4,
+      mode: 'progressive',
+    };
+  }, [clearStatsRetryTimer]);
+
   const updateAccountState = useCallback(
     (updatedUser: AuthUser, remoteBests?: UserBestScores) => {
       const currentUser = userRef.current;
@@ -540,6 +561,7 @@ export function useCloudSync({
     dbOffline,
     handleLoginSuccess,
     updateAccountState,
+    clearDeletedSession,
     signOutUser,
     resetSyncCursor,
   };

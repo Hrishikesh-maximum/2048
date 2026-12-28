@@ -46,6 +46,7 @@ interface BoardProps {
   freezeActive?: boolean;
   onTileClick?: (tileId: string) => void;
   onCancelPowerUp?: () => void;
+  boardAnnouncement?: string;
 }
 
 const HINT_META: Record<Direction, { label: string; Icon: React.FC<{ size?: number; strokeWidth?: number; className?: string }> }> = {
@@ -84,6 +85,7 @@ export const Board: React.FC<BoardProps> = ({
   freezeActive = false,
   onTileClick,
   onCancelPowerUp,
+  boardAnnouncement = '',
 }) => {
   const boardRef = useRef<HTMLDivElement>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
@@ -187,6 +189,11 @@ export const Board: React.FC<BoardProps> = ({
       }
     >
       <div className="board-tray-shell w-full min-w-0">
+        {boardAnnouncement && (
+          <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+            {boardAnnouncement}
+          </div>
+        )}
         {/* Dedicated Fixed-Height Status Strip Above Board (zero overlap, zero vertical layout shift) */}
         <div className="min-h-7 mb-1.5 flex items-center justify-between gap-1.5">
           <div className="flex-1 min-w-0 flex items-center gap-1.5 overflow-hidden">

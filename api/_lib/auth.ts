@@ -118,6 +118,7 @@ export function computeCredentialVersion(
 export interface OAuthStatePayload {
   state: string;
   codeVerifier: string;
+  nonce?: string;
   exp: number;
 }
 
@@ -409,10 +410,17 @@ export async function verifySessionCredentials(
 export function buildOAuthStateCookie(
   req: IncomingMessage,
   state: string,
-  codeVerifier: string
+  codeVerifier: string,
+  nonce?: string
 ): string {
   const exp = Math.floor(Date.now() / 1000) + OAUTH_STATE_TTL_SECONDS;
-  const token = signPayload<OAuthStatePayload>({ state, codeVerifier, exp });
+  const payload: OAuthStatePayload = {
+    state,
+    codeVerifier,
+    ...(nonce ? { nonce } : {}),
+    exp,
+  };
+  const token = signPayload<OAuthStatePayload>(payload);
   const parts = [
     `${OAUTH_STATE_COOKIE_NAME}=${token}`,
     `Path=${OAUTH_STATE_COOKIE_PATH}`,
@@ -450,6 +458,8 @@ export function getOAuthStateFromRequest(req: IncomingMessage): OAuthStatePayloa
     !/^[A-Za-z0-9_-]{16,128}$/.test(parsed.state) ||
     typeof parsed.codeVerifier !== 'string' ||
     !/^[A-Za-z0-9._~-]{43,128}$/.test(parsed.codeVerifier) ||
+    (parsed.nonce !== undefined &&
+      (typeof parsed.nonce !== 'string' || !/^[A-Za-z0-9_-]{16,128}$/.test(parsed.nonce))) ||
     typeof parsed.exp !== 'number' ||
     !Number.isFinite(parsed.exp)
   ) {

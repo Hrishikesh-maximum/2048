@@ -53,6 +53,7 @@ interface SettingsPageProps {
   onImportBackup?: (rawJson: string) => { ok: boolean; message: string };
   onOpenLogin?: () => void;
   onAccountUpdated?: (user: AuthUser, bestScores?: UserBestScores) => void;
+  onAccountDeleted?: () => void;
   onOpenStats?: () => void;
   onOpenLeaderboard?: () => void;
   onOpenHowToPlay?: () => void;
@@ -81,6 +82,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   onImportBackup,
   onOpenLogin,
   onAccountUpdated,
+  onAccountDeleted,
   onOpenStats,
   onOpenLeaderboard,
   onOpenHowToPlay,
@@ -164,8 +166,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     }
     onClearLocalScores?.();
     setConfirmClearData(false);
-    setStatusMessage('Local boards and best scores cleared');
-    setTimeout(() => setStatusMessage(null), 2500);
+    setStatusMessage(
+      user
+        ? 'Local device boards cleared (cloud scores & badges stay saved on your account)'
+        : 'Local boards and best scores cleared'
+    );
+    setTimeout(() => setStatusMessage(null), 3000);
   };
 
   const handleResetSettings = () => {
@@ -481,6 +487,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             onCloseSettings={onClose}
             onOpenLogin={onOpenLogin}
             onAccountUpdated={onAccountUpdated}
+            onAccountDeleted={onAccountDeleted}
             onStatusMessage={(msg) => {
               setStatusMessage(msg);
               setTimeout(() => setStatusMessage(null), 3000);

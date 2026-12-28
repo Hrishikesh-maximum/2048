@@ -20,7 +20,8 @@ import type {
   SpawnMode,
 } from '../types/game';
 import type { ThemeDefinition, TileFont, TileShape, TileSkin } from '../types/settings';
-import { reconstructReplayFrames, analyzeTopMistakes } from '../utils/replayAndAnalysis';
+import { reconstructReplayFrames } from '../utils/replayFrames';
+import { analyzeTopMistakes } from '../utils/replayAndAnalysis';
 import { analyzeTopMistakesAsync } from '../utils/aiWorkerClient';
 import {
   getBoardShapeClass,
@@ -39,6 +40,8 @@ interface MistakeAnalysisState {
   gridSize: GridSize;
   spawnMode: SpawnMode;
   blockedCells: GridCell[];
+  initialScore: number;
+  truncatedMoves: number;
   findings: MistakeFinding[];
 }
 
@@ -48,6 +51,8 @@ interface ReplayAndMistakesModalProps {
   customTitle?: string;
   onClose: () => void;
   initialTiles: CompactTileSnapshot[];
+  initialScore?: number;
+  truncatedMoves?: number;
   replayEvents: ReplayEvent[];
   gridSize: GridSize;
   spawnMode: SpawnMode;
@@ -65,6 +70,8 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
   customTitle,
   onClose,
   initialTiles,
+  initialScore = 0,
+  truncatedMoves = 0,
   replayEvents,
   gridSize,
   spawnMode,
@@ -89,8 +96,16 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
 
   const frames = useMemo(() => {
     if (!isOpen) return [];
-    return reconstructReplayFrames(initialTiles, replayEvents, gridSize, spawnMode, blockedCells);
-  }, [isOpen, initialTiles, replayEvents, gridSize, spawnMode, blockedCells]);
+    return reconstructReplayFrames(
+      initialTiles,
+      replayEvents,
+      gridSize,
+      spawnMode,
+      blockedCells,
+      initialScore,
+      truncatedMoves
+    );
+  }, [isOpen, initialTiles, replayEvents, gridSize, spawnMode, blockedCells, initialScore, truncatedMoves]);
 
   const hasWorkerRuntime = typeof Worker !== 'undefined';
 
@@ -100,18 +115,44 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
     mistakeAnalysis.replayEvents === replayEvents &&
     mistakeAnalysis.gridSize === gridSize &&
     mistakeAnalysis.spawnMode === spawnMode &&
-    mistakeAnalysis.blockedCells === blockedCells;
+    mistakeAnalysis.blockedCells === blockedCells &&
+    mistakeAnalysis.initialScore === initialScore &&
+    mistakeAnalysis.truncatedMoves === truncatedMoves;
 
   const syncFallbackMistakes = useMemo(() => {
     if (!isOpen || tab !== 'mistakes' || hasWorkerRuntime) return null;
-    return analyzeTopMistakes(initialTiles, replayEvents, gridSize, spawnMode, 3, blockedCells);
-  }, [isOpen, tab, hasWorkerRuntime, initialTiles, replayEvents, gridSize, spawnMode, blockedCells]);
+    return analyzeTopMistakes(
+      initialTiles,
+      replayEvents,
+      gridSize,
+      spawnMode,
+      3,
+      blockedCells,
+      initialScore,
+      truncatedMoves
+    );
+  }, [
+    isOpen,
+    tab,
+    hasWorkerRuntime,
+    initialTiles,
+    replayEvents,
+    gridSize,
+    spawnMode,
+    blockedCells,
+    initialScore,
+    truncatedMoves,
+  ]);
 
   useEffect(() => {
     if (!isOpen || tab !== 'mistakes' || !hasWorkerRuntime) return;
     if (hasCurrentAnalysis) return;
 
     const controller = new AbortController();
+    const checkpoint =
+      initialScore > 0 || truncatedMoves > 0
+        ? { initialScore, truncatedMoves }
+        : undefined;
     analyzeTopMistakesAsync(
       initialTiles,
       replayEvents,
@@ -119,7 +160,8 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
       spawnMode,
       3,
       blockedCells,
-      controller.signal
+      controller.signal,
+      checkpoint
     ).then((findings) => {
       if (controller.signal.aborted) return;
       setMistakeAnalysis({
@@ -128,6 +170,8 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
         gridSize,
         spawnMode,
         blockedCells,
+        initialScore,
+        truncatedMoves,
         findings,
       });
     });
@@ -143,6 +187,8 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
     gridSize,
     spawnMode,
     blockedCells,
+    initialScore,
+    truncatedMoves,
   ]);
 
   const isAnalyzingMistakes = tab === 'mistakes' && hasWorkerRuntime && !hasCurrentAnalysis;
@@ -422,7 +468,7 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
               <>
                 <div className="surface-subtle flex items-center justify-between text-xs px-3 py-2 rounded-xl">
                   <span className="font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>
-                    Move {safeFrameIndex} / {maxFrameIdx}
+                    Move {currentFrame.moveNumber} / {truncatedMoves + maxFrameIdx}
                     <span className="ml-2" style={{ color: 'var(--accent)' }}>
                       {currentFrame.actionLabel}
                     </span>
@@ -435,7 +481,8 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
                   </span>
                 </div>
 
-                {inspectedMistake && inspectedMistake.moveNumber - 1 === safeFrameIndex && (
+                {inspectedMistake &&
+                  inspectedMistake.moveNumber - truncatedMoves - 1 === safeFrameIndex && (
                   <div className="px-3 py-2 rounded-xl bg-amber-500/12 border border-amber-500/30 text-xs flex items-center justify-between gap-2">
                     <span style={{ color: 'var(--text-primary)' }}>
                       Played <strong className="text-red-500">{inspectedMistake.playedDir}</strong> · AI preferred{' '}
@@ -612,7 +659,7 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
                     onClick={() => {
                       setIsPlaying(false);
                       setInspectedMistake(mistake);
-                      setFrameIndex(Math.max(0, mistake.moveNumber - 1));
+                      setFrameIndex(Math.max(0, mistake.moveNumber - truncatedMoves - 1));
                       setTab('replay');
                     }}
                     className="inline-flex items-center gap-1 h-9 sm:h-8 px-3 sm:px-2.5 rounded-lg text-xs font-medium shrink-0 hover:opacity-90 cursor-pointer"

@@ -361,6 +361,7 @@ export default async function handler(
         moves > Math.max(25, durationSeconds! * 25 + 15)) ||
       moves < getMinimumMovesForTile(biggestTile, mode) ||
       score > getMaxScoreForSubmission(moves, biggestTile, mode) ||
+      (mode === 'daily' && body.replay === undefined) ||
       (body.replay !== undefined &&
         !verifySubmittedReplay({
           rawReplay: body.replay,

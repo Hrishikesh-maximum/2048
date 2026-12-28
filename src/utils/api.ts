@@ -225,3 +225,46 @@ export async function syncPlayerStats(
     return { ok: false, offline: true };
   }
 }
+
+export async function updateAccountCredentials(payload: {
+  displayName?: string;
+  currentPassword?: string;
+  newPassword?: string;
+}): Promise<{ ok: boolean; user?: AuthUser; error?: string; offline?: boolean }> {
+  try {
+    const res = await fetch('/api/profile', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify(payload),
+    });
+    return await parseApiJson<{ ok: boolean; user?: AuthUser; error?: string; offline?: boolean }>(res);
+  } catch {
+    return {
+      ok: false,
+      offline: true,
+      error: 'Unable to reach server. Please check your connection.',
+    };
+  }
+}
+
+export async function deleteCloudAccount(payload: {
+  currentPassword?: string;
+  confirmDelete?: boolean;
+}): Promise<{ ok: boolean; error?: string; offline?: boolean }> {
+  try {
+    const res = await fetch('/api/profile', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify(payload),
+    });
+    return await parseApiJson<{ ok: boolean; error?: string; offline?: boolean }>(res);
+  } catch {
+    return {
+      ok: false,
+      offline: true,
+      error: 'Unable to reach server. Please check your connection.',
+    };
+  }
+}

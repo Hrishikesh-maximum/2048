@@ -62,14 +62,30 @@ export const TileView: React.FC<TileViewProps> = React.memo(
     const translateXPercent = (tile.col * stepPercent * 100) / cellPercent;
     const translateYPercent = (tile.row * stepPercent * 100) / cellPercent;
 
+    const hasPrevOrigin =
+      tile.isMerged &&
+      tile.prevRow !== undefined &&
+      tile.prevCol !== undefined &&
+      (tile.prevRow !== tile.row || tile.prevCol !== tile.col);
+
+    const fromXPercent = hasPrevOrigin
+      ? ((tile.prevCol! * stepPercent * 100) / cellPercent)
+      : translateXPercent;
+    const fromYPercent = hasPrevOrigin
+      ? ((tile.prevRow! * stepPercent * 100) / cellPercent)
+      : translateYPercent;
+
     let animationClass = '';
     if (animationsEnabled) {
       if (tile.isNew) {
         animationClass = 'animate-tile-spawn';
-      } else if (tile.isMerged) {
+      } else if (tile.isMerged && !hasPrevOrigin) {
         animationClass = 'animate-tile-merge';
       }
     }
+
+    const outerSlideAnimClass =
+      animationsEnabled && hasPrevOrigin ? 'animate-tile-slide-merge' : '';
 
     const celebrationClass =
       ambientGlow && styleInfo.isGoldenGlow ? 'animate-celebrate' : '';
@@ -109,18 +125,33 @@ export const TileView: React.FC<TileViewProps> = React.memo(
 
     return (
       <div
-        className={`absolute left-0 top-0 select-none tile-slide-transition will-change-transform ${
+        className={`absolute left-0 top-0 select-none tile-slide-transition will-change-transform ${outerSlideAnimClass} ${
           isSwapSelected ? 'z-20' : ''
         }`}
-        style={{
-          width: `${cellPercent}%`,
-          height: `${cellPercent}%`,
-          transform: `translate3d(${translateXPercent}%, ${translateYPercent}%, 0)`,
-        }}
+        style={
+          {
+            width: `${cellPercent}%`,
+            height: `${cellPercent}%`,
+            transform: `translate3d(${translateXPercent}%, ${translateYPercent}%, 0)`,
+            ...(hasPrevOrigin
+              ? {
+                  '--tile-from-x': `${fromXPercent}%`,
+                  '--tile-from-y': `${fromYPercent}%`,
+                  '--tile-to-x': `${translateXPercent}%`,
+                  '--tile-to-y': `${translateYPercent}%`,
+                }
+              : {}),
+          } as React.CSSProperties
+        }
       >
         <div
           role={isTargeting ? 'button' : undefined}
           tabIndex={isTargeting ? 0 : undefined}
+          aria-label={
+            isTargeting
+              ? `${display.main} tile at row ${tile.row + 1}, column ${tile.col + 1}`
+              : undefined
+          }
           onClick={isTargeting && onTileClick ? () => onTileClick(tile.id) : undefined}
           onKeyDown={
             isTargeting && onTileClick

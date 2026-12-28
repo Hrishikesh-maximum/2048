@@ -595,7 +595,7 @@ describe('Hardcore API Penetration & Replay Exploit Suite', () => {
       expect(validArcadeRes.getStatus()).toBe(200);
 
       // Move 18 frozen tile: deleting frozen tile via Hammer rejects 400, thawing passes 200
-      let fTiles = [
+      let fTiles: Array<{ id: string; value: number; row: number; col: number; frozen?: boolean }> = [
         { id: 'f1', value: 2, row: 0, col: 0 },
         { id: 'f2', value: 2, row: 0, col: 1 },
       ];
@@ -1090,6 +1090,7 @@ describe('Hardcore API Penetration & Replay Exploit Suite', () => {
         'private.player@gmail.com'
       ).split(';')[0];
 
+      // Maze replay: otherwise valid move/score/peak, so wall membership (1,1) solely drives rejection
       const mazeWallRes = createMockResponse();
       await scoresHandler(
         createJsonPostReq(
@@ -1101,11 +1102,11 @@ describe('Hardcore API Penetration & Replay Exploit Suite', () => {
             moves: 1,
             replay: {
               initialTiles: [
-                { v: 2, r: 1, c: 1 }, // wall cell in 4x4 Maze
                 { v: 2, r: 0, c: 0 },
+                { v: 2, r: 0, c: 1 },
               ],
               replayEvents: [
-                { kind: 'move', dir: 'LEFT', spawn: { v: 2, r: 3, c: 3 }, scoreAfter: 4 },
+                { kind: 'move', dir: 'LEFT', spawn: { v: 2, r: 1, c: 1 }, scoreAfter: 4 }, // wall cell in 4x4 Maze
               ],
             },
           },
@@ -1161,22 +1162,29 @@ describe('Hardcore API Penetration & Replay Exploit Suite', () => {
       );
       expect(nonFibRes.getStatus()).toBe(400);
 
+      // Pin Date near Feb/Mar boundary so 2026-02-31 (JS rollover 2026-03-03) would pass window check if calendar guard broke
       const badDateRes = createMockResponse();
-      await scoresHandler(
-        createJsonPostReq(
-          {
-            gridSize: 4,
-            mode: 'daily',
-            dailyDate: '2026-02-31',
-            score: 100,
-            biggestTile: 32,
-            moves: 15,
-          },
-          '198.51.202.9',
-          cookie
-        ),
-        badDateRes.res
-      );
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-03-02T12:00:00Z'));
+      try {
+        await scoresHandler(
+          createJsonPostReq(
+            {
+              gridSize: 4,
+              mode: 'daily',
+              dailyDate: '2026-02-31',
+              score: 100,
+              biggestTile: 32,
+              moves: 15,
+            },
+            '198.51.202.9',
+            cookie
+          ),
+          badDateRes.res
+        );
+      } finally {
+        vi.useRealTimers();
+      }
       expect(badDateRes.getStatus()).toBe(400);
 
       // 5. Profile strips invalid achievement dates / traversal themeId / out-of-range volume
@@ -1227,6 +1235,56 @@ describe('Hardcore API Penetration & Replay Exploit Suite', () => {
         badMovesStats.res
       );
       expect(badMovesStats.getStatus()).toBe(400);
+
+      // Tampered per-turn scoreAfter inflation & missing Daily replay rejected 400
+      const missingDailyReplay = createMockResponse();
+      await scoresHandler(
+        createJsonPostReq(
+          {
+            gridSize: 4,
+            mode: 'daily',
+            dailyDate: new Date().toISOString().slice(0, 10),
+            score: 100,
+            biggestTile: 16,
+            moves: 10,
+          },
+          '198.51.202.13',
+          cookie
+        ),
+        missingDailyReplay.res
+      );
+      expect(missingDailyReplay.getStatus()).toBe(400);
+
+      const inflatedPerTurnReplay = createMockResponse();
+      await scoresHandler(
+        createJsonPostReq(
+          {
+            gridSize: 4,
+            mode: 'classic',
+            score: 12,
+            biggestTile: 4,
+            moves: 1,
+            replay: {
+              initialTiles: [
+                { v: 2, r: 0, c: 0 },
+                { v: 2, r: 0, c: 1 },
+              ],
+              replayEvents: [
+                {
+                  kind: 'move',
+                  dir: 'LEFT',
+                  spawn: { v: 2, r: 3, c: 3 },
+                  scoreAfter: 12, // 2+2=4 max with 1.5x fever is 6
+                },
+              ],
+            },
+          },
+          '198.51.202.14',
+          cookie
+        ),
+        inflatedPerTurnReplay.res
+      );
+      expect(inflatedPerTurnReplay.getStatus()).toBe(400);
 
       const inflatedCompletedWins = createMockResponse();
       await statsHandler(

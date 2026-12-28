@@ -27,7 +27,8 @@ import {
   serializeTiles,
   spawnRandomTile,
 } from '../utils/gameLogic';
-import { getBestMoveHint } from '../utils/hintAI';
+import { getBestMoveHintAsync } from '../utils/aiWorkerClient';
+import { advanceReplayCheckpoint } from '../utils/replayFrames';
 import { soundManager } from '../utils/audio';
 import { triggerHaptic } from '../utils/haptics';
 import { applyMergedExtraBests } from '../utils/backup';
@@ -317,6 +318,7 @@ export function useGame({
         moves: snap.moves,
         powerUps: snap.powerUps,
         freezeActive: snap.freezeActive,
+        powerUpMilestoneMax: snap.powerUpMilestoneMax,
         ...(timeBonusSec > 0 ? { blitzBonusSec: timeBonusSec } : {}),
       };
 
@@ -426,7 +428,28 @@ export function useGame({
             : {}),
           scoreAfter: newScore,
         };
-        const updatedEvents = [...snap.replayEvents.slice(-1499), nextReplayEvent];
+        const maxReplayCap = snap.playMode === 'daily' ? 3500 : 1500;
+        const combinedEvents = [...snap.replayEvents, nextReplayEvent];
+        const replayExcess = Math.max(0, combinedEvents.length - maxReplayCap);
+        const replayWindow =
+          replayExcess > 0
+            ? advanceReplayCheckpoint(
+                snap.initialTiles,
+                combinedEvents,
+                replayExcess,
+                size,
+                snap.spawnMode,
+                snap.blockedCells,
+                snap.initialScore ?? 0,
+                snap.truncatedMoves ?? 0
+              )
+            : {
+                initialTiles: snap.initialTiles,
+                initialScore: snap.initialScore ?? 0,
+                truncatedMoves: snap.truncatedMoves ?? 0,
+                replayEvents: combinedEvents,
+              };
+        const updatedEvents = replayWindow.replayEvents;
 
         if (won) {
           soundManager.playWin();
@@ -443,7 +466,9 @@ export function useGame({
             gridSize: size,
             spawnMode: snap.spawnMode,
             blockedCells: snap.blockedCells,
-            initialTiles: snap.initialTiles,
+            initialTiles: replayWindow.initialTiles,
+            ...(replayWindow.initialScore ? { initialScore: replayWindow.initialScore } : {}),
+            ...(replayWindow.truncatedMoves ? { truncatedMoves: replayWindow.truncatedMoves } : {}),
             replayEvents: updatedEvents,
             recordedAt: new Date().toISOString(),
             ...(runOwnerUserId !== undefined ? { ownerUserId: runOwnerUserId } : {}),
@@ -466,7 +491,9 @@ export function useGame({
             gridSize: size,
             spawnMode: snap.spawnMode,
             blockedCells: snap.blockedCells,
-            initialTiles: snap.initialTiles,
+            initialTiles: replayWindow.initialTiles,
+            ...(replayWindow.initialScore ? { initialScore: replayWindow.initialScore } : {}),
+            ...(replayWindow.truncatedMoves ? { truncatedMoves: replayWindow.truncatedMoves } : {}),
             replayEvents: updatedEvents,
             recordedAt: new Date().toISOString(),
             ...(runOwnerUserId !== undefined ? { ownerUserId: runOwnerUserId } : {}),
@@ -480,7 +507,9 @@ export function useGame({
             gridSize: size,
             spawnMode: snap.spawnMode,
             blockedCells: snap.blockedCells,
-            initialTiles: snap.initialTiles,
+            initialTiles: replayWindow.initialTiles,
+            ...(replayWindow.initialScore ? { initialScore: replayWindow.initialScore } : {}),
+            ...(replayWindow.truncatedMoves ? { truncatedMoves: replayWindow.truncatedMoves } : {}),
             replayEvents: updatedEvents,
             recordedAt: new Date().toISOString(),
             ...(runOwnerUserId !== undefined ? { ownerUserId: runOwnerUserId } : {}),
@@ -529,6 +558,9 @@ export function useGame({
             powerUps: nextPowerUps,
             freezeActive: false,
             powerUpMilestoneMax: nextMilestoneMax,
+            initialTiles: replayWindow.initialTiles,
+            initialScore: replayWindow.initialScore,
+            truncatedMoves: replayWindow.truncatedMoves,
             replayEvents: updatedEvents,
             ownerUserId: prev.ownerUserId ?? runOwnerUserId,
             history:
@@ -697,6 +729,7 @@ export function useGame({
         timer: nextTimer,
         powerUps: lastHistory.powerUps ?? prev.powerUps,
         freezeActive: lastHistory.freezeActive ?? false,
+        powerUpMilestoneMax: lastHistory.powerUpMilestoneMax ?? prev.powerUpMilestoneMax,
         undosUsed: prev.undosUsed + 1,
         isGameOver: timedOutByRevert,
         timeUp: timedOutByRevert ? true : prev.timeUp,
@@ -766,6 +799,8 @@ export function useGame({
         freezeActive: false,
         powerUpMilestoneMax: 64,
         initialTiles: serializeTiles(fresh.tiles),
+        initialScore: 0,
+        truncatedMoves: 0,
         replayEvents: [],
         history: [],
         ownerUserId: undefined,
@@ -864,29 +899,38 @@ export function useGame({
     setScorePopups([]);
   }, [clearPendingMove, resetPowerUpSelection]);
 
+  const hintAbortRef = useRef<AbortController | null>(null);
+  useEffect(() => {
+    return () => {
+      hintAbortRef.current?.abort();
+    };
+  }, []);
+
   const requestHint = useCallback(() => {
-    if (gameState.isGameOver || (gameState.hasWon && !effectiveHasContinued)) return;
+    const snap = latestSnapshotRef.current;
+    const snapContinued = snap.hasContinued || autoContinue2048;
+    if (snap.isGameOver || snap.timeUp || (snap.hasWon && !snapContinued)) return;
     soundManager.playClick();
-    const dir = getBestMoveHint(
-      gameState.tiles,
-      gameState.gridSize,
-      gameState.spawnMode,
-      gameState.blockedCells
-    );
-    setHintDirection(dir);
+    hintAbortRef.current?.abort();
+    const controller = new AbortController();
+    hintAbortRef.current = controller;
+
+    void getBestMoveHintAsync(
+      snap.tiles,
+      snap.gridSize,
+      snap.spawnMode,
+      snap.blockedCells,
+      controller.signal
+    ).then((dir) => {
+      if (controller.signal.aborted) return;
+      setHintDirection(dir);
+    });
+
     setGameState((prev) => ({
       ...prev,
       hintsUsed: prev.hintsUsed + 1,
     }));
-  }, [
-    gameState.tiles,
-    gameState.gridSize,
-    gameState.spawnMode,
-    gameState.blockedCells,
-    gameState.isGameOver,
-    gameState.hasWon,
-    effectiveHasContinued,
-  ]);
+  }, [autoContinue2048]);
 
   const continuePlaying = useCallback(() => {
     soundManager.playClick();
@@ -998,6 +1042,8 @@ export function useGame({
         freezeActive: false,
         powerUpMilestoneMax: 64,
         initialTiles: serializeTiles(fresh.tiles),
+        initialScore: 0,
+        truncatedMoves: 0,
         replayEvents: [],
         history: [],
         ownerUserId: undefined,
@@ -1062,9 +1108,12 @@ export function useGame({
     canUndo:
       gameState.playMode !== 'daily' &&
       gameState.playMode !== 'duel' &&
-      gameState.history.length > 0,
+      gameState.history.length > 0 &&
+      !gameState.timeUp,
     undoCount:
-      gameState.playMode === 'daily' || gameState.playMode === 'duel'
+      gameState.playMode === 'daily' ||
+      gameState.playMode === 'duel' ||
+      gameState.timeUp
         ? 0
         : gameState.history.length,
   };

@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 
 const ROOT = process.cwd();
 
@@ -46,6 +47,48 @@ function checkVercelServerlessFunctionCap() {
   return deployedFunctions.length;
 }
 
+function parseCspDirectives(csp) {
+  const directives = new Map();
+  for (const rawPart of csp.split(';')) {
+    const trimmed = rawPart.trim();
+    if (!trimmed) continue;
+    const tokens = trimmed.split(/\s+/);
+    const name = tokens[0].toLowerCase();
+    if (!directives.has(name)) {
+      directives.set(name, tokens.slice(1));
+    }
+  }
+  return directives;
+}
+
+function validateCspPolicy(csp) {
+  const directives = parseCspDirectives(csp);
+  const defaultTokens = directives.get('default-src') ?? [];
+  const effectiveScriptTokens = directives.get('script-src') ?? defaultTokens;
+
+  assert(defaultTokens.includes("'self'"), "CSP default-src missing 'self'");
+  assert(
+    effectiveScriptTokens.includes("'wasm-unsafe-eval'"),
+    "CSP effective script directive missing 'wasm-unsafe-eval' for WebAssembly"
+  );
+  assert(
+    !effectiveScriptTokens.includes("'unsafe-eval'"),
+    "CSP effective script directive must not enable 'unsafe-eval'"
+  );
+  assert(
+    (directives.get('frame-ancestors') ?? []).includes("'none'"),
+    "CSP frame-ancestors missing 'none'"
+  );
+  assert(
+    (directives.get('object-src') ?? []).includes("'none'"),
+    "CSP object-src missing 'none'"
+  );
+  assert(
+    (directives.get('form-action') ?? []).includes("'self'"),
+    "CSP form-action missing 'self'"
+  );
+}
+
 function checkVercelConfigSecurity() {
   const vercelPath = path.join(ROOT, 'vercel.json');
   const config = JSON.parse(fs.readFileSync(vercelPath, 'utf8'));
@@ -56,12 +99,21 @@ function checkVercelConfigSecurity() {
     (rootHeaderBlock.headers || []).map((h) => [String(h.key).toLowerCase(), String(h.value)])
   );
   const csp = headerMap.get('content-security-policy') || '';
-  assert(csp.includes("default-src 'self'"), 'CSP missing default-src self');
-  assert(csp.includes("'wasm-unsafe-eval'"), "CSP missing 'wasm-unsafe-eval' for WebAssembly");
-  assert(!csp.includes("'unsafe-eval'"), "CSP must not enable 'unsafe-eval'");
-  assert(csp.includes("frame-ancestors 'none'"), "CSP missing frame-ancestors 'none'");
-  assert(csp.includes("object-src 'none'"), "CSP missing object-src 'none'");
-  assert(csp.includes("form-action 'self'"), "CSP missing form-action 'self'");
+  validateCspPolicy(csp);
+
+  // Self-test negative CSP cases: token only in another directive or masked by script-src without wasm-unsafe-eval
+  for (const invalidCsp of [
+    "default-src 'self'; script-src 'self'; style-src 'self' 'wasm-unsafe-eval'; frame-ancestors 'none'; object-src 'none'; form-action 'self'",
+    "default-src 'self' 'wasm-unsafe-eval'; script-src 'self'; frame-ancestors 'none'; object-src 'none'; form-action 'self'",
+  ]) {
+    let rejected = false;
+    try {
+      validateCspPolicy(invalidCsp);
+    } catch {
+      rejected = true;
+    }
+    assert(rejected, `CSP validator failed to reject invalid policy: ${invalidCsp}`);
+  }
 
   assert(headerMap.get('x-content-type-options') === 'nosniff', 'Missing X-Content-Type-Options: nosniff');
   assert(headerMap.get('x-frame-options') === 'DENY', 'Missing X-Frame-Options: DENY');
@@ -84,7 +136,7 @@ async function checkWasmAndRustHygiene() {
 
   const wasmPath = path.join(ROOT, 'src', 'wasm', 'game2048_engine.wasm');
   const bytes = fs.readFileSync(wasmPath);
-  assert(bytes.length > 1024 && bytes.length < 32768, `Unexpected Wasm size: ${bytes.length} bytes`);
+  assert(bytes.length > 1024 && bytes.length < 24576, `Unexpected Wasm size: ${bytes.length} bytes`);
   assert(WebAssembly.validate(bytes), 'src/wasm/game2048_engine.wasm failed WebAssembly.validate');
 
   const { instance } = await WebAssembly.instantiate(bytes, {});
@@ -165,6 +217,55 @@ function checkFrontendAndRepoHygiene() {
   const swSrc = fs.readFileSync(path.join(ROOT, 'public', 'sw.js'), 'utf8');
   assert(swSrc.includes('__SW_CACHE_VERSION__'), 'public/sw.js missing __SW_CACHE_VERSION__ placeholder');
   assert(swSrc.includes("response.type === 'basic'"), 'public/sw.js must restrict cache storage to same-origin basic responses');
+  for (const asset of ['/theme-init.js', '/icon-192.png', '/icon-512.png']) {
+    assert(swSrc.includes(asset), `public/sw.js SHELL_ASSETS missing ${asset}`);
+  }
+
+  const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  assert(
+    indexHtml.includes('<script src="/theme-init.js"></script>'),
+    'index.html missing external /theme-init.js script'
+  );
+  assert(
+    indexHtml.includes('href="/icon-192.png"'),
+    'index.html missing apple-touch-icon /icon-192.png'
+  );
+  assert(
+    !/<script(?![^>]*\bsrc=)[^>]*>/i.test(indexHtml),
+    'index.html must not contain inline <script> tags under strict CSP'
+  );
+
+  const themeInitPath = path.join(ROOT, 'public', 'theme-init.js');
+  assert(fs.existsSync(themeInitPath), 'Missing public/theme-init.js');
+  const themeInitSrc = fs.readFileSync(themeInitPath, 'utf8');
+  assert(themeInitSrc.length > 0 && themeInitSrc.length <= 4096, 'Unexpected public/theme-init.js size');
+  assert(
+    !/\b(?:eval|Function|innerHTML)\b/.test(themeInitSrc),
+    'public/theme-init.js must stay free of eval, Function, or innerHTML'
+  );
+
+  const pngMagic = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  for (const iconName of ['icon-192.png', 'icon-512.png']) {
+    const iconPath = path.join(ROOT, 'public', iconName);
+    assert(fs.existsSync(iconPath), `Missing public/${iconName}`);
+    const iconHead = fs.readFileSync(iconPath).subarray(0, 8);
+    assert(iconHead.equals(pngMagic), `Invalid PNG signature in public/${iconName}`);
+  }
+
+  const manifest = JSON.parse(
+    fs.readFileSync(path.join(ROOT, 'public', 'manifest.webmanifest'), 'utf8')
+  );
+  const iconSrcs = (manifest.icons || []).map((i) => i.src);
+  assert(iconSrcs.includes('/icon-192.png'), 'manifest.webmanifest missing /icon-192.png');
+  assert(iconSrcs.includes('/icon-512.png'), 'manifest.webmanifest missing /icon-512.png');
+
+  const testsTsconfig = JSON.parse(
+    fs.readFileSync(path.join(ROOT, 'tsconfig.tests.json'), 'utf8')
+  );
+  assert(
+    testsTsconfig.compilerOptions?.strict === true,
+    'tsconfig.tests.json must enforce strict: true'
+  );
 
   const gitignore = fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8');
   assert(/^\.env$/m.test(gitignore), '.gitignore must ignore .env');
@@ -185,12 +286,80 @@ function checkFrontendAndRepoHygiene() {
   }
 }
 
+function checkDistBundles() {
+  const distDir = path.join(ROOT, 'dist');
+  assert(fs.existsSync(distDir), 'Missing dist directory; run npm run build first');
+
+  for (const reqFile of ['index.html', 'theme-init.js', 'icon-192.png', 'icon-512.png', 'manifest.webmanifest', 'sw.js']) {
+    assert(fs.existsSync(path.join(distDir, reqFile)), `Missing built dist/${reqFile}`);
+  }
+
+  const distHtml = fs.readFileSync(path.join(distDir, 'index.html'), 'utf8');
+  assert(
+    !/<script(?![^>]*\bsrc=)[^>]*>/i.test(distHtml),
+    'Built dist/index.html contains forbidden inline <script>'
+  );
+  assert(
+    distHtml.includes('<script src="/theme-init.js"></script>'),
+    'Built dist/index.html missing /theme-init.js'
+  );
+
+  const distSw = fs.readFileSync(path.join(distDir, 'sw.js'), 'utf8');
+  assert(
+    !distSw.includes('__SW_CACHE_VERSION__'),
+    'Built dist/sw.js still contains unreplaced __SW_CACHE_VERSION__ placeholder'
+  );
+  assert(distSw.includes('/theme-init.js'), 'Built dist/sw.js missing /theme-init.js');
+
+  const assetsDir = path.join(distDir, 'assets');
+  const assetFiles = fs.readdirSync(assetsDir);
+
+  const entryJsMatch = distHtml.match(/src="\/assets\/(index-[^"]+\.js)"/);
+  assert(Boolean(entryJsMatch), 'Could not locate entry JS bundle in dist/index.html');
+  const entryJsBuf = fs.readFileSync(path.join(assetsDir, entryJsMatch[1]));
+  const entryJsGzip = zlib.gzipSync(entryJsBuf).length;
+  assert(
+    entryJsGzip <= 135 * 1024,
+    `Entry JS gzip budget exceeded: ${entryJsGzip} bytes > ${135 * 1024} bytes (${entryJsMatch[1]})`
+  );
+
+  const entryCssMatch = distHtml.match(/href="\/assets\/(index-[^"]+\.css)"/);
+  assert(Boolean(entryCssMatch), 'Could not locate entry CSS bundle in dist/index.html');
+  const entryCssBuf = fs.readFileSync(path.join(assetsDir, entryCssMatch[1]));
+  const entryCssGzip = zlib.gzipSync(entryCssBuf).length;
+  assert(
+    entryCssGzip <= 16 * 1024,
+    `Entry CSS gzip budget exceeded: ${entryCssGzip} bytes > ${16 * 1024} bytes (${entryCssMatch[1]})`
+  );
+
+  const wasmFile = assetFiles.find((f) => f.endsWith('.wasm'));
+  assert(Boolean(wasmFile), 'Missing .wasm asset in dist/assets');
+  const wasmSize = fs.statSync(path.join(assetsDir, wasmFile)).size;
+  assert(wasmSize <= 24 * 1024, `Built .wasm exceeds 24 KiB budget: ${wasmSize} bytes`);
+
+  for (const lazyPrefix of ['SettingsPage-', 'GmailLoginPage-', 'LeaderboardModal-', 'Modals-']) {
+    assert(
+      assetFiles.some((f) => f.startsWith(lazyPrefix) && f.endsWith('.js')),
+      `Expected split lazy chunk starting with ${lazyPrefix} in dist/assets`
+    );
+  }
+
+  return { entryJsGzip, entryCssGzip, wasmSize };
+}
+
 async function main() {
   const fnCount = checkVercelServerlessFunctionCap();
   checkVercelConfigSecurity();
   const wasmBytes = await checkWasmAndRustHygiene();
   checkDbSchemaAndSqlHygiene();
   checkFrontendAndRepoHygiene();
+  if (process.argv.includes('--dist')) {
+    const distStats = checkDistBundles();
+    console.log(
+      `CI_DIST_SAFETY_OK functions=${fnCount} wasmBytes=${wasmBytes} entryJsGzip=${distStats.entryJsGzip} entryCssGzip=${distStats.entryCssGzip}`
+    );
+    return;
+  }
   console.log(`CI_SAFETY_OK functions=${fnCount} wasmBytes=${wasmBytes}`);
 }
 

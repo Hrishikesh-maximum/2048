@@ -165,7 +165,7 @@ impl DetailedOutTile {
 #[inline]
 fn clamp_grid_size(grid_size: u32) -> usize {
     match grid_size {
-        4 | 5 | 6 => grid_size as usize,
+        4..=6 => grid_size as usize,
         _ if grid_size < 4 => 4,
         _ => 6,
     }
@@ -175,7 +175,11 @@ fn clamp_grid_size(grid_size: u32) -> usize {
 fn pack_blocked_mask(lo: u32, hi: u32, grid_size: usize) -> (u64, usize) {
     let raw = (lo as u64) | ((hi as u64) << 32);
     let cells = grid_size * grid_size;
-    let valid_mask = if cells >= 64 { u64::MAX } else { (1u64 << cells) - 1 };
+    let valid_mask = if cells >= 64 {
+        u64::MAX
+    } else {
+        (1u64 << cells) - 1
+    };
     let masked = raw & valid_mask;
     (masked, masked.count_ones() as usize)
 }
@@ -258,7 +262,11 @@ fn move_board_sim(
                     if is_forward {
                         let mut p = seg_end;
                         loop {
-                            let (r, c) = if is_horizontal { (line_idx, p) } else { (p, line_idx) };
+                            let (r, c) = if is_horizontal {
+                                (line_idx, p)
+                            } else {
+                                (p, line_idx)
+                            };
                             let idx = r * grid_size + c;
                             let val = board.values[idx];
                             if val > 0 {
@@ -278,7 +286,11 @@ fn move_board_sim(
                         }
                     } else {
                         for p in seg_start..=seg_end {
-                            let (r, c) = if is_horizontal { (line_idx, p) } else { (p, line_idx) };
+                            let (r, c) = if is_horizontal {
+                                (line_idx, p)
+                            } else {
+                                (p, line_idx)
+                            };
                             let idx = r * grid_size + c;
                             let val = board.values[idx];
                             if val > 0 {
@@ -295,7 +307,11 @@ fn move_board_sim(
                     }
 
                     if len > 0 {
-                        let mut target_idx = if is_forward { seg_end as isize } else { seg_start as isize };
+                        let mut target_idx = if is_forward {
+                            seg_end as isize
+                        } else {
+                            seg_start as isize
+                        };
                         let step: isize = if is_forward { -1 } else { 1 };
                         let mut i = 0usize;
 
@@ -325,7 +341,8 @@ fn move_board_sim(
                                     } else {
                                         1
                                     };
-                                    score_gained = score_gained.saturating_add(merged_val.saturating_mul(mult));
+                                    score_gained = score_gained
+                                        .saturating_add(merged_val.saturating_mul(mult));
 
                                     let t_pos = target_idx as usize;
                                     let (dest_r, dest_c) = if is_horizontal {
@@ -427,14 +444,16 @@ fn can_make_any_move_sim(
             if c + 1 < grid_size && !is_blocked(blocked_mask, r, c + 1, grid_size) {
                 let r_idx = r * grid_size + (c + 1);
                 let r_val = board.values[r_idx];
-                if r_val == 0 || can_cells_merge(val, flags, r_val, board.flags[r_idx], spawn_mode) {
+                if r_val == 0 || can_cells_merge(val, flags, r_val, board.flags[r_idx], spawn_mode)
+                {
                     return true;
                 }
             }
             if r + 1 < grid_size && !is_blocked(blocked_mask, r + 1, c, grid_size) {
                 let d_idx = (r + 1) * grid_size + c;
                 let d_val = board.values[d_idx];
-                if d_val == 0 || can_cells_merge(val, flags, d_val, board.flags[d_idx], spawn_mode) {
+                if d_val == 0 || can_cells_merge(val, flags, d_val, board.flags[d_idx], spawn_mode)
+                {
                     return true;
                 }
             }
@@ -458,17 +477,11 @@ fn fast_log2_u32(val: u32) -> f64 {
     let u = (m - 1.0) / (m + 1.0);
     let u2 = u * u;
     let series = 1.0
-        + u2
-            * (1.0 / 3.0
-                + u2
-                    * (1.0 / 5.0
-                        + u2
-                            * (1.0 / 7.0
-                                + u2
-                                    * (1.0 / 9.0
-                                        + u2
-                                            * (1.0 / 11.0
-                                                + u2 * (1.0 / 13.0 + u2 * (1.0 / 15.0)))))));
+        + u2 * (1.0 / 3.0
+            + u2 * (1.0 / 5.0
+                + u2 * (1.0 / 7.0
+                    + u2 * (1.0 / 9.0
+                        + u2 * (1.0 / 11.0 + u2 * (1.0 / 13.0 + u2 * (1.0 / 15.0)))))));
     (exp as f64) + (2.0 * u * series) * core::f64::consts::LOG2_E
 }
 
@@ -555,19 +568,15 @@ fn evaluate_board(
     }
 
     let monotonicity = mono_lr.max(mono_rl) + mono_ud.max(mono_du);
-    let in_corner = (max_row == 0 || max_row == grid_size - 1)
-        && (max_col == 0 || max_col == grid_size - 1);
+    let in_corner =
+        (max_row == 0 || max_row == grid_size - 1) && (max_col == 0 || max_col == grid_size - 1);
     let corner_bonus = if in_corner {
         fast_log2_u32(max_val.max(2)) * 3.5
     } else {
         0.0
     };
 
-    empty_count * 3.2
-        + monotonicity * 1.4
-        + smoothness * 0.35
-        + corner_bonus
-        + total_log_sum * 0.25
+    empty_count * 3.2 + monotonicity * 1.4 + smoothness * 0.35 + corner_bonus + total_log_sum * 0.25
 }
 
 fn search_best_score(
@@ -579,7 +588,8 @@ fn search_best_score(
     blocked_mask: u64,
     blocked_count: usize,
 ) -> f64 {
-    if depth <= 0 || !can_make_any_move_sim(board, grid_size, spawn_mode, blocked_mask, blocked_count)
+    if depth <= 0
+        || !can_make_any_move_sim(board, grid_size, spawn_mode, blocked_mask, blocked_count)
     {
         return evaluate_board(board, grid_size, spawn_mode, blocked_count);
     }
@@ -802,7 +812,11 @@ pub extern "C" fn wasm_move_board(
                         if val == 0 {
                             continue;
                         }
-                        let in_line = if is_horizontal { r == line_idx } else { c == line_idx };
+                        let in_line = if is_horizontal {
+                            r == line_idx
+                        } else {
+                            c == line_idx
+                        };
                         if !in_line {
                             continue;
                         }
@@ -825,7 +839,11 @@ pub extern "C" fn wasm_move_board(
                             let key_pos = if is_horizontal { key.col } else { key.row };
                             let mut b = a;
                             while b > 0 {
-                                let prev_pos = if is_horizontal { slots[b - 1].col } else { slots[b - 1].row };
+                                let prev_pos = if is_horizontal {
+                                    slots[b - 1].col
+                                } else {
+                                    slots[b - 1].row
+                                };
                                 let swap_needed = if is_forward {
                                     key_pos > prev_pos
                                 } else {
@@ -842,7 +860,11 @@ pub extern "C" fn wasm_move_board(
                     }
 
                     if len > 0 {
-                        let mut target_idx = if is_forward { seg_end as isize } else { seg_start as isize };
+                        let mut target_idx = if is_forward {
+                            seg_end as isize
+                        } else {
+                            seg_start as isize
+                        };
                         let step: isize = if is_forward { -1 } else { 1 };
                         let mut i = 0usize;
 
@@ -878,7 +900,8 @@ pub extern "C" fn wasm_move_board(
                                     } else {
                                         1
                                     };
-                                    score_gained = score_gained.saturating_add(merged_val.saturating_mul(mult));
+                                    score_gained = score_gained
+                                        .saturating_add(merged_val.saturating_mul(mult));
                                     merged_count += 1;
                                     if merged_val > highest_merged {
                                         highest_merged = merged_val;
@@ -1039,10 +1062,8 @@ pub extern "C" fn wasm_score_candidates(
         scores[j] = key_s;
     }
 
-    for i in 0..cand_count {
-        io.cand_dirs[i] = dirs[i];
-        io.cand_scores[i] = scores[i];
-    }
+    io.cand_dirs[..cand_count].copy_from_slice(&dirs[..cand_count]);
+    io.cand_scores[..cand_count].copy_from_slice(&scores[..cand_count]);
 
     cand_count as u32
 }
@@ -1087,7 +1108,7 @@ mod tests {
         assert_eq!(out2, 2);
         assert_eq!(io.out_meta[1], 1); // has_moved = 1
         assert_eq!(io.out_meta[2], 8); // (2+2)*2 = 8 points
-        // Frozen (8) at (1,0) is adjacent to merged (4) at (0,0), so FLAG_FROZEN is cleared
+                                       // Frozen (8) at (1,0) is adjacent to merged (4) at (0,0), so FLAG_FROZEN is cleared
         let thawed = (0..out2 as usize)
             .find(|&idx| io.out_values[idx] == 8)
             .expect("frozen 8 tile present");

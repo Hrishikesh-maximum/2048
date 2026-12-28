@@ -224,7 +224,7 @@ export const Header: React.FC<HeaderProps> = ({
                 ref={modePanelRef}
                 role="dialog"
                 aria-label="Board size and mode selector"
-                className="surface-card fixed inset-x-0 bottom-0 pb-[max(1rem,env(safe-area-inset-bottom))] rounded-t-2xl sm:rounded-2xl sm:inset-x-auto sm:bottom-auto sm:pb-3.5 sm:absolute sm:left-0 sm:top-full sm:mt-2 z-50 sm:w-[340px] p-4 sm:p-3.5 animate-modal-card max-h-[84dvh] overflow-y-auto"
+                className="surface-card fixed inset-x-0 bottom-0 pb-[max(1rem,env(safe-area-inset-bottom))] rounded-t-2xl sm:rounded-2xl sm:inset-x-auto sm:bottom-auto sm:pb-3.5 sm:absolute sm:left-0 sm:top-full sm:mt-2 [@media(orientation:landscape)_and_(max-height:540px)]:fixed [@media(orientation:landscape)_and_(max-height:540px)]:inset-x-4 [@media(orientation:landscape)_and_(max-height:540px)]:top-3 [@media(orientation:landscape)_and_(max-height:540px)]:bottom-auto [@media(orientation:landscape)_and_(max-height:540px)]:mt-0 [@media(orientation:landscape)_and_(max-height:540px)]:mx-auto [@media(orientation:landscape)_and_(max-height:540px)]:max-h-[calc(100dvh-1.5rem)] z-50 sm:w-[340px] p-4 sm:p-3.5 animate-modal-card max-h-[84dvh] overflow-y-auto"
                 style={{ boxShadow: 'var(--modal-shadow)' }}
               >
                 <div className="flex items-center justify-between gap-2 mb-3 sm:hidden">

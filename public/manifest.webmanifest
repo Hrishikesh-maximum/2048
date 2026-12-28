@@ -1,17 +1,29 @@
 {
   "name": "2048 Modern Puzzle",
   "short_name": "2048",
-  "description": "Modern 2048 number puzzle game with 4x4 & 6x6 modes, Daily Challenge, smart hints, and global highscores.",
+  "description": "Play 2048 on 4x4, 5x5 & 6x6 grids across Modern, Classic, Fibonacci, Arcade, Blitz, Maze, and Daily Challenge with AI hints, replay review, and global highscores.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#faf8ef",
+  "background_color": "#090e1a",
   "theme_color": "#f59e0b",
   "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
     {
       "src": "/favicon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ]
 }

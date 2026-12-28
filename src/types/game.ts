@@ -69,6 +69,8 @@ export interface BestReplayRecord {
   spawnMode: SpawnMode;
   blockedCells?: GridCell[];
   initialTiles: CompactTileSnapshot[];
+  initialScore?: number;
+  truncatedMoves?: number;
   replayEvents: ReplayEvent[];
   recordedAt: string;
   ownerUserId?: number;
@@ -121,6 +123,7 @@ export interface SavedGameState {
   powerUps?: PowerUpCharges;
   freezeActive?: boolean;
   blitzBonusSec?: number;
+  powerUpMilestoneMax?: number;
 }
 
 export interface GameState {
@@ -149,6 +152,8 @@ export interface GameState {
   freezeActive: boolean;
   powerUpMilestoneMax: number;
   initialTiles: CompactTileSnapshot[];
+  initialScore?: number;
+  truncatedMoves?: number;
   replayEvents: ReplayEvent[];
   history: SavedGameState[];
   ownerUserId?: number;

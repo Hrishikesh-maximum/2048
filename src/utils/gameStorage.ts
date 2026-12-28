@@ -20,6 +20,7 @@ import {
   serializeTiles,
 } from './gameLogic';
 import { fitReplayEventsToSerializedLimit, MAX_BACKUP_SERIALIZED_CHARS } from './backup';
+import { advanceReplayCheckpoint } from './replayFrames';
 import { parseDuelFromSearch } from './duel';
 
 const STORAGE_KEY_GRID_SIZE = '2048_grid_size';
@@ -233,8 +234,20 @@ export function loadGameState(
           const initialTiles = Array.isArray(parsed.initialTiles)
             ? parsed.initialTiles
             : serializeTiles(validTiles);
+          const initialScore =
+            typeof parsed.initialScore === 'number' &&
+            Number.isFinite(parsed.initialScore) &&
+            parsed.initialScore >= 0
+              ? Math.floor(parsed.initialScore)
+              : 0;
+          const truncatedMoves =
+            typeof parsed.truncatedMoves === 'number' &&
+            Number.isInteger(parsed.truncatedMoves) &&
+            parsed.truncatedMoves > 0
+              ? parsed.truncatedMoves
+              : 0;
           const replayEvents: ReplayEvent[] = Array.isArray(parsed.replayEvents)
-            ? parsed.replayEvents.slice(-1500)
+            ? parsed.replayEvents
             : [];
 
           const loadedTimeUp = Boolean(parsed.timeUp);
@@ -279,6 +292,8 @@ export function loadGameState(
                 ? parsed.powerUpMilestoneMax
                 : 64,
             initialTiles,
+            initialScore,
+            truncatedMoves,
             replayEvents,
             history: validHistory,
             ...(typeof parsed.ownerUserId === 'number' &&
@@ -321,6 +336,8 @@ export function loadGameState(
     freezeActive: false,
     powerUpMilestoneMax: 64,
     initialTiles: serializeTiles(fresh.tiles),
+    initialScore: 0,
+    truncatedMoves: 0,
     replayEvents: [],
     history: [],
   };
@@ -375,7 +392,13 @@ export function loadInitialGameState(): GameState {
 
 const boundedReplayCache = new WeakMap<
   ReplayEvent[],
-  { baseBudget: number; boundedEventsJson: string }
+  {
+    baseBudget: number;
+    boundedEventsJson: string;
+    initialTiles?: GameState['initialTiles'];
+    initialScore?: number;
+    truncatedMoves?: number;
+  }
 >();
 
 export function persistGameSnapshot(gameState: GameState, timeUpHandled: boolean): void {
@@ -397,7 +420,11 @@ export function persistGameSnapshot(gameState: GameState, timeUpHandled: boolean
       ),
       gameState.bestScore.toString()
     );
-    const basePersistedState = {
+    const buildBaseState = (
+      initTiles: GameState['initialTiles'],
+      initScore: number,
+      truncMoves: number
+    ) => ({
       tiles: gameState.tiles,
       score: gameState.score,
       moves: gameState.moves,
@@ -417,29 +444,73 @@ export function persistGameSnapshot(gameState: GameState, timeUpHandled: boolean
       powerUps: gameState.powerUps,
       freezeActive: gameState.freezeActive,
       powerUpMilestoneMax: gameState.powerUpMilestoneMax,
-      initialTiles: gameState.initialTiles,
+      initialTiles: initTiles,
+      initialScore: initScore,
+      truncatedMoves: truncMoves,
       history: gameState.history.slice(-5),
       ...(gameState.ownerUserId !== undefined ? { ownerUserId: gameState.ownerUserId } : {}),
-    };
-    const baseJson = JSON.stringify(basePersistedState);
-    // Reserve ~16 bytes for `,"replayEvents":` framing
-    const maxReplayChars = Math.max(0, MAX_BACKUP_SERIALIZED_CHARS - baseJson.length - 16);
+    });
+
+    const baseJson = JSON.stringify(
+      buildBaseState(
+        gameState.initialTiles,
+        gameState.initialScore ?? 0,
+        gameState.truncatedMoves ?? 0
+      )
+    );
+    // Reserve room for `,"replayEvents":` plus optional 36-tile checkpoint initialTiles expansion
+    const maxReplayChars = Math.max(0, MAX_BACKUP_SERIALIZED_CHARS - baseJson.length - 2048);
     const cached = boundedReplayCache.get(gameState.replayEvents);
+    let finalBaseJson = baseJson;
     let boundedEventsJson: string;
 
     if (cached && cached.boundedEventsJson.length <= maxReplayChars) {
       boundedEventsJson = cached.boundedEventsJson;
+      if (cached.initialTiles !== undefined) {
+        finalBaseJson = JSON.stringify(
+          buildBaseState(
+            cached.initialTiles,
+            cached.initialScore ?? 0,
+            cached.truncatedMoves ?? 0
+          )
+        );
+      }
     } else {
       const boundedReplayEvents = fitReplayEventsToSerializedLimit(
         gameState.replayEvents,
         (events) => `${baseJson.slice(0, -1)},"replayEvents":${JSON.stringify(events)}}`,
-        MAX_BACKUP_SERIALIZED_CHARS
+        Math.max(0, MAX_BACKUP_SERIALIZED_CHARS - 2048)
       );
-      boundedEventsJson = JSON.stringify(boundedReplayEvents);
-      boundedReplayCache.set(gameState.replayEvents, {
-        baseBudget: maxReplayChars,
-        boundedEventsJson,
-      });
+      if (boundedReplayEvents.length < gameState.replayEvents.length) {
+        const drop = gameState.replayEvents.length - boundedReplayEvents.length;
+        const ck = advanceReplayCheckpoint(
+          gameState.initialTiles,
+          gameState.replayEvents,
+          drop,
+          gameState.gridSize,
+          gameState.spawnMode,
+          gameState.blockedCells,
+          gameState.initialScore ?? 0,
+          gameState.truncatedMoves ?? 0
+        );
+        finalBaseJson = JSON.stringify(
+          buildBaseState(ck.initialTiles, ck.initialScore, ck.truncatedMoves)
+        );
+        boundedEventsJson = JSON.stringify(ck.replayEvents);
+        boundedReplayCache.set(gameState.replayEvents, {
+          baseBudget: maxReplayChars,
+          boundedEventsJson,
+          initialTiles: ck.initialTiles,
+          initialScore: ck.initialScore,
+          truncatedMoves: ck.truncatedMoves,
+        });
+      } else {
+        boundedEventsJson = JSON.stringify(boundedReplayEvents);
+        boundedReplayCache.set(gameState.replayEvents, {
+          baseBudget: maxReplayChars,
+          boundedEventsJson,
+        });
+      }
     }
 
     localStorage.setItem(
@@ -450,7 +521,7 @@ export function persistGameSnapshot(gameState: GameState, timeUpHandled: boolean
         gameState.dailyDate,
         gameState.duel
       ),
-      `${baseJson.slice(0, -1)},"replayEvents":${boundedEventsJson}}`
+      `${finalBaseJson.slice(0, -1)},"replayEvents":${boundedEventsJson}}`
     );
   } catch (e) {
     console.error('Failed to save game state', e);

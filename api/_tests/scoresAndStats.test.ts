@@ -81,17 +81,79 @@ describe('/api/scores & /api/stats Security & Validation', () => {
       // Zero SQL calls reached database for rejected payloads
       expect(recordedQueries).toHaveLength(0);
 
-      // Valid Progressive, Classic, Daily, 5x5, and Fibonacci submissions pass
+      const { createFreshBoard } = await import('../../src/utils/gameStorage');
+      const { moveBoard, nextSeededRandom, serializeTiles, spawnRandomTile } = await import(
+        '../../src/utils/gameLogic'
+      );
+      const todayKey = new Date().toISOString().slice(0, 10);
+      const validDailyInit = createFreshBoard(4, 'progressive', 'daily', todayKey, null);
+      let validDailyDir: 'LEFT' | 'RIGHT' | 'UP' | 'DOWN' = 'LEFT';
+      let validDailyMove = moveBoard(validDailyInit.tiles, validDailyDir, 4, 'progressive', []);
+      for (const candidateDir of ['LEFT', 'RIGHT', 'UP', 'DOWN'] as const) {
+        const res = moveBoard(validDailyInit.tiles, candidateDir, 4, 'progressive', []);
+        if (res.hasMoved) {
+          validDailyDir = candidateDir;
+          validDailyMove = res;
+          break;
+        }
+      }
+      let validDailySeed = validDailyInit.rngState;
+      const validDailySpawn = spawnRandomTile(
+        validDailyMove.tiles,
+        4,
+        'progressive',
+        () => {
+          const [v, next] = nextSeededRandom(validDailySeed);
+          validDailySeed = next;
+          return v;
+        },
+        1,
+        []
+      )!;
+      const validDailyAll = [...validDailyMove.tiles, validDailySpawn];
+      const validDailyPeak = Math.max(...validDailyAll.map((t) => t.value));
+
+      // Daily submissions without an attached deterministic replay are rejected
+      const dailyNoReplayRes = createMockResponse();
+      await scoresHandler(
+        createJsonPostReq(
+          {
+            gridSize: 4,
+            mode: 'daily',
+            dailyDate: todayKey,
+            score: 1450,
+            biggestTile: 128,
+            moves: 52,
+          },
+          '198.51.104.98',
+          cookie
+        ),
+        dailyNoReplayRes.res
+      );
+      expect(dailyNoReplayRes.getStatus()).toBe(400);
+
+      // Valid Progressive, Classic, Daily (with replay), 5x5, and Fibonacci submissions pass
       const validCases = [
         { gridSize: 4, mode: 'progressive', score: 26500, biggestTile: 2048, moves: 450 },
         { gridSize: 4, mode: 'classic', score: 20400, biggestTile: 2048, moves: 950 },
         {
           gridSize: 4,
           mode: 'daily',
-          dailyDate: new Date().toISOString().slice(0, 10),
-          score: 1450,
-          biggestTile: 128,
-          moves: 52,
+          dailyDate: todayKey,
+          score: validDailyMove.scoreGained,
+          biggestTile: validDailyPeak,
+          moves: 1,
+          replay: {
+            initialTiles: serializeTiles(validDailyInit.tiles),
+            replayEvents: [
+              {
+                kind: 'move',
+                dir: validDailyDir,
+                spawn: serializeTiles([validDailySpawn])[0],
+                scoreAfter: validDailyMove.scoreGained,
+              },
+            ],
+          },
         },
         { gridSize: 5, mode: 'progressive', score: 15000, biggestTile: 2048, moves: 300 },
         { gridSize: 4, mode: 'fibonacci', score: 2500, biggestTile: 377, moves: 210 },
@@ -247,9 +309,6 @@ describe('/api/scores & /api/stats Security & Validation', () => {
       ).toBe(true);
 
       // Deterministic Daily replay verification: accepts matching replay & rejects spoofed score
-      const { createFreshBoard } = await import('../../src/utils/gameStorage');
-      const { moveBoard, nextSeededRandom, serializeTiles, spawnRandomTile } = await import('../../src/utils/gameLogic');
-      const todayKey = new Date().toISOString().slice(0, 10);
       const freshDaily = createFreshBoard(4, 'progressive', 'daily', todayKey, null);
       let firstDir: 'LEFT' | 'RIGHT' | 'UP' | 'DOWN' = 'LEFT';
       let movedResult = moveBoard(freshDaily.tiles, firstDir, 4, 'progressive', []);

@@ -48,6 +48,7 @@ export default async function handler(
 
   const state = crypto.randomBytes(24).toString('base64url');
   const codeVerifier = crypto.randomBytes(32).toString('base64url');
+  const nonce = crypto.randomBytes(16).toString('base64url');
   const codeChallenge = crypto.createHash('sha256').update(codeVerifier).digest('base64url');
 
   const authParams = new URLSearchParams({
@@ -56,12 +57,13 @@ export default async function handler(
     response_type: 'code',
     scope: 'openid email profile',
     state,
+    nonce,
     code_challenge: codeChallenge,
     code_challenge_method: 'S256',
     prompt: 'select_account',
   });
 
   sendRedirect(res, `https://accounts.google.com/o/oauth2/v2/auth?${authParams.toString()}`, {
-    'Set-Cookie': buildOAuthStateCookie(req, state, codeVerifier),
+    'Set-Cookie': buildOAuthStateCookie(req, state, codeVerifier, nonce),
   });
 }

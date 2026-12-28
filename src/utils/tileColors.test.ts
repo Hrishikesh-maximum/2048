@@ -1,28 +1,32 @@
 import { describe, it, expect } from 'vitest';
 import { getTileStyle } from './tileColors';
+import { getMinContrastAcrossBackground } from './contrast';
 
 describe('Tile Colors & Styling', () => {
   it('returns specific colors for required tiles', () => {
     // Light mode checks
     const tile2 = getTileStyle(2, false);
     expect(tile2.background).toBe('#eee4da');
-    expect(tile2.color).toBe('#776e65');
+    expect(tile2.color).toBe('#5c534a');
 
     const tile4 = getTileStyle(4, false);
     expect(tile4.background).toBe('#ede0c8');
 
     const tile8 = getTileStyle(8, false);
     expect(tile8.background).toBe('#f2b179');
-    expect(tile8.color).toBe('#f9f6f2');
+    expect(tile8.color).toBe('#292018');
 
     const tile16 = getTileStyle(16, false);
     expect(tile16.background).toBe('#f59563');
+    expect(tile16.color).toBe('#292018');
 
     const tile32 = getTileStyle(32, false);
     expect(tile32.background).toBe('#f67c5f');
+    expect(tile32.color).toBe('#292018');
 
     const tile64 = getTileStyle(64, false);
     expect(tile64.background).toBe('#f65e3b');
+    expect(tile64.color).toBe('#292018');
 
     const tile128 = getTileStyle(128, false);
     expect(tile128.background).toBe('#edcf72');
@@ -45,12 +49,15 @@ describe('Tile Colors & Styling', () => {
     expect(tile2048.isGoldenGlow).toBe(true);
     expect(tile2048.boxShadow).toBeDefined();
 
-    // Higher numbers
+    // Higher numbers (WCAG-compliant contrast gradients)
     const tile4096 = getTileStyle(4096, false);
-    expect(tile4096.background).toContain('#7c3aed');
+    expect(tile4096.background).toContain('linear-gradient');
+    expect(getMinContrastAcrossBackground(tile4096.background, tile4096.color)!).toBeGreaterThanOrEqual(4.5);
 
     const tile8192 = getTileStyle(8192, false);
-    expect(tile8192.background).toContain('#0284c7');
+    expect(tile8192.background).toContain('linear-gradient');
+    expect(tile8192.background).not.toBe(tile4096.background);
+    expect(getMinContrastAcrossBackground(tile8192.background, tile8192.color)!).toBeGreaterThanOrEqual(4.5);
   });
 
   it('adjusts font size for multi-digit tiles so text does not overflow', () => {

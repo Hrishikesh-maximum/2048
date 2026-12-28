@@ -1,5 +1,5 @@
 import type { ThemeDefinition, ThemeId, TilePalette, TileSwatch } from '../types/settings';
-import { pickAccessibleAccentInk } from './contrast';
+import { pickAccessibleAccentInk, resolveAccessibleTileColors } from './contrast';
 
 function makePalette(
   tiers: Record<2 | 4 | 8 | 16 | 32 | 64 | 128 | 256 | 512 | 1024, [string, string]> & {
@@ -18,11 +18,30 @@ function makePalette(
     ? '0 4px 6px -1px rgba(0, 0, 0, 0.4)'
     : '0 2px 4px rgba(0, 0, 0, 0.08)';
 
-  const entry = (bg: string, color: string, glow?: string): TileSwatch => ({
-    background: bg,
-    color,
-    boxShadow: glow || baseShadow,
-  });
+  const entry = (bg: string, color: string, glow?: string): TileSwatch => {
+    const resolved = resolveAccessibleTileColors(bg, color, 4.5);
+    return {
+      background: resolved.background,
+      color: resolved.color,
+      boxShadow: glow || baseShadow,
+    };
+  };
+
+  const resolved2048 = resolveAccessibleTileColors(
+    tiers[2048],
+    tiers.text2048 ?? '#ffffff',
+    4.5
+  );
+  const resolved4096 = resolveAccessibleTileColors(
+    tiers[4096],
+    tiers.text4096 ?? '#ffffff',
+    4.5
+  );
+  const resolved8192 = resolveAccessibleTileColors(
+    tiers[8192],
+    tiers.text8192 ?? '#ffffff',
+    4.5
+  );
 
   return {
     2: entry(tiers[2][0], tiers[2][1]),
@@ -36,13 +55,21 @@ function makePalette(
     512: entry(tiers[512][0], tiers[512][1], `0 0 24px ${tiers[512][0]}aa, ${baseShadow}`),
     1024: entry(tiers[1024][0], tiers[1024][1], `0 0 28px ${tiers[1024][0]}bb, ${baseShadow}`),
     2048: {
-      background: tiers[2048],
-      color: tiers.text2048 ?? '#ffffff',
+      background: resolved2048.background,
+      color: resolved2048.color,
       boxShadow: `0 0 34px ${tiers.glow2048}, inset 0 0 8px rgba(255, 255, 255, 0.45)`,
       isGoldenGlow: true,
     },
-    4096: entry(tiers[4096], tiers.text4096 ?? '#ffffff', '0 0 28px rgba(168, 85, 247, 0.75)'),
-    8192: entry(tiers[8192], tiers.text8192 ?? '#ffffff', '0 0 28px rgba(6, 182, 212, 0.75)'),
+    4096: {
+      background: resolved4096.background,
+      color: resolved4096.color,
+      boxShadow: '0 0 28px rgba(168, 85, 247, 0.75)',
+    },
+    8192: {
+      background: resolved8192.background,
+      color: resolved8192.color,
+      boxShadow: '0 0 28px rgba(6, 182, 212, 0.75)',
+    },
     default: entry(tiers.default[0], tiers.default[1], '0 0 32px rgba(56, 189, 248, 0.85)'),
   };
 }
@@ -63,12 +90,12 @@ export const THEMES: ThemeDefinition[] = [
     accentTo: '#f97316',
     celebrateGlow: 'rgba(237, 194, 46, 0.75)',
     palette: {
-      2: { background: '#eee4da', color: '#776e65', boxShadow: '0 2px 4px rgba(0,0,0,0.06)' },
-      4: { background: '#ede0c8', color: '#776e65', boxShadow: '0 2px 4px rgba(0,0,0,0.06)' },
-      8: { background: '#f2b179', color: '#f9f6f2', boxShadow: '0 2px 4px rgba(0,0,0,0.08)' },
-      16: { background: '#f59563', color: '#f9f6f2', boxShadow: '0 2px 5px rgba(0,0,0,0.1)' },
-      32: { background: '#f67c5f', color: '#f9f6f2', boxShadow: '0 3px 6px rgba(0,0,0,0.12)' },
-      64: { background: '#f65e3b', color: '#f9f6f2', boxShadow: '0 3px 8px rgba(0,0,0,0.15)' },
+      2: { background: '#eee4da', color: '#5c534a', boxShadow: '0 2px 4px rgba(0,0,0,0.06)' },
+      4: { background: '#ede0c8', color: '#5c534a', boxShadow: '0 2px 4px rgba(0,0,0,0.06)' },
+      8: { background: '#f2b179', color: '#292018', boxShadow: '0 2px 4px rgba(0,0,0,0.08)' },
+      16: { background: '#f59563', color: '#292018', boxShadow: '0 2px 5px rgba(0,0,0,0.1)' },
+      32: { background: '#f67c5f', color: '#292018', boxShadow: '0 3px 6px rgba(0,0,0,0.12)' },
+      64: { background: '#f65e3b', color: '#292018', boxShadow: '0 3px 8px rgba(0,0,0,0.15)' },
       128: {
         background: '#edcf72',
         color: '#292018',
@@ -91,7 +118,7 @@ export const THEMES: ThemeDefinition[] = [
       },
       2048: {
         background: 'linear-gradient(135deg, #f59e0b 0%, #fbbf24 50%, #fcd34d 100%)',
-        color: '#ffffff',
+        color: '#292018',
         boxShadow:
           '0 0 35px rgba(251, 191, 36, 0.95), 0 0 15px rgba(245, 158, 11, 0.8), inset 0 0 8px rgba(255, 255, 255, 0.5)',
         isGoldenGlow: true,
@@ -369,8 +396,8 @@ export const THEMES: ThemeDefinition[] = [
     palette: {
       2: { background: '#334155', color: '#f8fafc', boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.4)' },
       4: { background: '#475569', color: '#f8fafc', boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.4)' },
-      8: { background: '#d97706', color: '#f9f6f2', boxShadow: '0 4px 10px rgba(217, 119, 6, 0.3)' },
-      16: { background: '#ea580c', color: '#f9f6f2', boxShadow: '0 4px 12px rgba(234, 88, 12, 0.35)' },
+      8: { background: '#d97706', color: '#1c1917', boxShadow: '0 4px 10px rgba(217, 119, 6, 0.3)' },
+      16: { background: '#ea580c', color: '#1c1917', boxShadow: '0 4px 12px rgba(234, 88, 12, 0.35)' },
       32: { background: '#e11d48', color: '#f9f6f2', boxShadow: '0 4px 14px rgba(225, 29, 72, 0.4)' },
       64: { background: '#dc2626', color: '#f9f6f2', boxShadow: '0 4px 16px rgba(220, 38, 38, 0.45)' },
       128: {
@@ -395,7 +422,7 @@ export const THEMES: ThemeDefinition[] = [
       },
       2048: {
         background: 'linear-gradient(135deg, #f59e0b 0%, #fbbf24 50%, #fcd34d 100%)',
-        color: '#ffffff',
+        color: '#1c1917',
         boxShadow:
           '0 0 35px rgba(251, 191, 36, 0.95), 0 0 15px rgba(245, 158, 11, 0.8), inset 0 0 8px rgba(255, 255, 255, 0.5)',
         isGoldenGlow: true,
@@ -754,8 +781,10 @@ export function applyThemeToDocument(theme: ThemeDefinition): void {
   const root = document.documentElement;
   if (theme.isDark) {
     root.classList.add('dark');
+    root.classList.remove('light');
   } else {
     root.classList.remove('dark');
+    root.classList.add('light');
   }
   root.style.setProperty('--bg-page', theme.pageBg);
   root.style.setProperty('--text-primary', theme.textPrimary);

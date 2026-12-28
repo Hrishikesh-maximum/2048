@@ -44,10 +44,155 @@ describe('/api/profile Persistence, Concurrency & Sanitization', () => {
 
     const badMethod = createMockResponse();
     await profileHandler(
-      { method: 'DELETE', headers: { host: 'localhost:5173', cookie }, socket: { remoteAddress: '127.0.0.4' } } as unknown as IncomingMessage,
+      { method: 'PUT', headers: { host: 'localhost:5173', cookie }, socket: { remoteAddress: '127.0.0.4' } } as unknown as IncomingMessage,
       badMethod.res
     );
     expect(badMethod.getStatus()).toBe(405);
+  });
+
+  it('supports PATCH password/displayName updates and DELETE account cascade with cookie revocation', async () => {
+    vi.resetModules();
+    const { hashPassword, buildSessionCookie } = await import('../_lib/auth');
+    const initialHash = await hashPassword('old-secret-pass-2048');
+    type MockProfileUserRow = {
+      id: number;
+      email: string;
+      google_sub: string | null;
+      password_hash: string | null;
+      display_name: string;
+    };
+    const userRow: MockProfileUserRow = {
+      id: 404,
+      email: 'acct@example.com',
+      google_sub: null,
+      password_hash: initialHash,
+      display_name: 'OldName',
+    };
+    let currentUser: MockProfileUserRow | null = { ...userRow };
+
+    vi.doMock('../_lib/db.js', () => ({
+      DatabaseNotConfiguredError: class extends Error {},
+      getPool: async () => ({
+        async execute(sql: string, params: unknown[]) {
+          if (sql.includes('SELECT id, email, google_sub, password_hash FROM users')) {
+            if (!currentUser || currentUser.id !== params[0] || currentUser.email !== params[1]) {
+              return [[]];
+            }
+            return [[{ ...currentUser }]];
+          }
+          if (sql.includes('SELECT id, email, google_sub, password_hash, display_name FROM users')) {
+            if (!currentUser || currentUser.id !== params[0] || currentUser.email !== params[1]) {
+              return [[]];
+            }
+            return [[{ ...currentUser }]];
+          }
+          if (sql.includes('UPDATE users SET display_name = ?, password_hash = ?')) {
+            if (currentUser && currentUser.id === params[2] && currentUser.email === params[3]) {
+              currentUser.display_name = String(params[0]);
+              currentUser.password_hash = params[1] === null ? null : String(params[1]);
+              return [{ affectedRows: 1 }];
+            }
+            return [{ affectedRows: 0 }];
+          }
+          if (sql.includes('DELETE FROM users WHERE id = ? AND email = ?')) {
+            if (currentUser && currentUser.id === params[0] && currentUser.email === params[1]) {
+              currentUser = null;
+              return [{ affectedRows: 1 }];
+            }
+            return [{ affectedRows: 0 }];
+          }
+          return [[]];
+        },
+      }),
+    }));
+
+    try {
+      const { default: profileHandler } = await import('../profile');
+      const { computeCredentialVersion, getSessionFromRequest } = await import('../_lib/auth');
+      const origCookie = buildSessionCookie(
+        { headers: { host: 'localhost:5173' } } as unknown as IncomingMessage,
+        404,
+        'acct@example.com',
+        computeCredentialVersion(initialHash, null)
+      ).split(';')[0];
+
+      const makeReq = (method: string, body: unknown, ip: string, ck = origCookie) => {
+        const req = createJsonPostReq(body, ip, ck) as unknown as IncomingMessage & { method: string };
+        req.method = method;
+        return req;
+      };
+
+      // Wrong current password rejected 401
+      const badPwRes = createMockResponse();
+      await profileHandler(
+        makeReq(
+          'PATCH',
+          { currentPassword: 'wrong-password', newPassword: 'new-secret-pass-2048' },
+          '198.51.120.1'
+        ),
+        badPwRes.res
+      );
+      expect(badPwRes.getStatus()).toBe(401);
+
+      // Valid PATCH updates displayName + password and rotates session cookie
+      const patchOk = createMockResponse();
+      await profileHandler(
+        makeReq(
+          'PATCH',
+          {
+            displayName: 'NewChamp',
+            currentPassword: 'old-secret-pass-2048',
+            newPassword: 'new-secret-pass-2048',
+          },
+          '198.51.120.2'
+        ),
+        patchOk.res
+      );
+      expect(patchOk.getStatus()).toBe(200);
+      expect(patchOk.getJson().user).toMatchObject({
+        id: 404,
+        displayName: 'NewChamp',
+        hasPassword: true,
+      });
+      const rotatedCookie = String(patchOk.getHeaders()['set-cookie']).split(';')[0];
+      expect(
+        getSessionFromRequest({ headers: { cookie: rotatedCookie } } as unknown as IncomingMessage)?.cv
+      ).not.toBe(
+        getSessionFromRequest({ headers: { cookie: origCookie } } as unknown as IncomingMessage)?.cv
+      );
+
+      // Old cookie is rejected immediately after password rotation
+      const staleRes = createMockResponse();
+      await profileHandler(
+        {
+          method: 'GET',
+          headers: { host: 'localhost:5173', cookie: origCookie },
+          socket: { remoteAddress: '198.51.120.3' },
+        } as unknown as IncomingMessage,
+        staleRes.res
+      );
+      expect(staleRes.getStatus()).toBe(401);
+
+      // DELETE rejects wrong password, succeeds with new password, clears user & cookie
+      const delBadPw = createMockResponse();
+      await profileHandler(
+        makeReq('DELETE', { currentPassword: 'old-secret-pass-2048' }, '198.51.120.4', rotatedCookie),
+        delBadPw.res
+      );
+      expect(delBadPw.getStatus()).toBe(401);
+
+      const delOk = createMockResponse();
+      await profileHandler(
+        makeReq('DELETE', { currentPassword: 'new-secret-pass-2048' }, '198.51.120.5', rotatedCookie),
+        delOk.res
+      );
+      expect(delOk.getStatus()).toBe(200);
+      expect(currentUser).toBeNull();
+      expect(String(delOk.getHeaders()['set-cookie'])).toContain('Max-Age=0');
+    } finally {
+      vi.doUnmock('../_lib/db.js');
+      vi.resetModules();
+    }
   });
 
   it('serializes concurrent merges, strips unknown keys, and prunes daily keys chronologically at 40 across POST and GET', async () => {

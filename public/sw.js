@@ -1,5 +1,13 @@
 const CACHE_NAME = '2048-modern-__SW_CACHE_VERSION__';
-const SHELL_ASSETS = ['/', '/index.html', '/favicon.svg', '/manifest.webmanifest'];
+const SHELL_ASSETS = [
+  '/',
+  '/index.html',
+  '/theme-init.js',
+  '/favicon.svg',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/manifest.webmanifest',
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

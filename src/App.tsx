@@ -49,8 +49,6 @@ import { Controls } from './components/Controls';
 import { Board } from './components/Board';
 import { BiggestBlockSign } from './components/BiggestBlockSign';
 import { HighscoresSideCard } from './components/HighscoresSideCard';
-import { StatsModal } from './components/StatsModal';
-import { AchievementsModal } from './components/AchievementsModal';
 import { MoreMenu } from './components/MoreMenu';
 import { ToastDock } from './components/ToastDock';
 import { ModalSuspenseFallback, SuspenseFallback } from './components/SuspenseOverlays';
@@ -65,17 +63,29 @@ const LeaderboardModal = lazy(() =>
 const GmailLoginPage = lazy(() =>
   import('./components/GmailLoginPage').then((m) => ({ default: m.GmailLoginPage }))
 );
+const StatsModal = lazy(() =>
+  import('./components/StatsModal').then((m) => ({ default: m.StatsModal }))
+);
+const AchievementsModal = lazy(() =>
+  import('./components/AchievementsModal').then((m) => ({ default: m.AchievementsModal }))
+);
 const ReplayAndMistakesModal = lazy(() =>
   import('./components/ReplayAndMistakesModal').then((m) => ({
     default: m.ReplayAndMistakesModal,
   }))
 );
-import {
-  ConfirmRestartModal,
-  HowToPlayModal,
-  VictoryModal,
-  GameOverModal,
-} from './components/Modals';
+const ConfirmRestartModal = lazy(() =>
+  import('./components/Modals').then((m) => ({ default: m.ConfirmRestartModal }))
+);
+const HowToPlayModal = lazy(() =>
+  import('./components/Modals').then((m) => ({ default: m.HowToPlayModal }))
+);
+const VictoryModal = lazy(() =>
+  import('./components/Modals').then((m) => ({ default: m.VictoryModal }))
+);
+const GameOverModal = lazy(() =>
+  import('./components/Modals').then((m) => ({ default: m.GameOverModal }))
+);
 
 export const App: React.FC = () => {
   const {
@@ -104,7 +114,7 @@ export const App: React.FC = () => {
   const {
     achievementToast,
     duelToast,
-    showAchievementToast,
+    showAchievementToasts,
     dismissAchievementToast,
     showDuelToast,
     dismissDuelToast,
@@ -159,9 +169,9 @@ export const App: React.FC = () => {
       unlockedRef.current = updated;
       setUnlockedAchievements(updated);
       saveUnlockedAchievements(updated);
-      showAchievementToast(newlyUnlocked[0]);
+      showAchievementToasts(newlyUnlocked);
     },
-    [showAchievementToast]
+    [showAchievementToasts]
   );
 
   const currentUserIdRef = useRef<number | undefined>(undefined);
@@ -289,6 +299,7 @@ export const App: React.FC = () => {
     dbOffline,
     handleLoginSuccess: completeCloudLogin,
     updateAccountState,
+    clearDeletedSession,
     signOutUser,
     resetSyncCursor,
   } = useCloudSync({
@@ -310,6 +321,7 @@ export const App: React.FC = () => {
     gameInitialTiles: gameState.initialTiles,
     gameReplayEvents: gameState.replayEvents,
     isDaily: playMode === 'daily',
+    isGameEnded: gameState.isGameOver || Boolean(gameState.timeUp) || gameState.hasWon,
     mergeRemoteBestScores,
     mergeRemoteStats,
     applyCloudProfile,
@@ -551,6 +563,7 @@ export const App: React.FC = () => {
               }
             }}
             onAccountUpdated={updateAccountState}
+            onAccountDeleted={clearDeletedSession}
             onOpenStats={() => setIsStatsOpen(true)}
             onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
             onOpenHowToPlay={() => setIsHowToPlayOpen(true)}
@@ -587,6 +600,31 @@ export const App: React.FC = () => {
     settings.showBiggestBlockCard || settings.showHighscoresCard;
   const unlockedBadgeCount = Object.keys(unlockedAchievements).length;
   const autoPlayBlocked = playMode === 'daily' || playMode === 'duel';
+  const showVictoryDialog =
+    gameState.hasWon && !gameState.hasContinued && !settings.autoContinue2048;
+
+  const boardAnnouncement = (() => {
+    if (isAutoPlaying) return '';
+    if (gameState.isGameOver) {
+      return gameState.timeUp
+        ? `Time up. Final score ${gameState.score}, peak tile ${biggestTile}.`
+        : `Game over. Final score ${gameState.score}, peak tile ${biggestTile}.`;
+    }
+    if (showVictoryDialog) {
+      return `Reached target tile ${biggestTile}! Score ${gameState.score}.`;
+    }
+    if (activePowerUpTool === 'hammer') return 'Hammer armed. Select a tile to smash or thaw ice.';
+    if (activePowerUpTool === 'swap') {
+      return swapFirstTileId
+        ? 'First tile selected. Choose a second tile to swap.'
+        : 'Swap armed. Choose the first tile.';
+    }
+    if (gameState.freezeActive) return 'Spawn shield active for your next move.';
+    if (gameState.moves > 0) {
+      return `Move ${gameState.moves}: score ${gameState.score}, peak tile ${biggestTile}.`;
+    }
+    return '';
+  })();
 
   return (
     <div
@@ -796,6 +834,7 @@ export const App: React.FC = () => {
             freezeActive={gameState.freezeActive}
             onTileClick={handleTileClick}
             onCancelPowerUp={cancelPowerUp}
+            boardAnnouncement={boardAnnouncement}
           />
 
           {settings.showKeyboardHint && (
@@ -897,38 +936,86 @@ export const App: React.FC = () => {
       </main>
 
       {/* Modals */}
-      <ConfirmRestartModal
-        isOpen={isConfirmRestartOpen}
-        onClose={() => setIsConfirmRestartOpen(false)}
-        onConfirm={resetGame}
-      />
+      {isConfirmRestartOpen && (
+        <ChunkErrorBoundary onReset={() => setIsConfirmRestartOpen(false)}>
+          <Suspense
+            fallback={
+              <ModalSuspenseFallback
+                onClose={() => setIsConfirmRestartOpen(false)}
+                label="Loading Dialog"
+              />
+            }
+          >
+            <ConfirmRestartModal
+              isOpen={isConfirmRestartOpen}
+              onClose={() => setIsConfirmRestartOpen(false)}
+              onConfirm={resetGame}
+            />
+          </Suspense>
+        </ChunkErrorBoundary>
+      )}
 
-      <HowToPlayModal
-        isOpen={isHowToPlayOpen}
-        onClose={() => setIsHowToPlayOpen(false)}
-      />
+      {isHowToPlayOpen && (
+        <ChunkErrorBoundary onReset={() => setIsHowToPlayOpen(false)}>
+          <Suspense
+            fallback={
+              <ModalSuspenseFallback
+                onClose={() => setIsHowToPlayOpen(false)}
+                label="Loading Guide"
+              />
+            }
+          >
+            <HowToPlayModal
+              isOpen={isHowToPlayOpen}
+              onClose={() => setIsHowToPlayOpen(false)}
+            />
+          </Suspense>
+        </ChunkErrorBoundary>
+      )}
 
       {isStatsOpen && (
-        <StatsModal
-          isOpen={isStatsOpen}
-          onClose={() => setIsStatsOpen(false)}
-          stats={stats}
-          modeStats={modeStats}
-          initialGridSize={gridSize}
-          bestReplay={bestReplay}
-          onWatchBestReplay={(target) => {
-            setSelectedWatchReplay(target ?? bestReplay);
-            setIsBestReplayOpen(true);
-          }}
-        />
+        <ChunkErrorBoundary onReset={() => setIsStatsOpen(false)}>
+          <Suspense
+            fallback={
+              <ModalSuspenseFallback
+                onClose={() => setIsStatsOpen(false)}
+                label="Loading Statistics"
+              />
+            }
+          >
+            <StatsModal
+              isOpen={isStatsOpen}
+              onClose={() => setIsStatsOpen(false)}
+              stats={stats}
+              modeStats={modeStats}
+              initialGridSize={gridSize}
+              bestReplay={bestReplay}
+              onWatchBestReplay={(target) => {
+                setSelectedWatchReplay(target ?? bestReplay);
+                setIsBestReplayOpen(true);
+              }}
+            />
+          </Suspense>
+        </ChunkErrorBoundary>
       )}
 
       {isAchievementsOpen && (
-        <AchievementsModal
-          isOpen={isAchievementsOpen}
-          onClose={() => setIsAchievementsOpen(false)}
-          unlocked={unlockedAchievements}
-        />
+        <ChunkErrorBoundary onReset={() => setIsAchievementsOpen(false)}>
+          <Suspense
+            fallback={
+              <ModalSuspenseFallback
+                onClose={() => setIsAchievementsOpen(false)}
+                label="Loading Achievements"
+              />
+            }
+          >
+            <AchievementsModal
+              isOpen={isAchievementsOpen}
+              onClose={() => setIsAchievementsOpen(false)}
+              unlocked={unlockedAchievements}
+            />
+          </Suspense>
+        </ChunkErrorBoundary>
       )}
 
       {isReplayOpen && (
@@ -945,6 +1032,8 @@ export const App: React.FC = () => {
               isOpen={isReplayOpen}
               onClose={() => setIsReplayOpen(false)}
               initialTiles={gameState.initialTiles}
+              initialScore={gameState.initialScore}
+              truncatedMoves={gameState.truncatedMoves}
               replayEvents={gameState.replayEvents}
               gridSize={gridSize}
               spawnMode={spawnMode}
@@ -985,6 +1074,8 @@ export const App: React.FC = () => {
                 setSelectedWatchReplay(null);
               }}
               initialTiles={(selectedWatchReplay ?? bestReplay)!.initialTiles}
+              initialScore={(selectedWatchReplay ?? bestReplay)!.initialScore}
+              truncatedMoves={(selectedWatchReplay ?? bestReplay)!.truncatedMoves}
               replayEvents={(selectedWatchReplay ?? bestReplay)!.replayEvents}
               gridSize={(selectedWatchReplay ?? bestReplay)!.gridSize}
               spawnMode={(selectedWatchReplay ?? bestReplay)!.spawnMode}
@@ -1024,42 +1115,68 @@ export const App: React.FC = () => {
         </ChunkErrorBoundary>
       )}
 
-      <VictoryModal
-        isOpen={gameState.hasWon && !gameState.hasContinued && !settings.autoContinue2048}
-        score={gameState.score}
-        biggestTile={biggestTile}
-        moves={gameState.moves}
-        timer={gameState.timer}
-        gridSize={gridSize}
-        spawnMode={spawnMode}
-        playMode={playMode}
-        isLoggedIn={Boolean(user)}
-        onContinue={continuePlaying}
-        onNewGame={resetGame}
-        onOpenReplay={() => setIsReplayOpen(true)}
-        onChallengeFriend={handleChallengeFriend}
-        onOpenLogin={handleOpenLogin}
-      />
+      {showVictoryDialog && (
+        <ChunkErrorBoundary onReset={continuePlaying}>
+          <Suspense
+            fallback={
+              <ModalSuspenseFallback
+                onClose={continuePlaying}
+                label="Loading Victory Summary"
+              />
+            }
+          >
+            <VictoryModal
+              isOpen={showVictoryDialog}
+              score={gameState.score}
+              biggestTile={biggestTile}
+              moves={gameState.moves}
+              timer={gameState.elapsedSeconds}
+              gridSize={gridSize}
+              spawnMode={spawnMode}
+              playMode={playMode}
+              isLoggedIn={Boolean(user)}
+              onContinue={continuePlaying}
+              onNewGame={resetGame}
+              onOpenReplay={() => setIsReplayOpen(true)}
+              onChallengeFriend={handleChallengeFriend}
+              onOpenLogin={handleOpenLogin}
+            />
+          </Suspense>
+        </ChunkErrorBoundary>
+      )}
 
-      <GameOverModal
-        isOpen={gameState.isGameOver}
-        timeUp={Boolean(gameState.timeUp)}
-        score={gameState.score}
-        bestScore={bestScore}
-        biggestTile={biggestTile}
-        moves={gameState.moves}
-        timer={gameState.timer}
-        gridSize={gridSize}
-        spawnMode={spawnMode}
-        playMode={playMode}
-        isLoggedIn={Boolean(user)}
-        canUndo={canUndo}
-        onUndo={undoLastMove}
-        onNewGame={resetGame}
-        onOpenReplay={() => setIsReplayOpen(true)}
-        onChallengeFriend={handleChallengeFriend}
-        onOpenLogin={handleOpenLogin}
-      />
+      {gameState.isGameOver && (
+        <ChunkErrorBoundary onReset={resetGame}>
+          <Suspense
+            fallback={
+              <ModalSuspenseFallback
+                onClose={resetGame}
+                label="Loading Game Summary"
+              />
+            }
+          >
+            <GameOverModal
+              isOpen={gameState.isGameOver}
+              timeUp={Boolean(gameState.timeUp)}
+              score={gameState.score}
+              bestScore={bestScore}
+              biggestTile={biggestTile}
+              moves={gameState.moves}
+              timer={gameState.elapsedSeconds}
+              gridSize={gridSize}
+              spawnMode={spawnMode}
+              playMode={playMode}
+              isLoggedIn={Boolean(user)}
+              canUndo={canUndo}
+              onUndo={undoLastMove}
+              onNewGame={resetGame}
+              onOpenReplay={() => setIsReplayOpen(true)}
+              onChallengeFriend={handleChallengeFriend}
+              onOpenLogin={handleOpenLogin}
+            />
+          </Suspense>
+        </ChunkErrorBoundary>
+      )}
     </div>
   );
 };

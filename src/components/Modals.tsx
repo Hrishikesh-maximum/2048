@@ -420,7 +420,7 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
               style={{ color: 'var(--accent)' }}
             >
               <Mail size={14} strokeWidth={1.6} />
-              <span>Sign in with Gmail to save score globally</span>
+              <span>Sign in to save score globally</span>
             </button>
           )}
         </div>
@@ -638,7 +638,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
               style={{ color: 'var(--accent)' }}
             >
               <Mail size={14} strokeWidth={1.6} />
-              <span>Sign in with Gmail to save score globally</span>
+              <span>Sign in to save score globally</span>
             </button>
           )}
         </div>

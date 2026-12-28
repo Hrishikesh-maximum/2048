@@ -12,6 +12,7 @@ import type {
 } from '../types/game';
 import type { AppSettings } from '../types/settings';
 import { ACHIEVEMENTS } from './achievements';
+import { advanceReplayCheckpoint } from './replayFrames';
 
 export const STORAGE_KEY_BEST_REPLAY = '2048_best_replay';
 export const MAX_BACKUP_SERIALIZED_CHARS = 512 * 1024;
@@ -196,6 +197,16 @@ function sanitizeReplayRecord(raw: unknown): BestReplayRecord | null {
     spawnMode: rep.spawnMode as SpawnMode,
     blockedCells: sanitizeBlockedCells(rep.blockedCells, gridSize),
     initialTiles,
+    ...(typeof rep.initialScore === 'number' &&
+    Number.isFinite(rep.initialScore) &&
+    rep.initialScore >= 0
+      ? { initialScore: Math.min(100_000_000, Math.floor(rep.initialScore)) }
+      : {}),
+    ...(typeof rep.truncatedMoves === 'number' &&
+    Number.isInteger(rep.truncatedMoves) &&
+    rep.truncatedMoves > 0
+      ? { truncatedMoves: Math.min(1_000_000, rep.truncatedMoves) }
+      : {}),
     replayEvents,
     recordedAt:
       typeof rep.recordedAt === 'string' && rep.recordedAt.length <= 40
@@ -330,20 +341,73 @@ export function maybeSaveBestReplay(candidate: BestReplayRecord): BestReplayReco
     return existingGlobal;
   }
 
+  let baseRecord: BestReplayRecord = candidate;
+  if (candidate.replayEvents.length > MAX_REPLAY_EVENT_COUNT) {
+    const excess = candidate.replayEvents.length - MAX_REPLAY_EVENT_COUNT;
+    const ck = advanceReplayCheckpoint(
+      candidate.initialTiles,
+      candidate.replayEvents,
+      excess,
+      candidate.gridSize,
+      candidate.spawnMode,
+      candidate.blockedCells ?? [],
+      candidate.initialScore ?? 0,
+      candidate.truncatedMoves ?? 0
+    );
+    baseRecord = {
+      ...candidate,
+      initialTiles: ck.initialTiles,
+      initialScore: ck.initialScore,
+      truncatedMoves: ck.truncatedMoves,
+      replayEvents: ck.replayEvents,
+    };
+  }
+
+  // Account for possible 36-tile checkpoint initialTiles growth when fitting within 512 KB
+  const maxCheckpointOverhead = 2048;
   const boundedEvents = fitReplayEventsToSerializedLimit(
-    candidate.replayEvents,
-    (events) => JSON.stringify({ ...candidate, replayEvents: events }),
-    MAX_BACKUP_SERIALIZED_CHARS
+    baseRecord.replayEvents,
+    (events) =>
+      JSON.stringify({
+        ...baseRecord,
+        replayEvents: events,
+        initialScore: baseRecord.score,
+        truncatedMoves: baseRecord.moves,
+      }),
+    Math.max(0, MAX_BACKUP_SERIALIZED_CHARS - maxCheckpointOverhead)
   );
   if (boundedEvents.length === 0) {
     return existingGlobal;
   }
 
-  const trimmed: BestReplayRecord = {
-    ...candidate,
-    replayEvents: boundedEvents,
-  };
+  let trimmed: BestReplayRecord;
+  if (boundedEvents.length < baseRecord.replayEvents.length) {
+    const drop = baseRecord.replayEvents.length - boundedEvents.length;
+    const ck = advanceReplayCheckpoint(
+      baseRecord.initialTiles,
+      baseRecord.replayEvents,
+      drop,
+      baseRecord.gridSize,
+      baseRecord.spawnMode,
+      baseRecord.blockedCells ?? [],
+      baseRecord.initialScore ?? 0,
+      baseRecord.truncatedMoves ?? 0
+    );
+    trimmed = {
+      ...baseRecord,
+      initialTiles: ck.initialTiles,
+      initialScore: ck.initialScore,
+      truncatedMoves: ck.truncatedMoves,
+      replayEvents: ck.replayEvents,
+    };
+  } else {
+    trimmed = baseRecord;
+  }
+
   const serialized = JSON.stringify(trimmed);
+  if (serialized.length > MAX_BACKUP_SERIALIZED_CHARS) {
+    return existingGlobal;
+  }
 
   if (beatsGlobal) {
     if (existingGlobal) {

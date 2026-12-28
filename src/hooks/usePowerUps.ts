@@ -66,8 +66,16 @@ export function usePowerUps({
       moves: gameState.moves,
       powerUps: gameState.powerUps,
       freezeActive: gameState.freezeActive,
+      powerUpMilestoneMax: gameState.powerUpMilestoneMax,
     }),
-    [gameState.tiles, gameState.score, gameState.moves, gameState.powerUps, gameState.freezeActive]
+    [
+      gameState.tiles,
+      gameState.score,
+      gameState.moves,
+      gameState.powerUps,
+      gameState.freezeActive,
+      gameState.powerUpMilestoneMax,
+    ]
   );
 
   const activatePowerUp = useCallback(
@@ -199,6 +207,8 @@ export function usePowerUps({
           spawnMode: gameState.spawnMode,
           blockedCells: gameState.blockedCells,
           initialTiles: gameState.initialTiles,
+          ...(gameState.initialScore ? { initialScore: gameState.initialScore } : {}),
+          ...(gameState.truncatedMoves ? { truncatedMoves: gameState.truncatedMoves } : {}),
           replayEvents: updatedEvents,
           recordedAt: new Date().toISOString(),
           ...(runOwnerUserId !== undefined ? { ownerUserId: runOwnerUserId } : {}),

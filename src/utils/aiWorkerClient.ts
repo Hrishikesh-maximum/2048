@@ -8,8 +8,7 @@ import type {
   SpawnMode,
   Tile,
 } from '../types/game';
-import { scoreCandidateMoves, type ScoredMoveCandidate } from './hintAI';
-import { analyzeTopMistakes } from './replayAndAnalysis';
+import type { ScoredMoveCandidate } from './hintAI';
 
 type PendingResolver = {
   resolve: (value: unknown) => void;
@@ -72,6 +71,7 @@ export async function getBestMoveHintAsync(
   if (signal?.aborted) return null;
   const worker = getWorker();
   if (!worker) {
+    const { scoreCandidateMoves } = await import('./hintAI');
     const scored = scoreCandidateMoves(tiles, gridSize, spawnMode, undefined, blockedCells);
     return scored.length > 0 ? scored[0].dir : null;
   }
@@ -112,6 +112,7 @@ export async function getBestMoveHintAsync(
     if (signal?.aborted || (err instanceof Error && err.message === 'ABORTED')) {
       return null;
     }
+    const { scoreCandidateMoves } = await import('./hintAI');
     const scored = scoreCandidateMoves(tiles, gridSize, spawnMode, undefined, blockedCells);
     return scored.length > 0 ? scored[0].dir : null;
   }
@@ -128,12 +129,23 @@ export async function analyzeTopMistakesAsync(
   spawnMode: SpawnMode,
   topN: number = 3,
   blockedCells: GridCell[] = [],
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  checkpoint?: { initialScore?: number; truncatedMoves?: number }
 ): Promise<MistakeFinding[]> {
   if (signal?.aborted) return [];
   const worker = getWorker();
   if (!worker) {
-    return analyzeTopMistakes(initialTiles, events, gridSize, spawnMode, topN, blockedCells);
+    const { analyzeTopMistakes } = await import('./replayAndAnalysis');
+    return analyzeTopMistakes(
+      initialTiles,
+      events,
+      gridSize,
+      spawnMode,
+      topN,
+      blockedCells,
+      checkpoint?.initialScore ?? 0,
+      checkpoint?.truncatedMoves ?? 0
+    );
   }
 
   const id = ++nextRequestId;
@@ -167,12 +179,24 @@ export async function analyzeTopMistakesAsync(
         spawnMode,
         topN,
         blockedCells,
+        initialScore: checkpoint?.initialScore ?? 0,
+        truncatedMoves: checkpoint?.truncatedMoves ?? 0,
       });
     });
   } catch (err) {
     if (signal?.aborted || (err instanceof Error && err.message === 'ABORTED')) {
       return [];
     }
-    return analyzeTopMistakes(initialTiles, events, gridSize, spawnMode, topN, blockedCells);
+    const { analyzeTopMistakes } = await import('./replayAndAnalysis');
+    return analyzeTopMistakes(
+      initialTiles,
+      events,
+      gridSize,
+      spawnMode,
+      topN,
+      blockedCells,
+      checkpoint?.initialScore ?? 0,
+      checkpoint?.truncatedMoves ?? 0
+    );
   }
 }

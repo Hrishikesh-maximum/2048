@@ -1,7 +1,6 @@
 import { useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import type { BestReplayRecord, Direction, GameState, GridSize, SpawnMode, Tile } from '../types/game';
 import type { AutoPlaySpeed } from '../types/settings';
-import { getBestMoveHint } from '../utils/hintAI';
 import { getBestMoveHintAsync } from '../utils/aiWorkerClient';
 import { soundManager } from '../utils/audio';
 import { triggerHaptic } from '../utils/haptics';
@@ -179,6 +178,8 @@ export function useGameTimers({
       spawnMode: gameState.spawnMode,
       blockedCells: gameState.blockedCells,
       initialTiles: gameState.initialTiles,
+      ...(gameState.initialScore ? { initialScore: gameState.initialScore } : {}),
+      ...(gameState.truncatedMoves ? { truncatedMoves: gameState.truncatedMoves } : {}),
       replayEvents: gameState.replayEvents,
       recordedAt: new Date().toISOString(),
       ...(gameState.ownerUserId !== undefined ? { ownerUserId: gameState.ownerUserId } : {}),
@@ -199,6 +200,8 @@ export function useGameTimers({
     gameState.spawnMode,
     gameState.blockedCells,
     gameState.initialTiles,
+    gameState.initialScore,
+    gameState.truncatedMoves,
     gameState.replayEvents,
     gameState.ownerUserId,
     hapticsEnabled,
@@ -229,21 +232,6 @@ export function useGameTimers({
     const controller = new AbortController();
     const timer = setTimeout(() => {
       if (isMovingRef.current) return;
-      if (typeof Worker === 'undefined') {
-        const dir = getBestMoveHint(
-          gameState.tiles,
-          gameState.gridSize,
-          gameState.spawnMode,
-          gameState.blockedCells
-        );
-        if (!dir) {
-          setIsAutoPlaying(false);
-          return;
-        }
-        handleMoveRef.current(dir, true);
-        return;
-      }
-
       void getBestMoveHintAsync(
         gameState.tiles,
         gameState.gridSize,

@@ -423,7 +423,7 @@ export function verifySubmittedReplay(params: {
   const rec = rawReplay as Record<string, unknown>;
   if (!Array.isArray(rec.initialTiles) || !Array.isArray(rec.replayEvents)) return false;
   if (rec.initialTiles.length !== 2) return false;
-  if (rec.replayEvents.length === 0 || rec.replayEvents.length > 2000) return false;
+  if (rec.replayEvents.length === 0 || rec.replayEvents.length > 4000) return false;
 
   const allowArcadeFlags = mode === 'arcade';
   const walls = getMazeWalls(gridSize, mode);
@@ -486,8 +486,18 @@ export function verifySubmittedReplay(params: {
   for (const rawEvt of rec.replayEvents) {
     if (!rawEvt || typeof rawEvt !== 'object' || Array.isArray(rawEvt)) return false;
     const evt = rawEvt as Record<string, unknown>;
+    const reportedScore = evt.scoreAfter;
+    if (
+      typeof reportedScore !== 'number' ||
+      !Number.isSafeInteger(reportedScore) ||
+      reportedScore < score
+    ) {
+      return false;
+    }
+
     if (evt.kind === 'powerup') {
       if (mode !== 'arcade' || !Array.isArray(evt.tilesAfter)) return false;
+      if (reportedScore !== score) return false;
       if (
         evt.type !== 'hammer' &&
         evt.type !== 'swap' &&
@@ -536,8 +546,14 @@ export function verifySubmittedReplay(params: {
     if (!moved.hasMoved) return false;
 
     moves += 1;
-    // Allow up to 1.5x Combo Fever bonus on merge turns
-    score += moved.scoreGained + (moved.mergedCount > 0 ? Math.round(moved.scoreGained * 0.5) : 0);
+    // Allow Combo Fever bonus only up to 1.5x of that turn's merge gain, anchored to reported scoreAfter
+    const minTurnScore = score + moved.scoreGained;
+    const maxTurnScore =
+      score + moved.scoreGained + (moved.mergedCount > 0 ? Math.round(moved.scoreGained * 0.5) : 0);
+    if (reportedScore < minTurnScore || reportedScore > maxTurnScore) {
+      return false;
+    }
+    score = reportedScore;
     tiles = moved.tiles;
     const emptyCountAfterMove = gridSize * gridSize - wallSet.size - tiles.length;
 
@@ -607,7 +623,7 @@ export function verifySubmittedReplay(params: {
   }
 
   const peakTile = tiles.reduce((max, t) => Math.max(max, t.value), 1);
-  if (claimedScore > score) return false;
+  if (claimedScore !== score) return false;
   if (claimedMoves !== moves) return false;
   if (claimedBiggestTile !== peakTile) return false;
   return true;

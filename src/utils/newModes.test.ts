@@ -708,30 +708,58 @@ describe('Maze Mode, 5x5 Grid, Blitz & Combo Fever Mechanics', () => {
     const { parseDuelFromSearch } = await import('./duel');
     const { loadGameState } = await import('./gameStorage');
 
-    // Depth bomb (> 8) & oversized (> 512 KB) backups fail cleanly
-    const deepObj = { a: { b: { c: { d: { e: { f: { g: { h: { i: { j: 1 } } } } } } } } } };
-    expect(parseValidatedBackupJson(JSON.stringify(deepObj)).ok).toBe(false);
-    expect(parseValidatedBackupJson('{"pad":"' + 'x'.repeat(530 * 1024) + '"}').ok).toBe(false);
-
-    // Prototype keys, invalid modeStats keys, and invalid achievement dates are stripped safely
-    const poisonedBackup = JSON.stringify({
-      __proto__: { pollutedRoot: true },
-      constructor: { prototype: { pollutedCtor: true } },
-      achievements: {
-        'hello-16': '2026-99-99T<script>',
-        'tile-128': '2026-06-01T10:00:00.000Z',
-        fakeAch: '2026-06-01T10:00:00.000Z',
-      },
-      modeStats: {
-        '9:evil': { gamesPlayed: 99 },
-        '4:arcade': { gamesPlayed: -5, bestScore: 9999999999, biggestTile: 2048 },
-      },
+    // Depth bomb (> 8) & oversized (> 512 KB) backups with valid achievements hit their exact limit errors
+    let deepNode: Record<string, unknown> = { ok: 1 };
+    for (let i = 0; i < 10; i++) {
+      deepNode = { child: deepNode };
+    }
+    const depthRes = parseValidatedBackupJson(
+      JSON.stringify({
+        achievements: { 'hello-16': '2026-06-01T10:00:00.000Z' },
+        settings: deepNode,
+      })
+    );
+    expect(depthRes).toEqual({
+      ok: false,
+      error: 'Backup JSON nesting exceeds depth limit.',
     });
+
+    const sizeRes = parseValidatedBackupJson(
+      `{"achievements":{"hello-16":"2026-06-01T10:00:00.000Z"},"pad":"${'x'.repeat(530 * 1024)}"}`
+    );
+    expect(sizeRes).toEqual({
+      ok: false,
+      error: 'Backup file is empty or exceeds 512 KB limit.',
+    });
+
+    // Own literal __proto__/constructor keys inside returned settings are stripped cleanly without polluting prototype
+    const poisonedBackup = `{
+      "settings": {
+        "themeId": "classic-light",
+        "__proto__": { "pollutedSettings": true },
+        "constructor": { "prototype": { "pollutedCtor": true } }
+      },
+      "achievements": {
+        "hello-16": "2026-99-99T<script>",
+        "tile-128": "2026-06-01T10:00:00.000Z",
+        "fakeAch": "2026-06-01T10:00:00.000Z"
+      },
+      "modeStats": {
+        "9:evil": { "gamesPlayed": 99 },
+        "4:arcade": { "gamesPlayed": -5, "bestScore": 9999999999, "biggestTile": 2048 }
+      }
+    }`;
     const cleanImport = parseValidatedBackupJson(poisonedBackup);
     expect(cleanImport.ok).toBe(true);
-    expect(({} as Record<string, unknown>).pollutedRoot).toBeUndefined();
+    expect(({} as Record<string, unknown>).pollutedSettings).toBeUndefined();
     expect(({} as Record<string, unknown>).pollutedCtor).toBeUndefined();
     if (cleanImport.ok) {
+      const sanitizedSettings = cleanImport.data.settings as Record<string, unknown>;
+      expect(sanitizedSettings).toBeDefined();
+      expect(sanitizedSettings.themeId).toBe('classic-light');
+      expect(Object.hasOwn(sanitizedSettings, '__proto__')).toBe(false);
+      expect(Object.hasOwn(sanitizedSettings, 'constructor')).toBe(false);
+      expect(sanitizedSettings.pollutedSettings).toBeUndefined();
       expect(cleanImport.data.achievements?.['hello-16']).toBeUndefined();
       expect(cleanImport.data.achievements?.fakeAch).toBeUndefined();
       expect(cleanImport.data.achievements?.['tile-128']).toBe('2026-06-01T10:00:00.000Z');
@@ -795,5 +823,47 @@ describe('Maze Mode, 5x5 Grid, Blitz & Combo Fever Mechanics', () => {
         Object.defineProperty(globalThis, 'localStorage', originalDescriptor);
       }
     }
+  });
+
+  it('checkpoints initialTiles and initialScore cleanly when advanceReplayCheckpoint drops a replay prefix', async () => {
+    const { advanceReplayCheckpoint, reconstructReplayFrames } = await import('./replayFrames');
+    const { moveBoard, serializeTiles } = await import('./gameLogic');
+
+    const init = [
+      { id: 'c1', value: 2, row: 0, col: 0 },
+      { id: 'c2', value: 2, row: 0, col: 1 },
+    ];
+    const m1 = moveBoard(init, 'LEFT', 4, 'classic', []);
+    const s1 = { id: 'c3', value: 4, row: 0, col: 1 };
+    const b1 = [...m1.tiles, s1];
+    const m2 = moveBoard(b1, 'LEFT', 4, 'classic', []);
+    expect(m2.scoreGained).toBe(8);
+    const s2 = { id: 'c4', value: 2, row: 3, col: 3 };
+    const events = [
+      { kind: 'move' as const, dir: 'LEFT' as const, spawn: serializeTiles([s1])[0], scoreAfter: 4 },
+      { kind: 'move' as const, dir: 'LEFT' as const, spawn: serializeTiles([s2])[0], scoreAfter: 12 },
+    ];
+
+    const fullFrames = reconstructReplayFrames(serializeTiles(init), events, 4, 'classic', []);
+    const ck = advanceReplayCheckpoint(serializeTiles(init), events, 1, 4, 'classic', [], 0, 0);
+    expect(ck.initialScore).toBe(4);
+    expect(ck.truncatedMoves).toBe(1);
+    expect(ck.replayEvents).toHaveLength(1);
+
+    const checkpointedFrames = reconstructReplayFrames(
+      ck.initialTiles,
+      ck.replayEvents,
+      4,
+      'classic',
+      [],
+      ck.initialScore,
+      ck.truncatedMoves
+    );
+    expect(checkpointedFrames).toHaveLength(2);
+    expect(checkpointedFrames[1].moveNumber).toBe(2);
+    expect(checkpointedFrames[1].score).toBe(fullFrames[2].score);
+    expect(checkpointedFrames[1].tiles.map((t) => `${t.row},${t.col}:${t.value}`).sort()).toEqual(
+      fullFrames[2].tiles.map((t) => `${t.row},${t.col}:${t.value}`).sort()
+    );
   });
 });

@@ -341,6 +341,47 @@ async function main() {
         throw new Error(`Landscape horizontal overflow: ${landscape.overflowX}px`);
       }
 
+      // Verify Header mode popover & More menu fit strictly inside short 375px landscape viewport without clipping
+      await evalJs(`document.querySelector('button[aria-label="Choose board size and game mode"]')?.click()`);
+      await new Promise((r) => setTimeout(r, 200));
+      const modePopoverCheck = await evalJs(`(() => {
+        const d = document.querySelector('[role="dialog"]');
+        if (!d) return { opened: false, top: 0, bottom: 999 };
+        const rect = d.getBoundingClientRect();
+        const closeOk = true;
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        return {
+          opened: true,
+          top: Math.round(rect.top),
+          bottom: Math.round(rect.bottom),
+          vh: window.innerHeight,
+          closeOk,
+        };
+      })()`);
+      if (!modePopoverCheck.opened || modePopoverCheck.top < 0 || modePopoverCheck.bottom > modePopoverCheck.vh + 1) {
+        throw new Error(`Landscape mode selector clipped viewport: ${JSON.stringify(modePopoverCheck)}`);
+      }
+      await new Promise((r) => setTimeout(r, 150));
+
+      await evalJs(`document.querySelector('button[aria-label="More options"]')?.click()`);
+      await new Promise((r) => setTimeout(r, 200));
+      const moreMenuCheck = await evalJs(`(() => {
+        const m = document.querySelector('[role="menu"]');
+        if (!m) return { opened: false, top: 0, bottom: 999 };
+        const rect = m.getBoundingClientRect();
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        return {
+          opened: true,
+          top: Math.round(rect.top),
+          bottom: Math.round(rect.bottom),
+          vh: window.innerHeight,
+        };
+      })()`);
+      if (!moreMenuCheck.opened || moreMenuCheck.top < 0 || moreMenuCheck.bottom > moreMenuCheck.vh + 1) {
+        throw new Error(`Landscape MoreMenu clipped viewport: ${JSON.stringify(moreMenuCheck)}`);
+      }
+      await new Promise((r) => setTimeout(r, 150));
+
       // Exercise real pointer swipe across the board center AND keyboard fallback
       const cx = landscape.trayCenterX;
       const cy = landscape.trayCenterY;

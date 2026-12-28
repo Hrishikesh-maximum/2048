@@ -16,20 +16,35 @@ concurrency:
 
 jobs:
   rust-engine:
-    name: Rust Unit Tests & Wasm Build
+    name: Rust Format, Clippy, Tests & Wasm Build
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Add wasm32 target
-        run: rustup target add wasm32-unknown-unknown
+      - name: Add rustfmt, clippy & wasm32 target
+        run: |
+          rustup component add rustfmt clippy
+          rustup target add wasm32-unknown-unknown
+
+      - name: Check Rust formatting
+        run: cargo fmt --manifest-path rust/engine/Cargo.toml --check
+
+      - name: Run Clippy lints (wasm32, warnings as errors)
+        run: cargo clippy --manifest-path rust/engine/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
 
       - name: Run Rust unit tests
         run: cargo test --manifest-path rust/engine/Cargo.toml
 
-      - name: Verify release Wasm build
+      - name: Build release Wasm module
         run: cargo build --manifest-path rust/engine/Cargo.toml --target wasm32-unknown-unknown --release
+
+      - name: Upload fresh Wasm artifact for parity checks
+        uses: actions/upload-artifact@v7
+        with:
+          name: wasm-release
+          path: rust/engine/target/wasm32-unknown-unknown/release/game2048_engine.wasm
+          retention-days: 1
 
   safety-and-audit:
     name: Project Safety Guards & Dependency Audit
@@ -53,8 +68,18 @@ jobs:
       - name: Audit production dependencies (high+)
         run: npm audit --audit-level=high --omit=dev
 
+      - name: Audit all workspace dependencies (critical)
+        run: npm audit --audit-level=critical
+
+      - name: Dependency Review (PRs)
+        if: github.event_name == 'pull_request'
+        uses: actions/dependency-review-action@v5
+        with:
+          fail-on-severity: high
+
   web-and-e2e:
-    name: Lint, Tests, Build, Browser Smoke & Live E2E
+    name: Lint, Typecheck, Tests, Build, Bundle Budgets & E2E
+    needs: [rust-engine, safety-and-audit]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -72,14 +97,30 @@ jobs:
       - name: Run linter (oxlint)
         run: npm run lint
 
+      - name: Type-check API & security test suites
+        run: npm run typecheck:tests
+
       - name: Run unit, Wasm parity, UI & security tests
         run: npm run test
+
+      - name: Download fresh CI-built Wasm artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: wasm-release
+          path: /tmp/ci-wasm
+
+      - name: Verify Wasm/TS parity against freshly compiled Rust engine
+        run: |
+          cp src/wasm/game2048_engine.wasm /tmp/checked-in.wasm
+          cp /tmp/ci-wasm/game2048_engine.wasm src/wasm/game2048_engine.wasm
+          npx vitest run src/utils/wasmEngine.test.ts src/utils/engineFuzz.test.ts
+          cp /tmp/checked-in.wasm src/wasm/game2048_engine.wasm
 
       - name: Type-check & build production bundle
         run: npm run build
 
-      - name: Verify bundled Wasm artifact in dist
-        run: ls -lh dist/assets/*.wasm
+      - name: Enforce production bundle & CSP safety budgets
+        run: npm run test:safety:dist
 
       - name: Verify Chromium binary for browser suites
         run: |
@@ -99,3 +140,45 @@ jobs:
 
       - name: Run live dev HTTP security & browser E2E suite
         run: npm run test:e2e
+
+  mysql-integration:
+    name: Real MySQL 8 Integration Suite
+    needs: [safety-and-audit]
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci_root_password
+          MYSQL_DATABASE: game2048
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pci_root_password"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run API lifecycle integration against MySQL 8
+        env:
+          DB_HOST: 127.0.0.1
+          DB_PORT: '3306'
+          DB_USER: root
+          DB_PASSWORD: ci_root_password
+          DB_NAME: game2048
+          DB_SSL: 'false'
+          SESSION_SECRET: ci-mysql-integration-secret-0123456789abcdef
+          REQUIRE_MYSQL_INTEGRATION: 'true'
+        run: npm run test:mysql

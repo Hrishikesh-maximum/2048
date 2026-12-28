@@ -102,7 +102,8 @@ export function resolveGoogleRedirectUri(req: IncomingMessage): string | null {
 
 export function extractVerifiedIdentityFromIdToken(
   idToken: string,
-  expectedClientId: string
+  expectedClientId: string,
+  expectedNonce?: string
 ): VerifiedGoogleIdentity | null {
   if (!idToken || idToken.length > 8192) return null;
   const parts = idToken.split('.');
@@ -113,6 +114,7 @@ export function extractVerifiedIdentityFromIdToken(
       iss?: unknown;
       aud?: unknown;
       exp?: unknown;
+      nonce?: unknown;
       sub?: unknown;
       email?: unknown;
       email_verified?: unknown;
@@ -127,6 +129,9 @@ export function extractVerifiedIdentityFromIdToken(
       claims.aud === expectedClientId ||
       (Array.isArray(claims.aud) && claims.aud.includes(expectedClientId));
     if (!audMatches) {
+      return null;
+    }
+    if (expectedNonce && claims.nonce !== expectedNonce) {
       return null;
     }
     if (typeof claims.exp !== 'number' || !Number.isFinite(claims.exp)) {
@@ -148,6 +153,7 @@ export async function exchangeGoogleAuthorizationCode(params: {
   clientSecret?: string;
   redirectUri: string;
   codeVerifier: string;
+  expectedNonce?: string;
 }): Promise<
   | { ok: true; identity: VerifiedGoogleIdentity }
   | { ok: false; code: 'oauth_failed' | 'email_not_verified' }
@@ -184,7 +190,11 @@ export async function exchangeGoogleAuthorizationCode(params: {
   }
 
   if (typeof tokenJson?.id_token === 'string') {
-    const fromIdToken = extractVerifiedIdentityFromIdToken(tokenJson.id_token, params.clientId);
+    const fromIdToken = extractVerifiedIdentityFromIdToken(
+      tokenJson.id_token,
+      params.clientId,
+      params.expectedNonce
+    );
     if (fromIdToken) {
       return { ok: true, identity: fromIdToken };
     }

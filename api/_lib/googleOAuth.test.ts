@@ -412,7 +412,9 @@ describe('Google OAuth 2.0 PKCE Flow & Unverified Row Isolation', () => {
       expect(startRes.getStatus()).toBe(302);
       const authUrl = new URL(String(startRes.getHeaders().location));
       const state = authUrl.searchParams.get('state')!;
+      const nonce = authUrl.searchParams.get('nonce')!;
       const codeChallenge = authUrl.searchParams.get('code_challenge')!;
+      expect(nonce).toMatch(/^[A-Za-z0-9_-]{16,128}$/);
       const rawStateCookie = String(startRes.getHeaders()['set-cookie']);
       expect(rawStateCookie).toContain('HttpOnly');
       expect(rawStateCookie).toContain('Path=/api/auth/google/callback');
@@ -462,6 +464,38 @@ describe('Google OAuth 2.0 PKCE Flow & Unverified Row Isolation', () => {
       const makeMockJwt = (claims: Record<string, unknown>) =>
         `e30.${Buffer.from(JSON.stringify(claims), 'utf8').toString('base64url')}.sig`;
 
+      // Unverified email & mismatched OIDC nonce rejected
+      globalThis.fetch = vi.fn().mockImplementation(async () =>
+        new Response(
+          JSON.stringify({
+            id_token: makeMockJwt({
+              iss: 'https://accounts.google.com',
+              aud: 'oauth2-client.apps.googleusercontent.com',
+              exp: Math.floor(Date.now() / 1000) + 300,
+              nonce: 'wrong-nonce-value-should-fail',
+              sub: 'sub-alice-909',
+              email: 'alice@acme-corp.io',
+              email_verified: true,
+              hd: 'acme-corp.io',
+              name: 'Alice Corp',
+            }),
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      ) as unknown as typeof fetch;
+
+      const badNonceRes = createMockResponse();
+      await googleCallback(
+        {
+          method: 'GET',
+          url: `/api/auth/google/callback?code=code-bad-nonce&state=${encodeURIComponent(state)}`,
+          headers: { host: 'localhost:5173', cookie: stateCookiePair },
+          socket: { remoteAddress: '198.51.108.81' },
+        } as unknown as IncomingMessage,
+        badNonceRes.res
+      );
+      expect(badNonceRes.getHeaders().location).toBe('/?authError=email_not_verified');
+
       // Unverified email rejected
       globalThis.fetch = vi.fn().mockImplementation(async () =>
         new Response(
@@ -470,6 +504,7 @@ describe('Google OAuth 2.0 PKCE Flow & Unverified Row Isolation', () => {
               iss: 'https://accounts.google.com',
               aud: 'oauth2-client.apps.googleusercontent.com',
               exp: Math.floor(Date.now() / 1000) + 300,
+              nonce,
               sub: 'sub-alice-909',
               email: 'alice@acme-corp.io',
               email_verified: false,
@@ -503,6 +538,7 @@ describe('Google OAuth 2.0 PKCE Flow & Unverified Row Isolation', () => {
               iss: 'https://accounts.google.com',
               aud: 'oauth2-client.apps.googleusercontent.com',
               exp: Math.floor(Date.now() / 1000) + 300,
+              nonce,
               sub: 'sub-alice-909',
               email: "o'connor@acme-corp.io",
               email_verified: true,
@@ -593,6 +629,7 @@ describe('Google OAuth 2.0 PKCE Flow & Unverified Row Isolation', () => {
               iss: 'https://accounts.google.com',
               aud: 'oauth2-client.apps.googleusercontent.com',
               exp: Math.floor(Date.now() / 1000) + 300,
+              nonce,
               sub: 'sub-consumer-untrusted',
               email: 'legacy@otherdomain.org',
               email_verified: true,

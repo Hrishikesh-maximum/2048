@@ -267,6 +267,7 @@ describe('Game-Focused Header, Controls & Menu Accessibility', () => {
       statsMenuItem.click();
     });
     expect(container.querySelector('[role="menu"]')).toBeNull();
+    await waitForLazyCondition(() => container.textContent?.includes('Player Statistics'));
     expect(container.textContent).toContain('Player Statistics');
     const statsDialog = container.querySelector<HTMLDivElement>('[role="dialog"]');
     expect(statsDialog).not.toBeNull();
@@ -748,7 +749,7 @@ describe('Game-Focused Header, Controls & Menu Accessibility', () => {
     });
 
     const victorySignInBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
-      (b) => b.textContent?.includes('Sign in with Gmail to save score globally')
+      (b) => b.textContent?.includes('Sign in to save score globally')
     )!;
     expect(victorySignInBtn.className).toContain('min-h-11');
 
@@ -826,7 +827,7 @@ describe('Game-Focused Header, Controls & Menu Accessibility', () => {
     });
     const gameOverSignInBtn = Array.from(
       container.querySelectorAll<HTMLButtonElement>('button')
-    ).find((b) => b.textContent?.includes('Sign in with Gmail to save score globally'))!;
+    ).find((b) => b.textContent?.includes('Sign in to save score globally'))!;
     expect(gameOverSignInBtn.className).toContain('min-h-11');
   });
 

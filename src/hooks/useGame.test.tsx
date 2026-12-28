@@ -636,4 +636,98 @@ describe('useGame Blitz, Undo, Expiry, Elapsed Time & Power-Up Guards', () => {
     expect(ref.current!.gameState.moves).toBeGreaterThanOrEqual(2);
     expect(ref.current!.gameState.score).toBeGreaterThanOrEqual(4);
   });
+
+  it('disables canUndo on Blitz time-up and restores powerUpMilestoneMax on Arcade Undo', async () => {
+    // 1. Blitz expiry clears canUndo & undoCount immediately
+    localStorage.setItem('2048_grid_size', '4');
+    localStorage.setItem('2048_spawn_mode', 'blitz');
+    localStorage.setItem('2048_play_mode', 'standard');
+    localStorage.setItem(
+      '2048_blitz_state_4',
+      JSON.stringify({
+        tiles: [
+          { id: 'b1', value: 2, row: 0, col: 0 },
+          { id: 'b2', value: 2, row: 0, col: 2 },
+        ],
+        score: 20,
+        moves: 3,
+        timer: 2,
+        elapsedSeconds: 118,
+        isGameOver: false,
+        hasWon: false,
+        hasContinued: false,
+        replayEvents: [],
+        history: [
+          {
+            tiles: [{ id: 'b0', value: 2, row: 0, col: 0 }],
+            score: 0,
+            moves: 2,
+          },
+        ],
+      })
+    );
+    const blitzHarness = setupHookHarness();
+    cleanups.push(blitzHarness.cleanup);
+    expect(blitzHarness.get().canUndo).toBe(true);
+    expect(blitzHarness.get().undoCount).toBe(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2200);
+    });
+    expect(blitzHarness.get().gameState.timeUp).toBe(true);
+    expect(blitzHarness.get().canUndo).toBe(false);
+    expect(blitzHarness.get().undoCount).toBe(0);
+
+    // 2. Arcade Undo restores powerUpMilestoneMax so re-crossing 128 grants Hammer again
+    localStorage.clear();
+    localStorage.setItem('2048_grid_size', '4');
+    localStorage.setItem('2048_spawn_mode', 'arcade');
+    localStorage.setItem('2048_play_mode', 'standard');
+    localStorage.setItem(
+      '2048_arcade_state_4',
+      JSON.stringify({
+        tiles: [
+          { id: 'a1', value: 64, row: 0, col: 0 },
+          { id: 'a2', value: 64, row: 0, col: 1 },
+          { id: 'a3', value: 2, row: 3, col: 3 },
+        ],
+        score: 500,
+        moves: 10,
+        timer: 30,
+        elapsedSeconds: 30,
+        isGameOver: false,
+        hasWon: false,
+        hasContinued: false,
+        powerUps: { hammer: 1, swap: 1, freeze: 1 },
+        powerUpMilestoneMax: 64,
+        replayEvents: [],
+        history: [],
+      })
+    );
+    const arcadeHarness = setupHookHarness();
+    cleanups.push(arcadeHarness.cleanup);
+
+    act(() => {
+      arcadeHarness.get().handleMove('LEFT');
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(150);
+    });
+    expect(arcadeHarness.get().gameState.powerUps.hammer).toBe(2);
+    expect(arcadeHarness.get().gameState.powerUpMilestoneMax).toBe(128);
+
+    act(() => {
+      arcadeHarness.get().undoLastMove();
+    });
+    expect(arcadeHarness.get().gameState.powerUps.hammer).toBe(1);
+    expect(arcadeHarness.get().gameState.powerUpMilestoneMax).toBe(64);
+
+    act(() => {
+      arcadeHarness.get().handleMove('LEFT');
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(150);
+    });
+    expect(arcadeHarness.get().gameState.powerUps.hammer).toBe(2);
+  });
 });

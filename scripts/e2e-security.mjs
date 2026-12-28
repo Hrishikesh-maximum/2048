@@ -70,17 +70,29 @@ class CdpClient {
     this.nextId = 1;
     this.pending = new Map();
     this.eventHandlers = new Set();
+    this.closedError = null;
     this.opened = new Promise((resolve, reject) => {
       this.ws.addEventListener('open', resolve, { once: true });
-      this.ws.addEventListener('error', reject, { once: true });
+      this.ws.addEventListener('error', () => reject(new Error('CDP WebSocket error')), { once: true });
     });
+    const rejectAllPending = (err) => {
+      this.closedError = err;
+      for (const [id, entry] of this.pending.entries()) {
+        clearTimeout(entry.timer);
+        this.pending.delete(id);
+        entry.reject(err);
+      }
+    };
+    this.ws.addEventListener('close', () => rejectAllPending(new Error('CDP WebSocket closed')));
+    this.ws.addEventListener('error', () => rejectAllPending(new Error('CDP WebSocket error')));
     this.ws.addEventListener('message', (event) => {
       const msg = JSON.parse(String(event.data));
       if (msg.id && this.pending.has(msg.id)) {
-        const { resolve, reject } = this.pending.get(msg.id);
+        const entry = this.pending.get(msg.id);
+        clearTimeout(entry.timer);
         this.pending.delete(msg.id);
-        if (msg.error) reject(new Error(msg.error.message || 'CDP error'));
-        else resolve(msg.result);
+        if (msg.error) entry.reject(new Error(msg.error.message || 'CDP error'));
+        else entry.resolve(msg.result);
       } else if (msg.method) {
         for (const handler of this.eventHandlers) {
           handler(msg);
@@ -93,14 +105,29 @@ class CdpClient {
     this.eventHandlers.add(handler);
   }
 
-  async call(method, params = {}, sessionId) {
+  async call(method, params = {}, sessionId, timeoutMs = 15000) {
     await this.opened;
+    if (this.closedError) throw this.closedError;
+    if (this.ws.readyState >= WebSocket.CLOSING) {
+      throw new Error('CDP WebSocket is not open');
+    }
     const id = this.nextId++;
     const payload = { id, method, params };
     if (sessionId) payload.sessionId = sessionId;
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
-      this.ws.send(JSON.stringify(payload));
+      const timer = setTimeout(() => {
+        if (this.pending.delete(id)) {
+          reject(new Error(`CDP command timed out after ${timeoutMs}ms: ${method}`));
+        }
+      }, timeoutMs);
+      this.pending.set(id, { resolve, reject, timer });
+      try {
+        this.ws.send(JSON.stringify(payload));
+      } catch (err) {
+        clearTimeout(timer);
+        this.pending.delete(id);
+        reject(err);
+      }
     });
   }
 
@@ -199,6 +226,22 @@ async function runHttpSecurityChecks(baseUrl) {
   if (unauthStats.status !== 401) throw new Error(`Unauth GET /api/stats not 401: ${unauthStats.status}`);
   checks.push('unauth_stats_401');
 
+  const unauthPatch = await fetch(`${baseUrl}/api/profile`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+    body: JSON.stringify({ displayName: 'Attacker' }),
+  });
+  if (unauthPatch.status !== 401) throw new Error(`Unauth PATCH /api/profile not 401: ${unauthPatch.status}`);
+  checks.push('unauth_profile_patch_401');
+
+  const unauthDelete = await fetch(`${baseUrl}/api/profile`, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+    body: JSON.stringify({ confirmDelete: true }),
+  });
+  if (unauthDelete.status !== 401) throw new Error(`Unauth DELETE /api/profile not 401: ${unauthDelete.status}`);
+  checks.push('unauth_profile_delete_401');
+
   return checks;
 }
 
@@ -295,7 +338,6 @@ async function main() {
         sessionId
       );
       await client.call('Page.navigate', { url: baseUrl }, sessionId);
-      await new Promise((r) => setTimeout(r, 1500));
 
       const evalJs = async (expression) => {
         const res = await client.call(
@@ -319,30 +361,36 @@ async function main() {
         return null;
       };
 
+      const appReady = await waitForExpr(
+        `Boolean(document.querySelector('button[aria-label="Choose board size and game mode"]'))`,
+        10000
+      );
+      if (!appReady) throw new Error('Application failed to render board selector within timeout');
+
       // Switch to 5x5 Arcade, play directional moves, test Hammer+Esc, Freeze+Undo
       await evalJs(`document.querySelector('button[aria-label="Choose board size and game mode"]')?.click()`);
-      await new Promise((r) => setTimeout(r, 200));
-      const sizeSwitchOk = await evalJs(`(() => {
-        const grid5Btn = Array.from(document.querySelectorAll('button')).find((b) =>
+      const sizeSwitchOk = await waitForExpr(`(() => {
+        const grid5Btn = Array.from(document.querySelectorAll('[role="dialog"] button')).find((b) =>
           b.textContent?.trim() === '5×5'
         );
-        if (grid5Btn) grid5Btn.click();
-        return Boolean(grid5Btn);
+        if (!grid5Btn) return false;
+        grid5Btn.click();
+        return true;
       })()`);
       if (!sizeSwitchOk) throw new Error('Failed switching to 5x5');
-      await new Promise((r) => setTimeout(r, 200));
+      await new Promise((r) => setTimeout(r, 150));
 
       await evalJs(`document.querySelector('button[aria-label="Choose board size and game mode"]')?.click()`);
-      await new Promise((r) => setTimeout(r, 200));
-      const modeSwitchOk = await evalJs(`(() => {
-        const arcadeBtn = Array.from(document.querySelectorAll('button')).find((b) =>
+      const modeSwitchOk = await waitForExpr(`(() => {
+        const arcadeBtn = Array.from(document.querySelectorAll('[role="dialog"] button')).find((b) =>
           b.textContent?.includes('Arcade')
         );
-        if (arcadeBtn) arcadeBtn.click();
-        return Boolean(arcadeBtn);
+        if (!arcadeBtn) return false;
+        arcadeBtn.click();
+        return true;
       })()`);
       if (!modeSwitchOk) throw new Error('Failed switching to Arcade');
-      await new Promise((r) => setTimeout(r, 300));
+      await new Promise((r) => setTimeout(r, 250));
 
       for (const k of ['ArrowLeft', 'ArrowDown', 'ArrowRight', 'ArrowUp']) {
         await evalJs(
@@ -351,21 +399,20 @@ async function main() {
         await new Promise((r) => setTimeout(r, 200));
       }
 
-      const arcadeArmed = await evalJs(`(() => {
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: '1', bubbles: true }));
-        return (
-          document.body.innerText.includes('Click tile to remove') ||
-          document.body.innerText.includes('Hammer')
-        );
-      })()`);
-      if (!arcadeArmed) throw new Error('Arcade Hammer arming failed');
+      await evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { key: '1', bubbles: true }))`);
+      const hammerArmed = await waitForExpr(
+        `document.body.innerText.includes('Tap tile to smash')`
+      );
+      if (!hammerArmed) throw new Error('Arcade Hammer armed banner did not appear');
 
-      await evalJs(`(() => {
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: '3', bubbles: true }));
-      })()`);
-      await new Promise((r) => setTimeout(r, 250));
-      const freezeArmed = await evalJs(`document.body.innerText.includes('Spawn shield')`);
+      await evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+      const hammerDisarmed = await waitForExpr(
+        `!document.body.innerText.includes('Tap tile to smash')`
+      );
+      if (!hammerDisarmed) throw new Error('Escape did not disarm Arcade Hammer banner');
+
+      await evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { key: '3', bubbles: true }))`);
+      const freezeArmed = await waitForExpr(`document.body.innerText.includes('Spawn shield')`);
       if (!freezeArmed) throw new Error('Arcade Freeze shield did not activate');
 
       await evalJs(

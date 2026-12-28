@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Download, Eye, EyeOff, KeyRound, Mail, ShieldCheck, Trash2, Upload } from 'lucide-react';
 import type { AuthUser, UserBestScores } from '../../types/auth';
 import type { AppSettings } from '../../types/settings';
-import { loginWithGmail } from '../../utils/api';
+import { deleteCloudAccount, loginWithGmail, updateAccountCredentials } from '../../utils/api';
 
 interface DataTabProps {
   settings: AppSettings;
@@ -12,6 +12,7 @@ interface DataTabProps {
   onCloseSettings: () => void;
   onOpenLogin?: () => void;
   onAccountUpdated?: (user: AuthUser, bestScores?: UserBestScores) => void;
+  onAccountDeleted?: () => void;
   onStatusMessage?: (msg: string) => void;
   onErrorMessage?: (msg: string | null) => void;
   onExportBackup?: () => void;
@@ -35,6 +36,7 @@ const DataTabInner: React.FC<DataTabProps> = ({
   onCloseSettings,
   onOpenLogin,
   onAccountUpdated,
+  onAccountDeleted,
   onStatusMessage,
   onErrorMessage,
   onExportBackup,
@@ -45,9 +47,13 @@ const DataTabInner: React.FC<DataTabProps> = ({
   onCancelClear,
 }) => {
   const [showPasswordForm, setShowPasswordForm] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [isSavingPassword, setIsSavingPassword] = useState(false);
+  const [showDeleteForm, setShowDeleteForm] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
   const isMountedRef = useRef(false);
   const requestSeqRef = useRef(0);
 
@@ -71,6 +77,41 @@ const DataTabInner: React.FC<DataTabProps> = ({
     const submittedUserId = user.id;
     const submittedEmail = user.email;
     const requestSeq = ++requestSeqRef.current;
+
+    if (user.hasPassword) {
+      if (currentPassword.trim().length === 0) {
+        onErrorMessage?.('Enter your current password.');
+        return;
+      }
+      setIsSavingPassword(true);
+      let patchRes: Awaited<ReturnType<typeof updateAccountCredentials>>;
+      try {
+        patchRes = await updateAccountCredentials({
+          currentPassword,
+          newPassword,
+        });
+      } finally {
+        if (isMountedRef.current && requestSeqRef.current === requestSeq) {
+          setIsSavingPassword(false);
+        }
+      }
+      if (!isMountedRef.current || requestSeqRef.current !== requestSeq) {
+        return;
+      }
+      if (!patchRes.ok || !patchRes.user) {
+        onErrorMessage?.(patchRes.error || 'Could not update password right now.');
+        return;
+      }
+      if (patchRes.user.id !== submittedUserId || patchRes.user.email !== submittedEmail) {
+        return;
+      }
+      setCurrentPassword('');
+      setNewPassword('');
+      setShowPasswordForm(false);
+      onAccountUpdated?.(patchRes.user);
+      onStatusMessage?.('Account password updated');
+      return;
+    }
 
     setIsSavingPassword(true);
     let res: Awaited<ReturnType<typeof loginWithGmail>>;
@@ -104,6 +145,42 @@ const DataTabInner: React.FC<DataTabProps> = ({
     onStatusMessage?.('Password attached to your account');
   };
 
+  const handleDeleteAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || isDeletingAccount) return;
+    onErrorMessage?.(null);
+    if (user.hasPassword && deletePassword.trim().length === 0) {
+      onErrorMessage?.('Enter your current password to delete this account.');
+      return;
+    }
+
+    const requestSeq = ++requestSeqRef.current;
+    setIsDeletingAccount(true);
+    let res: Awaited<ReturnType<typeof deleteCloudAccount>>;
+    try {
+      res = await deleteCloudAccount(
+        user.hasPassword ? { currentPassword: deletePassword } : { confirmDelete: true }
+      );
+    } finally {
+      if (isMountedRef.current && requestSeqRef.current === requestSeq) {
+        setIsDeletingAccount(false);
+      }
+    }
+
+    if (!isMountedRef.current || requestSeqRef.current !== requestSeq) {
+      return;
+    }
+    if (!res.ok) {
+      onErrorMessage?.(res.error || 'Could not delete account right now.');
+      return;
+    }
+
+    setDeletePassword('');
+    setShowDeleteForm(false);
+    onAccountDeleted?.();
+    onStatusMessage?.('Account and cloud scores deleted');
+  };
+
   return (
     <section className="space-y-4">
       {/* Account & Sync Card */}
@@ -127,7 +204,7 @@ const DataTabInner: React.FC<DataTabProps> = ({
               <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
                 {user
                   ? `Syncing highscores and stats (${user.email})`
-                  : 'Sign in with Gmail to save scores on the global MySQL leaderboard.'}
+                  : 'Sign in with email & password or Google to save global highscores and sync stats.'}
               </p>
             </div>
           </div>
@@ -145,7 +222,7 @@ const DataTabInner: React.FC<DataTabProps> = ({
                 color: 'var(--bg-page)',
               }}
             >
-              {user ? 'Switch Account / Sign Out' : 'Sign in with Gmail'}
+              {user ? 'Switch Account / Sign Out' : 'Sign In / Create Account'}
             </button>
           )}
         </div>
@@ -195,25 +272,65 @@ const DataTabInner: React.FC<DataTabProps> = ({
                 </button>
               )}
 
-              {user.hasPassword === false && (
+              {(user.hasPassword === false || user.hasPassword === true) && (
                 <button
                   type="button"
-                  disabled={isSavingPassword}
+                  disabled={isSavingPassword || isDeletingAccount}
                   onClick={() => {
                     onErrorMessage?.(null);
+                    setShowDeleteForm(false);
                     setShowPasswordForm((prev) => !prev);
                   }}
                   className="surface-raised inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-xs font-medium hover:opacity-85 disabled:opacity-60 disabled:cursor-not-allowed transition-opacity cursor-pointer"
                   style={{ color: 'var(--text-primary)' }}
                 >
                   <KeyRound size={13} strokeWidth={1.6} />
-                  <span>{showPasswordForm ? 'Cancel password setup' : 'Set account password'}</span>
+                  <span>
+                    {showPasswordForm
+                      ? 'Cancel password setup'
+                      : user.hasPassword
+                      ? 'Change password'
+                      : 'Set account password'}
+                  </span>
+                </button>
+              )}
+
+              {onAccountDeleted && (
+                <button
+                  type="button"
+                  disabled={isDeletingAccount || isSavingPassword}
+                  onClick={() => {
+                    onErrorMessage?.(null);
+                    setShowPasswordForm(false);
+                    setShowDeleteForm((prev) => !prev);
+                  }}
+                  className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-xs font-medium bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 border border-red-500/25 disabled:opacity-60 cursor-pointer"
+                >
+                  <Trash2 size={13} strokeWidth={1.6} />
+                  <span>{showDeleteForm ? 'Cancel account deletion' : 'Delete account'}</span>
                 </button>
               )}
             </div>
 
-            {showPasswordForm && user.hasPassword === false && (
+            {showPasswordForm && (user.hasPassword === false || user.hasPassword === true) && (
               <form onSubmit={handleAttachPassword} className="flex flex-wrap items-center gap-2 pt-1">
+                {user.hasPassword && (
+                  <input
+                    id="settings-current-password"
+                    type={showNewPassword ? 'text' : 'password'}
+                    required
+                    maxLength={128}
+                    autoComplete="current-password"
+                    value={currentPassword}
+                    onChange={(e) => {
+                      setCurrentPassword(e.target.value);
+                      onErrorMessage?.(null);
+                    }}
+                    placeholder="Current password"
+                    className="surface-subtle flex-1 min-w-[160px] h-10 px-3 rounded-lg text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/40"
+                    style={{ color: 'var(--text-primary)' }}
+                  />
+                )}
                 <div className="relative flex-1 min-w-[200px]">
                   <input
                     id="settings-account-password"
@@ -227,7 +344,7 @@ const DataTabInner: React.FC<DataTabProps> = ({
                       setNewPassword(e.target.value);
                       onErrorMessage?.(null);
                     }}
-                    placeholder="Choose password (min 8 chars)"
+                    placeholder={user.hasPassword ? 'New password (min 8 chars)' : 'Choose password (min 8 chars)'}
                     className="surface-subtle w-full h-10 pl-3 pr-10 rounded-lg text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/40"
                     style={{ color: 'var(--text-primary)' }}
                   />
@@ -252,6 +369,41 @@ const DataTabInner: React.FC<DataTabProps> = ({
                   }}
                 >
                   {isSavingPassword ? 'Saving…' : 'Save password'}
+                </button>
+              </form>
+            )}
+
+            {showDeleteForm && onAccountDeleted && (
+              <form
+                onSubmit={handleDeleteAccount}
+                className="p-3 rounded-xl bg-red-500/8 border border-red-500/25 flex flex-wrap items-center gap-2"
+              >
+                <p className="w-full text-xs font-medium text-red-600 dark:text-red-400">
+                  Permanently deletes your cloud account, highscores, stats, and synced profile.
+                </p>
+                {user.hasPassword && (
+                  <input
+                    id="settings-delete-password"
+                    type="password"
+                    required
+                    maxLength={128}
+                    autoComplete="current-password"
+                    value={deletePassword}
+                    onChange={(e) => {
+                      setDeletePassword(e.target.value);
+                      onErrorMessage?.(null);
+                    }}
+                    placeholder="Confirm current password"
+                    className="surface-subtle flex-1 min-w-[180px] h-10 px-3 rounded-lg text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-red-500/40"
+                    style={{ color: 'var(--text-primary)' }}
+                  />
+                )}
+                <button
+                  type="submit"
+                  disabled={isDeletingAccount}
+                  className="h-10 px-4 rounded-lg text-xs font-medium bg-red-600 hover:bg-red-700 text-white disabled:opacity-60 cursor-pointer"
+                >
+                  {isDeletingAccount ? 'Deleting…' : 'Confirm delete account'}
                 </button>
               </form>
             )}
@@ -305,7 +457,9 @@ const DataTabInner: React.FC<DataTabProps> = ({
           Local Data Management
         </h3>
         <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
-          Export your local best scores, stats, and preferences or clear saved browser data.
+          {user
+            ? 'Export JSON backups or clear saved boards on this browser. Your cloud leaderboard scores & synced badges remain on your account until deleted above.'
+            : 'Export your local best scores, stats, and preferences or clear saved browser data.'}
         </p>
       </div>
 
