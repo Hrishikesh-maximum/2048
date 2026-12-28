@@ -13,36 +13,36 @@ describe('Tile Colors & Styling', () => {
     expect(tile4.background).toBe('#ede0c8');
 
     const tile8 = getTileStyle(8, false);
-    expect(tile8.background).toBe('#f2b179');
-    expect(tile8.color).toBe('#292018');
+    expect(tile8.background).toBe('#b85c0b');
+    expect(tile8.color).toBe('#ffffff');
 
     const tile16 = getTileStyle(16, false);
-    expect(tile16.background).toBe('#f59563');
-    expect(tile16.color).toBe('#292018');
+    expect(tile16.background).toBe('#c2410c');
+    expect(tile16.color).toBe('#ffffff');
 
     const tile32 = getTileStyle(32, false);
-    expect(tile32.background).toBe('#f67c5f');
-    expect(tile32.color).toBe('#292018');
+    expect(tile32.background).toBe('#cf381c');
+    expect(tile32.color).toBe('#ffffff');
 
     const tile64 = getTileStyle(64, false);
-    expect(tile64.background).toBe('#f65e3b');
-    expect(tile64.color).toBe('#292018');
+    expect(tile64.background).toBe('#d92b2b');
+    expect(tile64.color).toBe('#ffffff');
 
     const tile128 = getTileStyle(128, false);
-    expect(tile128.background).toBe('#edcf72');
-    expect(tile128.color).toBe('#292018');
+    expect(tile128.background).toBe('#a8640a');
+    expect(tile128.color).toBe('#ffffff');
 
     const tile256 = getTileStyle(256, false);
-    expect(tile256.background).toBe('#edcc61');
-    expect(tile256.color).toBe('#292018');
+    expect(tile256.background).toBe('#9e6809');
+    expect(tile256.color).toBe('#ffffff');
 
     const tile512 = getTileStyle(512, false);
-    expect(tile512.background).toBe('#edc850');
-    expect(tile512.color).toBe('#292018');
+    expect(tile512.background).toBe('#8f5d08');
+    expect(tile512.color).toBe('#ffffff');
 
     const tile1024 = getTileStyle(1024, false);
-    expect(tile1024.background).toBe('#edc53f');
-    expect(tile1024.color).toBe('#292018');
+    expect(tile1024.background).toBe('#854d0e');
+    expect(tile1024.color).toBe('#ffffff');
 
     const tile2048 = getTileStyle(2048, false);
     expect(tile2048.background).toContain('linear-gradient');
@@ -78,6 +78,10 @@ describe('Tile Colors & Styling', () => {
     const darkTile2 = getTileStyle(2, true);
     expect(darkTile2.color).toBe('#f8fafc');
     expect(darkTile2.background).toBe('#334155');
+
+    for (const val of [8, 16, 32, 64, 128, 256, 512, 1024, 2048]) {
+      expect(getTileStyle(val, true).color).toBe('#ffffff');
+    }
 
     const darkTile2048 = getTileStyle(2048, true);
     expect(darkTile2048.isGoldenGlow).toBe(true);
