@@ -53,7 +53,7 @@ export const GameplayTab: React.FC<GameplayTabProps> = ({ settings, onUpdateSett
     <SettingToggleRow
       icon={<Lightbulb size={15} strokeWidth={1.6} />}
       title="Smart AI Hints (H Key)"
-      description="Show the Hint button and enable pressing H for Expectimax best-move suggestions."
+      description="Show the Hint button and enable pressing H for smart best-move suggestions."
       checked={settings.hintsEnabled}
       onChange={(val) => onUpdateSetting('hintsEnabled', val)}
     />
@@ -98,7 +98,7 @@ export const GameplayTab: React.FC<GameplayTabProps> = ({ settings, onUpdateSett
     <SettingSegmentedRow<AutoPlaySpeed>
       icon={<Bot size={15} strokeWidth={1.6} />}
       title="AI Auto-Pilot Speed"
-      description="Control how quickly the Expectimax solver makes moves when AI Play is active."
+      description="Control how quickly AI Auto-Pilot plays moves when active."
       value={settings.autoPlaySpeed}
       options={[
         { id: 'normal', label: 'Normal' },

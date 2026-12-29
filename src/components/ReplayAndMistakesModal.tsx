@@ -642,13 +642,13 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
             className="space-y-2.5 overflow-y-auto pr-0.5 animate-tab-panel"
           >
             <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-              Expectimax heuristic review comparing your played direction against the highest-scoring option at key turns.
+              Smart move review comparing your played direction against the highest-scoring option at key turns.
             </p>
 
             {isAnalyzingMistakes ? (
               <div className="space-y-2">
                 <span role="status" className="sr-only">
-                  Analyzing key turns with Expectimax…
+                  Analyzing key turns…
                 </span>
                 <SkeletonLeaderboardRows rows={3} />
               </div>
@@ -658,7 +658,7 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
                   Clean run — no major blunders
                 </p>
                 <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                  Play more moves or try larger boards for deeper Expectimax analysis.
+                  Play more moves or try larger boards for deeper move review.
                 </p>
               </div>
             ) : (

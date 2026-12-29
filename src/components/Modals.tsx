@@ -209,7 +209,7 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ isOpen, onClose 
                 Replays, badges &amp; 18 themes
               </p>
               <p className="text-xs leading-relaxed">
-                Challenge friends on your exact seed, inspect run replays and Expectimax mistake reviews, unlock 12 badges, and customize 18 themes and tile skins in Settings.
+                Challenge friends on your exact seed, inspect run replays and smart mistake reviews, unlock 12 badges, and customize 18 themes and tile skins in Settings.
               </p>
             </div>
           </div>

@@ -1,6 +1,6 @@
 # 2048
 
-A modern, responsive 2048 puzzle game built with React, TypeScript, Tailwind CSS, and a `#![no_std]` Rust → WebAssembly core, with optional MySQL/TiDB cloud leaderboards and profile sync.
+A fast, tactile 2048 puzzle game with 7 distinct game modes across 4×4, 5×5, and 6×6 boards, smart move hints, match replays, 18 customizable themes, and optional online leaderboards and profile sync.
 
 **Live:** https://2048-online-leaderboard.vercel.app/
 
@@ -8,7 +8,7 @@ A modern, responsive 2048 puzzle game built with React, TypeScript, Tailwind CSS
 
 - **Play Immediately (Zero Login Gate)**: Opens directly onto the live `4×4` board with offline `localStorage` persistence. Optional Email + Password (`Log In` / `Sign Up`), Google OAuth 2.0 (PKCE + OIDC `nonce`) sign-in, and in-Settings account management (display name, password updates/setup, and cascading account deletion) are available anytime for cloud leaderboards and profile sync.
 - **Grids & Modes**: Switch between **4×4**, **5×5**, and **6×6** boards across **Modern (Progressive)**, **Classic**, **Fibonacci**, **Arcade** (Hammer, Swap, Freeze power-ups with Undo snapshots & milestone restoration, ice locks, `2×` tiles), **Blitz** (2:00 timed run with merge time bonuses & survival-duration tracking), **Maze** (stone blockers), **Daily Challenge**, and seeded **Friend Duels**, with per-mode stats synced across local backups and cloud profiles.
-- **Hybrid Rust/Wasm Core & AI**: Stack-allocated `#![no_std]` Rust WebAssembly (`14.3 kB` raw / `6.85 kB` gzipped) accelerates board moves, game-over checks, Expectimax **Hint** & **AI Auto-Pilot**, and checkpointed **Match Replay & Mistake Review** off the main thread in a Web Worker (`src/workers/aiWorker.ts`), backed by server-side per-turn replay verification (`daily` submissions require deterministic replays).
+- **Smart Hints, AI Solver & Replay Review**: Get best-move **Hints**, run the **AI Auto-Pilot** solver, and inspect checkpointed **Match Replay & Mistake Review** off the main thread (`daily` submissions include server-verified replays).
 - **Focused Board UI & Mobile Accessibility**: Zero-FOUC external theme pre-paint, directional merge-collapse-slide animations, floating pill toolbars & shrink-on-scroll sticky headers, menus growing directly from pills, animated interactive icons, mobile push-over board details drawer, swipe-between-tabs & swipe-back navigation, long-press/`Alt` shortcut peeking, structured shimmer skeleton loaders, theme-derived neutral ramp & soft translucent gradients with colored shadows, tabular slashed-zero (`0`) numerals, optical hanging quotes, `aria-live` move announcements, accessible accent ink across all 18 themes, lazy-loaded modals (`ErrorBoundary` + `<Suspense>`), persistent focus outlines, and dialog focus traps.
 - **Customization & PWA**: 18 curated themes (8 Light, 10 Dark), tile skins (`Numbers`, `2ⁿ Exponents`, `Periodic Elements`, `Cosmic`) including procedural `2^26+` colors, JSON backup import/export, Web Audio effects, 12 achievements, and installable PWA shell with 192/512 PNG icons.
 
