@@ -231,11 +231,11 @@ function checkFrontendAndRepoHygiene() {
     'index.html missing apple-touch-icon /icon-192.png'
   );
   assert(
-    indexHtml.includes('property="og:image"') && indexHtml.includes('/og-image.png'),
+    indexHtml.includes('property="og:image"') && indexHtml.includes('/og-image.jpg'),
     'index.html missing og:image link preview metadata'
   );
   assert(
-    indexHtml.includes('name="twitter:image"') && indexHtml.includes('/og-image.png'),
+    indexHtml.includes('name="twitter:image"') && indexHtml.includes('/og-image.jpg'),
     'index.html missing twitter:image link preview metadata'
   );
   assert(
@@ -253,12 +253,29 @@ function checkFrontendAndRepoHygiene() {
   );
 
   const pngMagic = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-  for (const iconName of ['icon-192.png', 'icon-512.png', 'og-image.png']) {
+  for (const iconName of ['icon-192.png', 'icon-512.png']) {
     const iconPath = path.join(ROOT, 'public', iconName);
     assert(fs.existsSync(iconPath), `Missing public/${iconName}`);
     const iconHead = fs.readFileSync(iconPath).subarray(0, 8);
     assert(iconHead.equals(pngMagic), `Invalid PNG signature in public/${iconName}`);
   }
+
+  const icoPath = path.join(ROOT, 'public', 'favicon.ico');
+  assert(fs.existsSync(icoPath), 'Missing public/favicon.ico');
+  const icoHead = fs.readFileSync(icoPath).subarray(0, 4);
+  assert(icoHead.equals(Buffer.from([0x00, 0x00, 0x01, 0x00])), 'Invalid ICO header in public/favicon.ico');
+
+  const ogImgPath = path.join(ROOT, 'public', 'og-image.jpg');
+  assert(fs.existsSync(ogImgPath), 'Missing public/og-image.jpg');
+  const ogImg = fs.readFileSync(ogImgPath);
+  assert(
+    ogImg.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])),
+    'Invalid JPEG signature in public/og-image.jpg'
+  );
+  assert(
+    ogImg.length <= 300 * 1024,
+    `public/og-image.jpg (${ogImg.length} bytes) exceeds 300 KiB WhatsApp/messaging preview cap`
+  );
 
   const manifest = JSON.parse(
     fs.readFileSync(path.join(ROOT, 'public', 'manifest.webmanifest'), 'utf8')
@@ -298,7 +315,7 @@ function checkDistBundles() {
   const distDir = path.join(ROOT, 'dist');
   assert(fs.existsSync(distDir), 'Missing dist directory; run npm run build first');
 
-  for (const reqFile of ['index.html', 'theme-init.js', 'icon-192.png', 'icon-512.png', 'og-image.png', 'manifest.webmanifest', 'sw.js']) {
+  for (const reqFile of ['index.html', 'theme-init.js', 'favicon.ico', 'icon-192.png', 'icon-512.png', 'og-image.jpg', 'manifest.webmanifest', 'sw.js']) {
     assert(fs.existsSync(path.join(distDir, reqFile)), `Missing built dist/${reqFile}`);
   }
 
