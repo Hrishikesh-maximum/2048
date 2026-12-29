@@ -247,6 +247,61 @@ async function main() {
         throw new Error(`Mobile rail toggle <44px: ${portrait.railHeight}px`);
       }
 
+      // Verify three-dot More options sheet on mobile portrait renders inside viewport (not clipped above URL bar)
+      await evalJs(`document.querySelector('button[aria-label="More options"]')?.click()`);
+      await new Promise((r) => setTimeout(r, 250));
+      const portraitMoreCheck = await evalJs(`(() => {
+        const m = document.querySelector('[role="menu"]');
+        if (!m) return { ok: false, reason: 'missing menu' };
+        const rect = m.getBoundingClientRect();
+        const firstItem = m.querySelector('[role="menuitem"]');
+        const hitOk = firstItem
+          ? (() => {
+              const r = firstItem.getBoundingClientRect();
+              const hit = document.elementFromPoint(Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2));
+              return Boolean(hit && m.contains(hit));
+            })()
+          : false;
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        return {
+          ok: rect.top >= 0 && rect.bottom <= window.innerHeight + 1 && hitOk,
+          top: Math.round(rect.top),
+          bottom: Math.round(rect.bottom),
+          vh: window.innerHeight,
+          hitOk,
+        };
+      })()`);
+      if (!portraitMoreCheck.ok) {
+        throw new Error(`Portrait More options menu clipped or unreachable: ${JSON.stringify(portraitMoreCheck)}`);
+      }
+      await new Promise((r) => setTimeout(r, 200));
+
+      // Verify Header mode selector sheet on mobile portrait stays inside viewport even after opening mobile rail
+      await evalJs(`(() => {
+        document.querySelector('aside button[aria-expanded]')?.click();
+        document.querySelector('button[aria-label="Choose board size and game mode"]')?.click();
+      })()`);
+      await new Promise((r) => setTimeout(r, 250));
+      const portraitModeCheck = await evalJs(`(() => {
+        const d = document.querySelector('[role="dialog"][aria-label="Board size and mode selector"]');
+        if (!d) return { ok: false, reason: 'missing dialog' };
+        const rect = d.getBoundingClientRect();
+        const hit = document.elementFromPoint(Math.round(rect.left + rect.width / 2), Math.round(rect.top + rect.height / 2));
+        const hitOk = Boolean(hit && d.contains(hit));
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        return {
+          ok: rect.top >= 0 && rect.bottom <= window.innerHeight + 1 && hitOk,
+          top: Math.round(rect.top),
+          bottom: Math.round(rect.bottom),
+          vh: window.innerHeight,
+          hitOk,
+        };
+      })()`);
+      if (!portraitModeCheck.ok) {
+        throw new Error(`Portrait Mode selector clipped or unreachable: ${JSON.stringify(portraitModeCheck)}`);
+      }
+      await new Promise((r) => setTimeout(r, 200));
+
       // Exercise Global Highscores modal (confirming 5x5 + all modes tabs)
       await evalJs(`(() => {
         document.querySelector('button[aria-label="Global Highscores"]')?.click();

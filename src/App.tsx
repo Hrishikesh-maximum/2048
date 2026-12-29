@@ -693,9 +693,9 @@ export const App: React.FC = () => {
               </span>
             </div>
           ) : (
-            <div className="flex items-center gap-1.5 whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>
+            <div className="flex items-center gap-1.5 min-w-0" style={{ color: 'var(--text-muted)' }}>
               <Mail size={13} strokeWidth={1.6} className="shrink-0" />
-              <span>Guest mode</span>
+              <span className="truncate">Guest mode</span>
             </div>
           )}
 
@@ -790,8 +790,8 @@ export const App: React.FC = () => {
         <div
           className={`game-main-controls relative ${
             isModeMenuOpen ? 'z-40' : 'z-20'
-          } min-w-0 w-full transition-[transform,opacity] duration-200 md:translate-x-0 md:opacity-100 ${
-            isMobileRailOpen ? '-translate-x-2 opacity-90' : ''
+          } min-w-0 w-full transition-[transform,opacity] duration-200 ${
+            isMobileRailOpen && !isModeMenuOpen ? 'max-md:-translate-x-2 max-md:opacity-90' : ''
           }`}
         >
           <Header
@@ -806,7 +806,10 @@ export const App: React.FC = () => {
             showScorePopups={settings.showScorePopups}
             onModeMenuOpenChange={(open) => {
               setIsModeMenuOpen(open);
-              if (open) setIsMoreMenuOpen(false);
+              if (open) {
+                setIsMoreMenuOpen(false);
+                setIsMobileRailOpen(false);
+              }
             }}
             onChangeGridSize={changeGridSize}
             onChangeSpawnMode={changeSpawnMode}
@@ -846,8 +849,8 @@ export const App: React.FC = () => {
 
         {/* Row 2, Col 1: Primary 2048 Game Board */}
         <div
-          className={`game-main-board relative z-10 min-w-0 w-full transition-[transform,opacity] duration-200 md:translate-x-0 md:opacity-100 ${
-            isMobileRailOpen ? '-translate-x-2 opacity-90' : ''
+          className={`game-main-board relative z-10 min-w-0 w-full transition-[transform,opacity] duration-200 ${
+            isMobileRailOpen && !isModeMenuOpen ? 'max-md:-translate-x-2 max-md:opacity-90' : ''
           }`}
         >
           <Board

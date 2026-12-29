@@ -254,7 +254,7 @@ export const Controls: React.FC<ControlsProps> = ({
             type="button"
             {...hammerHold}
             disabled={powerUps.hammer <= 0}
-            className={`icon-btn-group flex items-center justify-center gap-1 sm:gap-1.5 h-10 sm:h-8 px-1.5 sm:px-2 rounded-lg text-xs font-medium slashed-zero-nums whitespace-nowrap transition-colors duration-150 ${
+            className={`icon-btn-group min-w-0 flex items-center justify-center gap-1 sm:gap-1.5 h-10 sm:h-8 px-1.5 sm:px-2 rounded-lg text-xs font-medium slashed-zero-nums whitespace-nowrap transition-colors duration-150 ${
               powerUps.hammer <= 0 ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'
             }`}
             style={
@@ -277,7 +277,7 @@ export const Controls: React.FC<ControlsProps> = ({
             type="button"
             {...swapHold}
             disabled={powerUps.swap <= 0}
-            className={`icon-btn-group flex items-center justify-center gap-1 sm:gap-1.5 h-10 sm:h-8 px-1.5 sm:px-2 rounded-lg text-xs font-medium slashed-zero-nums whitespace-nowrap transition-colors duration-150 ${
+            className={`icon-btn-group min-w-0 flex items-center justify-center gap-1 sm:gap-1.5 h-10 sm:h-8 px-1.5 sm:px-2 rounded-lg text-xs font-medium slashed-zero-nums whitespace-nowrap transition-colors duration-150 ${
               powerUps.swap <= 0 ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'
             }`}
             style={
@@ -300,7 +300,7 @@ export const Controls: React.FC<ControlsProps> = ({
             type="button"
             {...freezeHold}
             disabled={powerUps.freeze <= 0 || freezeActive}
-            className={`icon-btn-group flex items-center justify-center gap-1 sm:gap-1.5 h-10 sm:h-8 px-1.5 sm:px-2 rounded-lg text-xs font-medium slashed-zero-nums whitespace-nowrap transition-colors duration-150 ${
+            className={`icon-btn-group min-w-0 flex items-center justify-center gap-1 sm:gap-1.5 h-10 sm:h-8 px-1.5 sm:px-2 rounded-lg text-xs font-medium slashed-zero-nums whitespace-nowrap transition-colors duration-150 ${
               powerUps.freeze <= 0 && !freezeActive
                 ? 'opacity-45 cursor-not-allowed'
                 : freezeActive

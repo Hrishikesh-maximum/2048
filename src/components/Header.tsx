@@ -178,7 +178,7 @@ export const Header: React.FC<HeaderProps> = ({
     <header className="w-full mb-2.5 space-y-2">
       {/* Primary Row: Title + Floating Mode/Grid Pill (Left) & Aligned Score Boxes (Right) */}
       <div className="flex items-start justify-between gap-2 sm:gap-3">
-        <div className="relative min-w-0 flex flex-col items-start">
+        <div className="relative min-w-0 flex-1 flex flex-col items-start">
           <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap">
             <h1
               className="text-2xl sm:text-[38px] font-bold tracking-tight leading-none select-none slashed-zero-nums"
@@ -229,7 +229,7 @@ export const Header: React.FC<HeaderProps> = ({
                 ref={modePanelRef}
                 role="dialog"
                 aria-label="Board size and mode selector"
-                className="surface-card fixed inset-x-0 bottom-0 pb-[max(1rem,env(safe-area-inset-bottom))] rounded-t-2xl sm:rounded-2xl sm:inset-x-auto sm:bottom-auto sm:pb-3.5 sm:absolute sm:left-0 sm:top-full sm:mt-1.5 [@media(orientation:landscape)_and_(max-height:540px)]:fixed [@media(orientation:landscape)_and_(max-height:540px)]:inset-x-4 [@media(orientation:landscape)_and_(max-height:540px)]:top-3 [@media(orientation:landscape)_and_(max-height:540px)]:bottom-auto [@media(orientation:landscape)_and_(max-height:540px)]:mt-0 [@media(orientation:landscape)_and_(max-height:540px)]:mx-auto [@media(orientation:landscape)_and_(max-height:540px)]:max-h-[calc(100dvh-1.5rem)] z-50 sm:w-[348px] p-4 sm:p-3.5 animate-modal-card sm:animate-grow-menu max-h-[84dvh] overflow-y-auto"
+                className="surface-card fixed inset-x-0 bottom-0 pb-[max(1rem,env(safe-area-inset-bottom))] rounded-t-2xl sm:rounded-2xl sm:inset-x-auto sm:bottom-auto sm:pb-3.5 sm:absolute sm:left-0 sm:top-full sm:mt-1.5 [@media(orientation:landscape)_and_(max-height:540px)]:fixed [@media(orientation:landscape)_and_(max-height:540px)]:inset-x-4 [@media(orientation:landscape)_and_(max-height:540px)]:top-3 [@media(orientation:landscape)_and_(max-height:540px)]:bottom-auto [@media(orientation:landscape)_and_(max-height:540px)]:mt-0 [@media(orientation:landscape)_and_(max-height:540px)]:mx-auto [@media(orientation:landscape)_and_(max-height:540px)]:max-w-[420px] [@media(orientation:landscape)_and_(max-height:540px)]:max-h-[calc(100dvh-1.5rem)] z-50 sm:w-[348px] p-4 sm:p-3.5 animate-modal-card sm:animate-grow-menu max-h-[84dvh] overflow-y-auto"
                 style={{ boxShadow: 'var(--modal-shadow)' }}
               >
                 <div className="flex items-center justify-between gap-2 mb-3 sm:hidden">
