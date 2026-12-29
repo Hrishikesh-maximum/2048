@@ -393,3 +393,13 @@ export async function getPool(): Promise<Pool> {
 
   return globalForDb.__game2048Pool;
 }
+
+export async function closePool(): Promise<void> {
+  const pool = globalForDb.__game2048Pool;
+  globalForDb.__game2048Pool = undefined;
+  globalForDb.__game2048SchemaReady = undefined;
+  globalForDb.__game2048SchemaVersion = undefined;
+  if (pool) {
+    await pool.end();
+  }
+}

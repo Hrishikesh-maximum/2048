@@ -17,6 +17,7 @@ import type { GridSize, PlayMode, SpawnMode } from '../types/game';
 import { getWinTarget } from '../utils/gameLogic';
 import { buildShareSummary, copyShareSummary } from '../utils/share';
 import { useDialogA11y } from '../utils/dialogA11y';
+import { useSwipeBack } from '../hooks/useUiGestures';
 
 interface ModalWrapperProps {
   isOpen: boolean;
@@ -28,13 +29,19 @@ const ModalWrapper: React.FC<ModalWrapperProps> = ({ isOpen, onClose, children }
   const dialogRef = useRef<HTMLDivElement>(null);
 
   useDialogA11y(isOpen, dialogRef);
+  useSwipeBack({
+    enabled: Boolean(isOpen && onClose),
+    onBack: onClose ?? (() => undefined),
+    containerRef: dialogRef,
+  });
 
   if (!isOpen) return null;
 
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 animate-modal-backdrop"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-modal-backdrop"
+      style={{ backgroundColor: 'var(--backdrop-scrim)' }}
     >
       <div
         ref={dialogRef}
@@ -42,7 +49,7 @@ const ModalWrapper: React.FC<ModalWrapperProps> = ({ isOpen, onClose, children }
         aria-modal="true"
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className="surface-card w-full max-w-sm sm:max-w-md rounded-2xl p-4 sm:p-6 animate-modal-card max-h-[90dvh] overflow-y-auto focus:outline-none"
+        className="surface-card w-full max-w-sm sm:max-w-md rounded-2xl p-4 sm:p-6 animate-modal-card max-h-[90dvh] overflow-y-auto"
         style={{ boxShadow: 'var(--modal-shadow)' }}
       >
         {children}
@@ -208,13 +215,21 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ isOpen, onClose 
           </div>
         </div>
 
+        <blockquote
+          className="hang-quote text-xs leading-relaxed mb-4 italic"
+          style={{ color: 'var(--text-muted)' }}
+        >
+          “Every high run starts with restraint — keep your peak tile anchored in a corner and build clean chains toward it.”
+        </blockquote>
+
         <button
           type="button"
           onClick={onClose}
-          className="w-full h-10 rounded-lg text-sm font-medium hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] cursor-pointer"
+          className="w-full h-10 rounded-lg text-sm font-medium whitespace-nowrap hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] cursor-pointer"
           style={{
             backgroundColor: 'var(--text-primary)',
             color: 'var(--bg-page)',
+            boxShadow: 'var(--shadow-colored)',
           }}
         >
           Start playing
@@ -316,12 +331,12 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
         </p>
 
         <div className="grid grid-cols-3 gap-2 mb-5">
-          <div className="surface-subtle p-3 rounded-xl">
+          <div className="surface-soft-gradient p-3 rounded-xl">
             <span className="block text-xs" style={{ color: 'var(--text-muted)' }}>
               Score
             </span>
             <span
-              className="text-base font-semibold tabular-nums"
+              className="text-base font-semibold slashed-zero-nums"
               style={{ color: 'var(--text-primary)' }}
             >
               {score.toLocaleString()}
@@ -332,7 +347,7 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
               Moves
             </span>
             <span
-              className="text-base font-semibold tabular-nums"
+              className="text-base font-semibold slashed-zero-nums"
               style={{ color: 'var(--text-primary)' }}
             >
               {moves}
@@ -343,7 +358,7 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
               Time
             </span>
             <span
-              className="text-base font-semibold font-mono tabular-nums"
+              className="text-base font-semibold font-mono slashed-zero-nums"
               style={{ color: 'var(--text-primary)' }}
             >
               {formatTime(timer)}
@@ -356,10 +371,11 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
             <button
               type="button"
               onClick={onContinue}
-              className="w-full sm:flex-1 h-10 px-4 rounded-lg font-medium hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] cursor-pointer flex items-center justify-center gap-2 text-sm"
+              className="w-full sm:flex-1 h-10 px-4 rounded-lg font-medium whitespace-nowrap hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] cursor-pointer flex items-center justify-center gap-2 text-sm"
               style={{
                 backgroundColor: 'var(--text-primary)',
                 color: 'var(--bg-page)',
+                boxShadow: 'var(--shadow-colored)',
               }}
             >
               <Play size={14} strokeWidth={1.75} />
@@ -531,19 +547,19 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
               Final score
             </span>
             <span
-              className="block text-xl font-semibold tabular-nums mt-0.5"
+              className="block text-xl font-semibold slashed-zero-nums mt-0.5"
               style={{ color: 'var(--text-primary)' }}
             >
               {score.toLocaleString()}
             </span>
           </div>
 
-          <div className="surface-subtle p-3 rounded-xl text-left">
+          <div className="surface-soft-gradient p-3 rounded-xl text-left">
             <span className="text-xs" style={{ color: 'var(--accent)' }}>
               Best score
             </span>
             <span
-              className="block text-xl font-semibold tabular-nums mt-0.5"
+              className="block text-xl font-semibold slashed-zero-nums mt-0.5"
               style={{ color: 'var(--text-primary)' }}
             >
               {bestScore.toLocaleString()}
@@ -552,7 +568,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
 
           <div className="surface-subtle p-3 rounded-xl text-left flex items-center justify-between text-xs">
             <span style={{ color: 'var(--text-muted)' }}>Peak tile</span>
-            <span className="font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>
+            <span className="font-semibold slashed-zero-nums" style={{ color: 'var(--text-primary)' }}>
               {biggestTile}
             </span>
           </div>
@@ -560,7 +576,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
           <div className="surface-subtle p-3 rounded-xl text-left flex items-center justify-between text-xs">
             <span style={{ color: 'var(--text-muted)' }}>Time</span>
             <span
-              className="font-mono font-semibold tabular-nums"
+              className="font-mono font-semibold slashed-zero-nums"
               style={{ color: 'var(--text-primary)' }}
             >
               {formatTime(timer)}
@@ -572,10 +588,11 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
           <button
             type="button"
             onClick={onNewGame}
-            className="w-full h-10 px-4 rounded-lg font-medium hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] cursor-pointer flex items-center justify-center gap-2 text-sm"
+            className="w-full h-10 px-4 rounded-lg font-medium whitespace-nowrap hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] cursor-pointer flex items-center justify-center gap-2 text-sm"
             style={{
               backgroundColor: 'var(--text-primary)',
               color: 'var(--bg-page)',
+              boxShadow: 'var(--shadow-colored)',
             }}
           >
             <Plus size={15} strokeWidth={1.75} />

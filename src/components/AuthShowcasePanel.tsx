@@ -4,6 +4,7 @@ import type { GridSize, SpawnMode } from '../types/game';
 import type { LeaderboardEntry } from '../types/auth';
 import type { ThemeId } from '../types/settings';
 import { getTileStyle } from '../utils/tileColors';
+import { SkeletonLeaderboardRows } from './Skeleton';
 
 export type PreviewPreset = 'progressive' | 'fibonacci' | 'maze';
 
@@ -74,7 +75,7 @@ export const AuthShowcasePanel: React.FC<AuthShowcasePanelProps> = ({
 
   return (
     <div className="order-2 md:order-1 flex flex-col gap-4">
-      <section className="surface-card rounded-2xl p-5">
+      <section className="surface-soft-gradient rounded-2xl p-5">
         <div className="grid grid-cols-1 sm:grid-cols-[1fr_184px] gap-5 items-center">
           <div className="flex flex-col justify-between gap-3">
             <div>
@@ -85,11 +86,17 @@ export const AuthShowcasePanel: React.FC<AuthShowcasePanelProps> = ({
                 Slide tiles, build runs, beat the board
               </h2>
               <p
-                className="text-xs leading-relaxed mt-2"
+                className="text-xs leading-relaxed mt-2 max-w-[44ch]"
                 style={{ color: 'var(--text-secondary)' }}
               >
                 Play 4×4, 5×5, and 6×6 grids across Modern, Classic, Fibonacci, Arcade, Blitz, Maze, and Daily seeds.
               </p>
+              <blockquote
+                className="hang-quote text-xs leading-relaxed mt-2.5 italic"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                “Keep your highest block anchored in a corner and build chains cleanly into it.”
+              </blockquote>
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5 pt-1">
@@ -101,12 +108,13 @@ export const AuthShowcasePanel: React.FC<AuthShowcasePanelProps> = ({
                     type="button"
                     aria-pressed={active}
                     onClick={() => onChangePreset(key)}
-                    className="h-9 sm:h-7 px-3 sm:px-2.5 rounded-lg text-xs font-medium transition-colors duration-150 cursor-pointer"
+                    className="h-9 sm:h-7 px-3 sm:px-2.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer"
                     style={
                       active
                         ? {
                             backgroundColor: 'var(--text-primary)',
                             color: 'var(--bg-page)',
+                            boxShadow: 'var(--shadow-colored)',
                           }
                         : {
                             backgroundColor: 'var(--surface-raised)',
@@ -169,12 +177,12 @@ export const AuthShowcasePanel: React.FC<AuthShowcasePanelProps> = ({
               );
               const digits = String(cell).length;
               const fontSizeClass =
-                digits >= 4 ? 'text-[10px]' : digits === 3 ? 'text-[11px]' : 'text-xs';
+                digits >= 4 ? 'text-[11px] tracking-tight' : 'text-xs';
 
               return (
                 <div
                   key={`${previewPreset}-${idx}-${cell}`}
-                  className={`rounded-md font-bold tabular-nums flex items-center justify-center ${fontSizeClass}`}
+                  className={`rounded-md font-bold slashed-zero-nums flex items-center justify-center ${fontSizeClass}`}
                   style={{
                     background: swatch.background,
                     color: swatch.color,
@@ -233,8 +241,11 @@ export const AuthShowcasePanel: React.FC<AuthShowcasePanelProps> = ({
 
         <div className="flex flex-col gap-2">
           {loadingBoard ? (
-            <div className="py-5 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
-              Loading highscores
+            <div>
+              <span role="status" className="sr-only">
+                Loading highscores
+              </span>
+              <SkeletonLeaderboardRows rows={4} />
             </div>
           ) : dbOffline ? (
             <div className="surface-subtle rounded-xl p-3.5 text-left space-y-1">
@@ -264,7 +275,7 @@ export const AuthShowcasePanel: React.FC<AuthShowcasePanelProps> = ({
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <span
-                      className="w-6 text-center font-mono text-xs font-semibold tabular-nums shrink-0"
+                      className="w-6 text-center font-mono text-xs font-semibold slashed-zero-nums shrink-0"
                       style={{
                         color: entry.rank === 1 ? 'var(--accent)' : 'var(--text-muted)',
                       }}
@@ -278,7 +289,7 @@ export const AuthShowcasePanel: React.FC<AuthShowcasePanelProps> = ({
                       >
                         {entry.displayName}
                       </p>
-                      <p className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                      <p className="text-[11px] slashed-zero-nums" style={{ color: 'var(--text-muted)' }}>
                         {entry.moves} moves
                       </p>
                     </div>
@@ -286,13 +297,13 @@ export const AuthShowcasePanel: React.FC<AuthShowcasePanelProps> = ({
 
                   <div className="flex items-center gap-2.5 shrink-0">
                     <span
-                      className="text-xs font-mono font-semibold tabular-nums"
+                      className="text-xs font-mono font-semibold slashed-zero-nums"
                       style={{ color: 'var(--text-primary)' }}
                     >
                       {entry.bestScore.toLocaleString()}
                     </span>
                     <span
-                      className="min-w-[38px] h-6 px-1.5 rounded-md text-[11px] font-bold tabular-nums inline-flex items-center justify-center"
+                      className="min-w-[38px] h-6 px-1.5 rounded-md text-[11px] font-bold slashed-zero-nums inline-flex items-center justify-center"
                       style={{
                         background: peakStyle.background,
                         color: peakStyle.color,

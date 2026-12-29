@@ -116,6 +116,7 @@ export const MoreMenu: React.FC<MoreMenuProps> = ({
     }
   };
 
+  const isButton = true;
   return (
     <div ref={menuRef} className="relative">
       <button
@@ -126,13 +127,15 @@ export const MoreMenu: React.FC<MoreMenuProps> = ({
         aria-expanded={isOpen}
         aria-label="More options"
         title="Stats, Achievements, Replay, AI & Help"
-        className="relative inline-flex items-center justify-center w-10 h-10 sm:w-8 sm:h-8 rounded-lg hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
+        className={`icon-btn-group relative inline-flex items-center justify-center w-10 h-10 sm:w-8 sm:h-8 rounded-full hover:bg-[var(--surface-raised)] transition-colors cursor-pointer whitespace-nowrap ${
+          isButton ? '' : ''
+        }`}
         style={{
-          backgroundColor: isOpen ? 'var(--surface-raised)' : undefined,
-          color: 'var(--text-primary)',
+          backgroundColor: isOpen ? 'var(--accent-soft)' : undefined,
+          color: isOpen ? 'var(--accent)' : 'var(--text-primary)',
         }}
       >
-        <MoreHorizontal size={16} strokeWidth={1.6} />
+        <MoreHorizontal size={16} strokeWidth={1.6} className="icon-pop" />
         {(isAutoPlaying || unlockedBadgeCount > 0) && (
           <span
             className="absolute top-2 right-2 sm:top-1.5 sm:right-1.5 w-1.5 h-1.5 rounded-full"
@@ -145,7 +148,8 @@ export const MoreMenu: React.FC<MoreMenuProps> = ({
         <>
           <div
             onClick={() => closeMenu(true)}
-            className="fixed inset-0 z-40 bg-black/40 sm:hidden animate-modal-backdrop"
+            className="fixed inset-0 z-40 sm:hidden animate-modal-backdrop"
+            style={{ backgroundColor: 'var(--backdrop-scrim)' }}
             aria-hidden="true"
           />
           <div
@@ -153,7 +157,7 @@ export const MoreMenu: React.FC<MoreMenuProps> = ({
             role="menu"
             aria-label="Game menu"
             onKeyDown={handleKeyDown}
-            className="surface-card fixed inset-x-0 bottom-0 pb-[max(0.75rem,env(safe-area-inset-bottom))] rounded-t-2xl sm:rounded-2xl sm:inset-x-auto sm:bottom-auto sm:pb-1.5 sm:absolute sm:right-0 sm:top-full sm:mt-1.5 [@media(orientation:landscape)_and_(max-height:540px)]:fixed [@media(orientation:landscape)_and_(max-height:540px)]:inset-x-auto [@media(orientation:landscape)_and_(max-height:540px)]:right-4 [@media(orientation:landscape)_and_(max-height:540px)]:top-3 [@media(orientation:landscape)_and_(max-height:540px)]:bottom-auto [@media(orientation:landscape)_and_(max-height:540px)]:mt-0 [@media(orientation:landscape)_and_(max-height:540px)]:max-h-[calc(100dvh-1.5rem)] z-50 sm:w-56 p-2 sm:p-1.5 animate-modal-card max-h-[82dvh] overflow-y-auto"
+            className="surface-card fixed inset-x-0 bottom-0 pb-[max(0.75rem,env(safe-area-inset-bottom))] rounded-t-2xl sm:rounded-2xl sm:inset-x-auto sm:bottom-auto sm:pb-1.5 sm:absolute sm:right-0 sm:top-full sm:mt-1.5 [@media(orientation:landscape)_and_(max-height:540px)]:fixed [@media(orientation:landscape)_and_(max-height:540px)]:inset-x-auto [@media(orientation:landscape)_and_(max-height:540px)]:right-4 [@media(orientation:landscape)_and_(max-height:540px)]:top-3 [@media(orientation:landscape)_and_(max-height:540px)]:bottom-auto [@media(orientation:landscape)_and_(max-height:540px)]:mt-0 [@media(orientation:landscape)_and_(max-height:540px)]:max-h-[calc(100dvh-1.5rem)] z-50 sm:w-60 p-2 sm:p-1.5 animate-modal-card sm:animate-grow-menu-right max-h-[82dvh] overflow-y-auto"
             style={{ boxShadow: 'var(--modal-shadow)' }}
           >
             <div
@@ -181,7 +185,7 @@ export const MoreMenu: React.FC<MoreMenuProps> = ({
                 closeMenu(false);
                 onOpenReplay();
               }}
-              className="w-full flex items-center justify-between gap-2 h-11 sm:h-9 px-3 sm:px-2.5 rounded-xl text-sm sm:text-xs font-medium hover:bg-[var(--surface-raised)] focus:bg-[var(--surface-raised)] focus:outline-none transition-colors cursor-pointer"
+              className="icon-btn-group w-full flex items-center justify-between gap-2 h-11 sm:h-9 px-3 sm:px-2.5 rounded-xl text-sm sm:text-xs font-medium whitespace-nowrap hover:bg-[var(--surface-raised)] focus:bg-[var(--surface-raised)] transition-colors cursor-pointer"
               style={{ color: 'var(--text-primary)' }}
             >
               <span className="inline-flex items-center gap-2.5 sm:gap-2">
@@ -200,7 +204,7 @@ export const MoreMenu: React.FC<MoreMenuProps> = ({
                   closeMenu(true);
                   onToggleAutoPlay();
                 }}
-                className={`w-full flex items-center justify-between gap-2 h-11 sm:h-9 px-3 sm:px-2.5 rounded-xl text-sm sm:text-xs font-medium focus:bg-[var(--surface-raised)] focus:outline-none transition-colors ${
+                className={`icon-btn-group w-full flex items-center justify-between gap-2 h-11 sm:h-9 px-3 sm:px-2.5 rounded-xl text-sm sm:text-xs font-medium whitespace-nowrap focus:bg-[var(--surface-raised)] transition-colors ${
                   autoPlayBlocked
                     ? 'opacity-45 cursor-not-allowed'
                     : 'hover:bg-[var(--surface-raised)] cursor-pointer'
@@ -226,7 +230,7 @@ export const MoreMenu: React.FC<MoreMenuProps> = ({
                 closeMenu(false);
                 onOpenStats();
               }}
-              className="w-full flex items-center justify-between gap-2 h-11 sm:h-9 px-3 sm:px-2.5 rounded-xl text-sm sm:text-xs font-medium hover:bg-[var(--surface-raised)] focus:bg-[var(--surface-raised)] focus:outline-none transition-colors cursor-pointer"
+              className="icon-btn-group w-full flex items-center justify-between gap-2 h-11 sm:h-9 px-3 sm:px-2.5 rounded-xl text-sm sm:text-xs font-medium whitespace-nowrap hover:bg-[var(--surface-raised)] focus:bg-[var(--surface-raised)] transition-colors cursor-pointer"
               style={{ color: 'var(--text-primary)' }}
             >
               <span className="inline-flex items-center gap-2.5 sm:gap-2">
@@ -242,7 +246,7 @@ export const MoreMenu: React.FC<MoreMenuProps> = ({
                 closeMenu(false);
                 onOpenAchievements();
               }}
-              className="w-full flex items-center justify-between gap-2 h-11 sm:h-9 px-3 sm:px-2.5 rounded-xl text-sm sm:text-xs font-medium hover:bg-[var(--surface-raised)] focus:bg-[var(--surface-raised)] focus:outline-none transition-colors cursor-pointer"
+              className="icon-btn-group w-full flex items-center justify-between gap-2 h-11 sm:h-9 px-3 sm:px-2.5 rounded-xl text-sm sm:text-xs font-medium whitespace-nowrap hover:bg-[var(--surface-raised)] focus:bg-[var(--surface-raised)] transition-colors cursor-pointer"
               style={{ color: 'var(--text-primary)' }}
             >
               <span className="inline-flex items-center gap-2.5 sm:gap-2">
@@ -261,7 +265,7 @@ export const MoreMenu: React.FC<MoreMenuProps> = ({
                 closeMenu(true);
                 onChallengeFriend();
               }}
-              className="w-full flex items-center justify-between gap-2 h-11 sm:h-9 px-3 sm:px-2.5 rounded-xl text-sm sm:text-xs font-medium hover:bg-[var(--surface-raised)] focus:bg-[var(--surface-raised)] focus:outline-none transition-colors cursor-pointer"
+              className="icon-btn-group w-full flex items-center justify-between gap-2 h-11 sm:h-9 px-3 sm:px-2.5 rounded-xl text-sm sm:text-xs font-medium whitespace-nowrap hover:bg-[var(--surface-raised)] focus:bg-[var(--surface-raised)] transition-colors cursor-pointer"
               style={{ color: 'var(--text-primary)' }}
             >
               <span className="inline-flex items-center gap-2.5 sm:gap-2">
@@ -279,7 +283,7 @@ export const MoreMenu: React.FC<MoreMenuProps> = ({
                 closeMenu(true);
                 onToggleLightDark();
               }}
-              className="w-full flex items-center justify-between gap-2 h-11 sm:h-9 px-3 sm:px-2.5 rounded-xl text-sm sm:text-xs font-medium hover:bg-[var(--surface-raised)] focus:bg-[var(--surface-raised)] focus:outline-none transition-colors cursor-pointer"
+              className="icon-btn-group w-full flex items-center justify-between gap-2 h-11 sm:h-9 px-3 sm:px-2.5 rounded-xl text-sm sm:text-xs font-medium whitespace-nowrap hover:bg-[var(--surface-raised)] focus:bg-[var(--surface-raised)] transition-colors cursor-pointer"
               style={{ color: 'var(--text-primary)' }}
             >
               <span className="inline-flex items-center gap-2.5 sm:gap-2">
@@ -300,7 +304,7 @@ export const MoreMenu: React.FC<MoreMenuProps> = ({
                 closeMenu(false);
                 onOpenHowToPlay();
               }}
-              className="w-full flex items-center justify-between gap-2 h-11 sm:h-9 px-3 sm:px-2.5 rounded-xl text-sm sm:text-xs font-medium hover:bg-[var(--surface-raised)] focus:bg-[var(--surface-raised)] focus:outline-none transition-colors cursor-pointer"
+              className="icon-btn-group w-full flex items-center justify-between gap-2 h-11 sm:h-9 px-3 sm:px-2.5 rounded-xl text-sm sm:text-xs font-medium whitespace-nowrap hover:bg-[var(--surface-raised)] focus:bg-[var(--surface-raised)] transition-colors cursor-pointer"
               style={{ color: 'var(--text-primary)' }}
             >
               <span className="inline-flex items-center gap-2.5 sm:gap-2">

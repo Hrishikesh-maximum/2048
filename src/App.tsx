@@ -8,6 +8,7 @@ import {
   VolumeX,
   Settings,
   ChevronDown,
+  X,
 } from 'lucide-react';
 import { useGame } from './hooks/useGame';
 import { useStats } from './hooks/useStats';
@@ -15,6 +16,8 @@ import { useSettings } from './hooks/useSettings';
 import { useCloudSync } from './hooks/useCloudSync';
 import { useGameKeyboardShortcuts } from './hooks/useGameKeyboardShortcuts';
 import { useToastTimers } from './hooks/useToastTimers';
+import { useScrolledPast, useSwipeBack } from './hooks/useUiGestures';
+import { useHoldShortcut } from './hooks/useHoldShortcut';
 import type {
   BestReplayRecord,
   GridCell,
@@ -352,7 +355,33 @@ export const App: React.FC = () => {
 
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
   const signInButtonRef = useRef<HTMLButtonElement>(null);
+  const railToggleRef = useRef<HTMLButtonElement>(null);
   const returnFocusToRef = useRef<'settings' | 'login' | null>(null);
+  const isScrolled = useScrolledPast(16);
+  const { showShortcutBadges, heldControl, setHeldControl } = useHoldShortcut(
+    !isAnyOverlayOpen && !isModeMenuOpen && !isMoreMenuOpen
+  );
+
+  useSwipeBack({
+    enabled: isMobileRailOpen && !isAnyOverlayOpen,
+    onBack: () => {
+      setIsMobileRailOpen(false);
+      railToggleRef.current?.focus();
+    },
+  });
+
+  useEffect(() => {
+    if (!isMobileRailOpen || isAnyOverlayOpen) return;
+    const onDrawerEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setIsMobileRailOpen(false);
+        railToggleRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onDrawerEsc);
+    return () => window.removeEventListener('keydown', onDrawerEsc);
+  }, [isMobileRailOpen, isAnyOverlayOpen]);
 
   const handleCloseLogin = useCallback(() => {
     setOauthLoginError(null);
@@ -401,6 +430,7 @@ export const App: React.FC = () => {
     setIsAchievementsOpen(false);
     setIsReplayOpen(false);
     setIsBestReplayOpen(false);
+    setIsMobileRailOpen(false);
   }, []);
 
   const handleOpenReplayModal = useCallback(() => {
@@ -628,7 +658,7 @@ export const App: React.FC = () => {
 
   return (
     <div
-      className="relative min-h-dvh flex flex-col items-center px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-5 transition-colors duration-200 overflow-x-hidden"
+      className="relative min-h-dvh flex flex-col items-center px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-5 transition-colors duration-200 overflow-x-clip"
       style={{ background: 'var(--bg-page)', color: 'var(--text-primary)' }}
     >
       <ToastDock
@@ -644,13 +674,12 @@ export const App: React.FC = () => {
         onDismissSwUpdate={() => setWaitingSwWorker(null)}
       />
 
-      {/* Quiet Top Utility Strip (separate from the game board so the grid stays the focal point) */}
+      {/* Sticky Floating Pill Utility Strip (shrinks cleanly on scroll; buttons always on one line) */}
       <nav
         aria-label="Workspace utilities"
-        className={`relative z-30 w-full mx-auto mb-2.5 pb-2 flex items-center justify-between gap-2 text-xs ${
-          hasSidebarCards ? 'max-w-[500px] md:max-w-[780px]' : 'max-w-[500px]'
-        }`}
-        style={{ borderBottom: '1px solid var(--border-hairline)' }}
+        className={`surface-pill sticky top-2 z-30 w-full mx-auto mb-2.5 flex items-center justify-between gap-2 text-xs rounded-full transition-[padding,box-shadow] duration-200 ${
+          isScrolled ? 'px-3 py-1' : 'px-3.5 py-1.5'
+        } ${hasSidebarCards ? 'max-w-[500px] md:max-w-[780px]' : 'max-w-[500px]'}`}
       >
         <div className="flex items-center gap-2.5 min-w-0">
           {user ? (
@@ -664,8 +693,8 @@ export const App: React.FC = () => {
               </span>
             </div>
           ) : (
-            <div className="flex items-center gap-1.5" style={{ color: 'var(--text-muted)' }}>
-              <Mail size={13} strokeWidth={1.6} />
+            <div className="flex items-center gap-1.5 whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>
+              <Mail size={13} strokeWidth={1.6} className="shrink-0" />
               <span>Guest mode</span>
             </div>
           )}
@@ -674,12 +703,12 @@ export const App: React.FC = () => {
             ref={signInButtonRef}
             type="button"
             onClick={user ? handleSignOut : handleOpenLogin}
-            className="inline-flex items-center gap-1 min-h-10 sm:min-h-0 px-2 -ml-2 sm:px-0 sm:ml-0 text-xs font-medium hover:underline transition-opacity shrink-0 cursor-pointer"
+            className="icon-btn-group inline-flex items-center gap-1 min-h-10 sm:min-h-0 px-2 -ml-1 sm:px-1.5 sm:ml-0 rounded-full text-xs font-medium whitespace-nowrap hover:bg-[var(--surface-raised)] transition-colors shrink-0 cursor-pointer"
             style={{ color: 'var(--text-secondary)' }}
           >
             {user ? (
               <>
-                <LogOut size={12} strokeWidth={1.6} />
+                <LogOut size={12} strokeWidth={1.6} className="icon-nudge-left" />
                 <span>Sign out</span>
               </>
             ) : (
@@ -692,26 +721,26 @@ export const App: React.FC = () => {
           <button
             type="button"
             onClick={() => setIsLeaderboardOpen(true)}
-            className="inline-flex items-center justify-center w-10 h-10 sm:w-8 sm:h-8 rounded-lg hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
+            className="icon-btn-group inline-flex items-center justify-center w-10 h-10 sm:w-8 sm:h-8 rounded-full hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
             style={{ color: 'var(--text-secondary)' }}
             title="Global Highscores"
             aria-label="Global Highscores"
           >
-            <Trophy size={16} strokeWidth={1.6} />
+            <Trophy size={16} strokeWidth={1.6} className="icon-pop" />
           </button>
 
           <button
             type="button"
             onClick={toggleSound}
-            className="inline-flex items-center justify-center w-10 h-10 sm:w-8 sm:h-8 rounded-lg hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
+            className="icon-btn-group inline-flex items-center justify-center w-10 h-10 sm:w-8 sm:h-8 rounded-full hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
             style={{ color: settings.soundEnabled ? 'var(--text-secondary)' : '#e5484d' }}
             title={settings.soundEnabled ? 'Mute sound (M)' : 'Enable sound (M)'}
             aria-label={settings.soundEnabled ? 'Mute sound' : 'Enable sound'}
           >
             {settings.soundEnabled ? (
-              <Volume2 size={16} strokeWidth={1.6} />
+              <Volume2 size={16} strokeWidth={1.6} className="icon-pop" />
             ) : (
-              <VolumeX size={16} strokeWidth={1.6} />
+              <VolumeX size={16} strokeWidth={1.6} className="icon-pop" />
             )}
           </button>
 
@@ -719,12 +748,12 @@ export const App: React.FC = () => {
             ref={settingsButtonRef}
             type="button"
             onClick={handleOpenSettings}
-            className="inline-flex items-center justify-center w-10 h-10 sm:w-8 sm:h-8 rounded-lg hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
+            className="icon-btn-group inline-flex items-center justify-center w-10 h-10 sm:w-8 sm:h-8 rounded-full hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
             style={{ color: 'var(--text-secondary)' }}
             title="Settings & 18 Themes"
             aria-label="Open Settings"
           >
-            <Settings size={16} strokeWidth={1.6} />
+            <Settings size={16} strokeWidth={1.6} className="icon-spin" />
           </button>
 
           <MoreMenu
@@ -749,7 +778,7 @@ export const App: React.FC = () => {
         </div>
       </nav>
 
-      {/* Main Centered Game Board + Optional Side Rail Layout */}
+      {/* Main Centered Game Board + Optional Side Rail / Push-Over Mobile Drawer */}
       <main
         className={`game-main relative z-10 w-full mx-auto my-auto grid grid-cols-1 gap-4 items-start ${
           hasSidebarCards
@@ -757,8 +786,12 @@ export const App: React.FC = () => {
             : 'max-w-[500px]'
         }`}
       >
-        {/* Row 1, Col 1: Header (Title, Mode Pill, Score/Best) + Play Bar (Moves/Time, Hint/Undo/New) */}
-        <div className="game-main-controls w-full">
+        {/* Row 1, Col 1: Header + Controls */}
+        <div
+          className={`game-main-controls w-full transition-[transform,opacity] duration-200 md:translate-x-0 md:opacity-100 ${
+            isMobileRailOpen ? '-translate-x-2 opacity-90' : ''
+          }`}
+        >
           <Header
             score={gameState.score}
             bestScore={bestScore}
@@ -800,6 +833,9 @@ export const App: React.FC = () => {
             freezeActive={gameState.freezeActive}
             activePowerUpTool={activePowerUpTool}
             onActivatePowerUp={activatePowerUp}
+            showShortcutBadges={showShortcutBadges}
+            heldControl={heldControl}
+            onHoldShortcutPreview={setHeldControl}
           />
         </div>
 
@@ -807,7 +843,11 @@ export const App: React.FC = () => {
         {hasSidebarCards && <div className="game-main-spacer hidden md:block" aria-hidden="true" />}
 
         {/* Row 2, Col 1: Primary 2048 Game Board */}
-        <div className="game-main-board w-full">
+        <div
+          className={`game-main-board w-full transition-[transform,opacity] duration-200 md:translate-x-0 md:opacity-100 ${
+            isMobileRailOpen ? '-translate-x-2 opacity-90' : ''
+          }`}
+        >
           <Board
             tiles={displayTiles}
             isDark={activeTheme.isDark}
@@ -844,8 +884,8 @@ export const App: React.FC = () => {
                 style={{ color: 'var(--text-muted)' }}
               >
                 {spawnMode === 'arcade'
-                  ? 'Swipe tiles to move · Tap Hammer or Swap above to target'
-                  : 'Swipe anywhere on the board to slide tiles'}
+                  ? 'Swipe tiles to move · Hold power-up buttons to peek shortcuts'
+                  : 'Swipe to move · Hold buttons or ? for shortcuts'}
               </p>
 
               <p
@@ -866,25 +906,26 @@ export const App: React.FC = () => {
                   <span>Undo</span>
                 </span>
                 <span className="inline-flex items-center gap-1">
-                  <kbd className="keycap">R</kbd>
-                  <span>Replay</span>
+                  <kbd className="keycap">Alt</kbd>
+                  <span>Shortcuts</span>
                 </span>
               </p>
             </>
           )}
         </div>
 
-        {/* Row 2, Col 2: Compact Secondary Side Rail (collapsible summary on mobile, full cards on desktop) */}
+        {/* Row 2, Col 2: Push-Over Mobile Drawer (< md) & Inline Side Rail (md+) */}
         {hasSidebarCards && (
           <aside className="game-main-rail w-full flex flex-col gap-3">
             <button
+              ref={railToggleRef}
               type="button"
               onClick={() => setIsMobileRailOpen((o) => !o)}
               aria-expanded={isMobileRailOpen}
-              className="surface-card md:hidden w-full min-h-11 flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs font-medium cursor-pointer"
+              className="surface-pill md:hidden w-full min-h-11 flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl text-xs font-medium whitespace-nowrap cursor-pointer"
               style={{ color: 'var(--text-primary)' }}
             >
-              <span className="truncate tabular-nums">
+              <span className="truncate slashed-zero-nums">
                 {settings.showBiggestBlockCard && <>Peak {biggestTile}</>}
                 {settings.showBiggestBlockCard && settings.showHighscoresCard && ' · '}
                 {settings.showHighscoresCard &&
@@ -895,14 +936,61 @@ export const App: React.FC = () => {
               <ChevronDown
                 size={15}
                 strokeWidth={1.75}
-                className={`shrink-0 transition-transform duration-150 ${
+                className={`shrink-0 transition-transform duration-200 ${
                   isMobileRailOpen ? 'rotate-180' : ''
                 }`}
                 style={{ color: 'var(--text-muted)' }}
               />
             </button>
 
-            <div className={`${isMobileRailOpen ? 'flex' : 'hidden'} md:flex flex-col gap-3 w-full`}>
+            {isMobileRailOpen && (
+              <div
+                onClick={() => {
+                  setIsMobileRailOpen(false);
+                  railToggleRef.current?.focus();
+                }}
+                className="fixed inset-0 z-40 md:hidden animate-modal-backdrop"
+                style={{ backgroundColor: 'var(--backdrop-scrim)' }}
+                aria-hidden="true"
+              />
+            )}
+
+            <div
+              className={
+                isMobileRailOpen
+                  ? 'surface-card fixed inset-y-0 right-0 z-50 w-[min(86vw,320px)] p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] overflow-y-auto animate-drawer-in flex flex-col gap-3 md:static md:inset-auto md:z-auto md:w-full md:p-0 md:bg-transparent md:border-0 md:shadow-none md:overflow-visible md:animate-none'
+                  : 'hidden md:flex flex-col gap-3 w-full'
+              }
+              style={isMobileRailOpen ? { boxShadow: 'var(--modal-shadow)' } : undefined}
+            >
+              {isMobileRailOpen && (
+                <div
+                  className="flex md:hidden items-center justify-between gap-2 pb-2"
+                  style={{ borderBottom: '1px solid var(--border-hairline)' }}
+                >
+                  <div>
+                    <p className="text-sm font-semibold leading-tight" style={{ color: 'var(--text-primary)' }}>
+                      Board Snapshot
+                    </p>
+                    <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                      Swipe right to close
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMobileRailOpen(false);
+                      railToggleRef.current?.focus();
+                    }}
+                    className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-lg hover:bg-[var(--surface-raised)] cursor-pointer"
+                    style={{ color: 'var(--text-muted)' }}
+                    aria-label="Close board snapshot drawer"
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+              )}
+
               {settings.showBiggestBlockCard && (
                 <BiggestBlockSign
                   tiles={gameState.tiles}
@@ -927,7 +1015,10 @@ export const App: React.FC = () => {
                   offline={dbOffline}
                   isLocalOnlyMode={!supportsCloudLeaderboard}
                   activeModeLabel={playMode === 'duel' ? 'Duel' : undefined}
-                  onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
+                  onOpenLeaderboard={() => {
+                    setIsMobileRailOpen(false);
+                    setIsLeaderboardOpen(true);
+                  }}
                 />
               )}
             </div>
@@ -1018,78 +1109,6 @@ export const App: React.FC = () => {
         </ChunkErrorBoundary>
       )}
 
-      {isReplayOpen && (
-        <ChunkErrorBoundary onReset={() => setIsReplayOpen(false)}>
-          <Suspense
-            fallback={
-              <ModalSuspenseFallback
-                onClose={() => setIsReplayOpen(false)}
-                label="Loading Replay"
-              />
-            }
-          >
-            <ReplayAndMistakesModal
-              isOpen={isReplayOpen}
-              onClose={() => setIsReplayOpen(false)}
-              initialTiles={gameState.initialTiles}
-              initialScore={gameState.initialScore}
-              truncatedMoves={gameState.truncatedMoves}
-              replayEvents={gameState.replayEvents}
-              gridSize={gridSize}
-              spawnMode={spawnMode}
-              blockedCells={blockedCells}
-              activeTheme={activeTheme}
-              tileShape={settings.tileShape}
-              tileFont={settings.tileFont}
-              tileSkin={settings.tileSkin}
-              highContrast={settings.highContrastTiles}
-            />
-          </Suspense>
-        </ChunkErrorBoundary>
-      )}
-
-      {isBestReplayOpen && (selectedWatchReplay ?? bestReplay) && (
-        <ChunkErrorBoundary
-          onReset={() => {
-            setIsBestReplayOpen(false);
-            setSelectedWatchReplay(null);
-          }}
-        >
-          <Suspense
-            fallback={
-              <ModalSuspenseFallback
-                onClose={() => {
-                  setIsBestReplayOpen(false);
-                  setSelectedWatchReplay(null);
-                }}
-                label="Loading Replay"
-              />
-            }
-          >
-            <ReplayAndMistakesModal
-              isOpen={isBestReplayOpen}
-              customTitle="Hall of Fame — Best Run Replay"
-              onClose={() => {
-                setIsBestReplayOpen(false);
-                setSelectedWatchReplay(null);
-              }}
-              initialTiles={(selectedWatchReplay ?? bestReplay)!.initialTiles}
-              initialScore={(selectedWatchReplay ?? bestReplay)!.initialScore}
-              truncatedMoves={(selectedWatchReplay ?? bestReplay)!.truncatedMoves}
-              replayEvents={(selectedWatchReplay ?? bestReplay)!.replayEvents}
-              gridSize={(selectedWatchReplay ?? bestReplay)!.gridSize}
-              spawnMode={(selectedWatchReplay ?? bestReplay)!.spawnMode}
-              blockedCells={(selectedWatchReplay ?? bestReplay)!.blockedCells ?? EMPTY_BLOCKED_CELLS}
-              activeTheme={activeTheme}
-              tileShape={settings.tileShape}
-              tileFont={settings.tileFont}
-              tileSkin={settings.tileSkin}
-              highContrast={settings.highContrastTiles}
-            />
-          </Suspense>
-        </ChunkErrorBoundary>
-      )}
-
       {isLeaderboardOpen && (
         <ChunkErrorBoundary onReset={() => setIsLeaderboardOpen(false)}>
           <Suspense
@@ -1173,6 +1192,80 @@ export const App: React.FC = () => {
               onOpenReplay={() => setIsReplayOpen(true)}
               onChallengeFriend={handleChallengeFriend}
               onOpenLogin={handleOpenLogin}
+            />
+          </Suspense>
+        </ChunkErrorBoundary>
+      )}
+
+      {isReplayOpen && (
+        <ChunkErrorBoundary onReset={() => setIsReplayOpen(false)}>
+          <Suspense
+            fallback={
+              <ModalSuspenseFallback
+                onClose={() => setIsReplayOpen(false)}
+                label="Loading Replay"
+                zIndexClass="z-[60]"
+              />
+            }
+          >
+            <ReplayAndMistakesModal
+              isOpen={isReplayOpen}
+              onClose={() => setIsReplayOpen(false)}
+              initialTiles={gameState.initialTiles}
+              initialScore={gameState.initialScore}
+              truncatedMoves={gameState.truncatedMoves}
+              replayEvents={gameState.replayEvents}
+              gridSize={gridSize}
+              spawnMode={spawnMode}
+              blockedCells={blockedCells}
+              activeTheme={activeTheme}
+              tileShape={settings.tileShape}
+              tileFont={settings.tileFont}
+              tileSkin={settings.tileSkin}
+              highContrast={settings.highContrastTiles}
+            />
+          </Suspense>
+        </ChunkErrorBoundary>
+      )}
+
+      {isBestReplayOpen && (selectedWatchReplay ?? bestReplay) && (
+        <ChunkErrorBoundary
+          onReset={() => {
+            setIsBestReplayOpen(false);
+            setSelectedWatchReplay(null);
+          }}
+        >
+          <Suspense
+            fallback={
+              <ModalSuspenseFallback
+                onClose={() => {
+                  setIsBestReplayOpen(false);
+                  setSelectedWatchReplay(null);
+                }}
+                label="Loading Replay"
+                zIndexClass="z-[60]"
+              />
+            }
+          >
+            <ReplayAndMistakesModal
+              isOpen={isBestReplayOpen}
+              customTitle="Hall of Fame — Best Run Replay"
+              onClose={() => {
+                setIsBestReplayOpen(false);
+                setSelectedWatchReplay(null);
+              }}
+              initialTiles={(selectedWatchReplay ?? bestReplay)!.initialTiles}
+              initialScore={(selectedWatchReplay ?? bestReplay)!.initialScore}
+              truncatedMoves={(selectedWatchReplay ?? bestReplay)!.truncatedMoves}
+              replayEvents={(selectedWatchReplay ?? bestReplay)!.replayEvents}
+              gridSize={(selectedWatchReplay ?? bestReplay)!.gridSize}
+              spawnMode={(selectedWatchReplay ?? bestReplay)!.spawnMode}
+              blockedCells={(selectedWatchReplay ?? bestReplay)!.blockedCells ?? EMPTY_BLOCKED_CELLS}
+              activeTheme={activeTheme}
+              tileShape={settings.tileShape}
+              tileFont={settings.tileFont}
+              tileSkin={settings.tileSkin}
+              highContrast={settings.highContrastTiles}
             />
           </Suspense>
         </ChunkErrorBoundary>

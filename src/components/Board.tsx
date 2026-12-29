@@ -199,10 +199,11 @@ export const Board: React.FC<BoardProps> = ({
           <div className="flex-1 min-w-0 flex items-center gap-1.5 overflow-hidden">
             {activePowerUpTool ? (
               <div
-                className="inline-flex items-center gap-1.5 max-w-full min-w-0 pl-2 pr-1 py-1 rounded-lg text-xs font-medium shadow-sm"
+                className="inline-flex items-center gap-1.5 max-w-full min-w-0 pl-2.5 pr-1 py-1 rounded-full text-xs font-medium"
                 style={{
                   backgroundColor: 'var(--text-primary)',
                   color: 'var(--bg-page)',
+                  boxShadow: 'var(--shadow-colored)',
                 }}
                 title={
                   activePowerUpTool === 'hammer'
@@ -229,7 +230,7 @@ export const Board: React.FC<BoardProps> = ({
                   <button
                     type="button"
                     onClick={onCancelPowerUp}
-                    className="w-8 h-8 sm:w-5 sm:h-5 -my-1 shrink-0 inline-flex items-center justify-center rounded opacity-85 hover:opacity-100 cursor-pointer"
+                    className="w-8 h-8 sm:w-5 sm:h-5 -my-1 shrink-0 inline-flex items-center justify-center rounded-full opacity-85 hover:opacity-100 cursor-pointer"
                     aria-label="Cancel power-up"
                   >
                     <X size={13} />
@@ -238,7 +239,7 @@ export const Board: React.FC<BoardProps> = ({
               </div>
             ) : freezeActive ? (
               <div
-                className="surface-card inline-flex items-center gap-1.5 max-w-full min-w-0 px-2.5 py-1 rounded-lg text-xs font-medium text-sky-600 dark:text-sky-400"
+                className="surface-pill inline-flex items-center gap-1.5 max-w-full min-w-0 px-2.5 py-1 rounded-full text-xs font-medium text-sky-600 dark:text-sky-400"
                 title="Spawn shield active"
               >
                 <ShieldCheck size={13} strokeWidth={1.75} className="shrink-0" />
@@ -248,10 +249,11 @@ export const Board: React.FC<BoardProps> = ({
               <button
                 type="button"
                 onClick={() => onMove(hintDirection)}
-                className="inline-flex items-center gap-1.5 max-w-full min-w-0 px-2.5 py-1 rounded-lg text-xs font-medium shadow-sm cursor-pointer transition-opacity hover:opacity-90"
+                className="inline-flex items-center gap-1.5 max-w-full min-w-0 px-3 py-1 rounded-full text-xs font-medium cursor-pointer transition-opacity hover:opacity-90"
                 style={{
                   backgroundColor: 'var(--text-primary)',
                   color: 'var(--bg-page)',
+                  boxShadow: 'var(--shadow-colored)',
                 }}
                 title="Click to make suggested move"
               >
@@ -264,7 +266,7 @@ export const Board: React.FC<BoardProps> = ({
           <div className="flex items-center justify-end shrink-0">
             {isFever && (
               <div
-                className="surface-card inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium tabular-nums whitespace-nowrap"
+                className="surface-pill inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium slashed-zero-nums whitespace-nowrap"
                 style={{ color: 'var(--accent)' }}
               >
                 <Flame size={12} strokeWidth={1.75} className="shrink-0" />
@@ -283,7 +285,7 @@ export const Board: React.FC<BoardProps> = ({
         style={{
           backgroundColor: 'var(--board-bg)',
           border: '1px solid var(--border-hairline)',
-          boxShadow: 'inset 0 2px 6px rgba(0, 0, 0, 0.12)',
+          boxShadow: comboStreak >= 2 ? 'var(--shadow-colored)' : 'var(--card-shadow)',
         }}
       >
         {/* Background Grid Cells & Stone Wall Blocks */}

@@ -562,4 +562,41 @@ describe('SettingsPage UI & 18 Themes Integration', () => {
     });
     expect(latestSync!.user).toBeNull();
   });
+
+  it('supports swiping horizontally between Settings tabs and swiping right to go back', () => {
+    const onClose = vi.fn();
+    act(() => {
+      root!.render(
+        <SettingsTestHarness
+          onClose={onClose}
+          onExportBackup={vi.fn()}
+          onClearLocalScores={vi.fn()}
+        />
+      );
+    });
+
+    const fireSwipe = (target: EventTarget, startX: number, endX: number) => {
+      const startEvt = new Event('touchstart', { bubbles: true });
+      Object.defineProperty(startEvt, 'touches', {
+        value: [{ clientX: startX, clientY: 200 }],
+      });
+      const endEvt = new Event('touchend', { bubbles: true });
+      Object.defineProperty(endEvt, 'changedTouches', {
+        value: [{ clientX: endX, clientY: 205 }],
+      });
+      act(() => {
+        target.dispatchEvent(startEvt);
+        target.dispatchEvent(endEvt);
+      });
+    };
+
+    const panel = container.querySelector('.animate-tab-panel')!;
+    // Swipe left from Themes -> opens Gameplay tab
+    fireSwipe(panel, 280, 120);
+    expect(container.textContent).toContain('Gameplay & Control Preferences');
+
+    // Left-edge swipe right anywhere -> navigates back via onClose
+    fireSwipe(window, 16, 160);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });

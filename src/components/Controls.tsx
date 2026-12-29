@@ -11,6 +11,7 @@ import {
   Footprints,
 } from 'lucide-react';
 import type { ActivePowerUpTool, PowerUpCharges, SpawnMode } from '../types/game';
+import { useHoldActionButton, type ShortcutPreview } from '../hooks/useHoldShortcut';
 
 interface ControlsProps {
   moves: number;
@@ -32,6 +33,9 @@ interface ControlsProps {
   freezeActive: boolean;
   activePowerUpTool: ActivePowerUpTool;
   onActivatePowerUp: (type: 'hammer' | 'swap' | 'freeze') => void;
+  showShortcutBadges?: boolean;
+  heldControl?: ShortcutPreview | null;
+  onHoldShortcutPreview?: (preview: ShortcutPreview | null) => void;
 }
 
 export const Controls: React.FC<ControlsProps> = ({
@@ -54,6 +58,9 @@ export const Controls: React.FC<ControlsProps> = ({
   freezeActive,
   activePowerUpTool,
   onActivatePowerUp,
+  showShortcutBadges = false,
+  heldControl = null,
+  onHoldShortcutPreview,
 }) => {
   const formatTime = (seconds: number): string => {
     const mins = Math.floor(seconds / 60);
@@ -65,6 +72,46 @@ export const Controls: React.FC<ControlsProps> = ({
   const isBlitzDanger = isBlitz && timer <= 15 && timer > 0;
   const autoPlayBlocked = isDaily || isDuel;
 
+  const stopAiHold = useHoldActionButton(
+    { keys: 'Space', label: 'Stop AI Auto-Pilot' },
+    onToggleAutoPlay,
+    onHoldShortcutPreview
+  );
+  const hintHold = useHoldActionButton(
+    { keys: 'H', label: 'Suggest best move' },
+    onHint,
+    onHoldShortcutPreview
+  );
+  const undoHold = useHoldActionButton(
+    { keys: 'Ctrl+Z', label: isDaily || isDuel ? 'Disabled in challenge' : 'Undo last move' },
+    onUndo,
+    onHoldShortcutPreview,
+    !canUndo
+  );
+  const newGameHold = useHoldActionButton(
+    { keys: 'Esc / N', label: 'Start a fresh board' },
+    onNewGame,
+    onHoldShortcutPreview
+  );
+  const hammerHold = useHoldActionButton(
+    { keys: '1', label: 'Hammer tile or thaw ice' },
+    () => onActivatePowerUp('hammer'),
+    onHoldShortcutPreview,
+    powerUps.hammer <= 0
+  );
+  const swapHold = useHoldActionButton(
+    { keys: '2', label: 'Swap any two tiles' },
+    () => onActivatePowerUp('swap'),
+    onHoldShortcutPreview,
+    powerUps.swap <= 0
+  );
+  const freezeHold = useHoldActionButton(
+    { keys: '3', label: 'Freeze next tile spawn' },
+    () => onActivatePowerUp('freeze'),
+    onHoldShortcutPreview,
+    powerUps.freeze <= 0 || freezeActive
+  );
+
   return (
     <div className="w-full mb-2.5 space-y-2">
       {/* Compact Inline Telemetry + Core Play Actions Bar */}
@@ -74,9 +121,9 @@ export const Controls: React.FC<ControlsProps> = ({
           className="flex items-center gap-2.5 sm:gap-3 text-xs sm:text-sm min-w-0"
           style={{ color: 'var(--text-secondary)' }}
         >
-          <div className="flex items-center gap-1.5" title="Moves played">
+          <div className="flex items-center gap-1.5 whitespace-nowrap" title="Moves played">
             <Footprints size={14} strokeWidth={1.6} style={{ color: 'var(--text-muted)' }} />
-            <span className="font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>
+            <span className="font-semibold slashed-zero-nums" style={{ color: 'var(--text-primary)' }}>
               {moves}
             </span>
             <span className="hidden sm:inline text-xs" style={{ color: 'var(--text-muted)' }}>
@@ -85,7 +132,7 @@ export const Controls: React.FC<ControlsProps> = ({
           </div>
 
           {(showTimer || isBlitz) && (
-            <div className="relative flex items-center gap-1.5" title={isBlitz ? 'Time left' : 'Elapsed time'}>
+            <div className="relative flex items-center gap-1.5 whitespace-nowrap" title={isBlitz ? 'Time left' : 'Elapsed time'}>
               <Clock
                 size={14}
                 strokeWidth={1.6}
@@ -94,7 +141,7 @@ export const Controls: React.FC<ControlsProps> = ({
                 }}
               />
               <span
-                className="font-mono text-xs sm:text-sm font-medium tabular-nums"
+                className="font-mono text-xs sm:text-sm font-medium slashed-zero-nums"
                 style={{
                   color: isBlitzDanger ? '#e5484d' : 'var(--text-primary)',
                 }}
@@ -102,7 +149,7 @@ export const Controls: React.FC<ControlsProps> = ({
                 {formatTime(timer)}
               </span>
               {blitzBonusSec !== null && (
-                <span className="absolute -top-4 right-0 text-xs font-semibold tabular-nums text-emerald-600 dark:text-emerald-400 animate-score-float pointer-events-none">
+                <span className="absolute -top-4 right-0 text-xs font-semibold slashed-zero-nums text-emerald-600 dark:text-emerald-400 animate-score-float pointer-events-none">
                   +{blitzBonusSec}s
                 </span>
               )}
@@ -110,45 +157,48 @@ export const Controls: React.FC<ControlsProps> = ({
           )}
         </div>
 
-        {/* Minimal Play Action Buttons (Undo, Hint/Stop AI, New Game) */}
+        {/* Minimal Play Action Buttons (Hold any control or press ? / Alt for shortcuts) */}
         <div className="flex items-center gap-1.5 shrink-0">
           {hintsEnabled && isAutoPlaying && !autoPlayBlocked && (
             <button
               type="button"
-              onClick={onToggleAutoPlay}
-              className="inline-flex items-center gap-1.5 h-10 sm:h-8 px-3 sm:px-2.5 rounded-lg text-xs font-medium hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] duration-150 cursor-pointer"
+              {...stopAiHold}
+              className="icon-btn-group inline-flex items-center gap-1.5 h-10 sm:h-8 px-3 sm:px-2.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] duration-150 cursor-pointer"
               style={{
                 backgroundColor: 'var(--accent)',
                 color: '#ffffff',
+                boxShadow: 'var(--shadow-accent)',
               }}
               title="Stop AI Auto-Pilot Solver (Space)"
             >
-              <Square size={12} strokeWidth={1.75} />
+              <Square size={12} strokeWidth={1.75} className="icon-pop" />
               <span>Stop AI</span>
+              {showShortcutBadges && <kbd className="keycap ml-0.5">Space</kbd>}
             </button>
           )}
 
           {hintsEnabled && (!isAutoPlaying || autoPlayBlocked) && (
             <button
               type="button"
-              onClick={onHint}
-              className="surface-card inline-flex items-center justify-center w-10 h-10 sm:w-8 sm:h-8 rounded-lg hover:bg-[var(--surface-raised)] active:scale-[0.98] transition-colors duration-150 cursor-pointer"
+              {...hintHold}
+              className="surface-card icon-btn-group inline-flex items-center justify-center gap-1 min-w-10 h-10 sm:min-w-8 sm:h-8 px-2 rounded-lg hover:bg-[var(--surface-raised)] active:scale-[0.98] transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer"
               style={{ color: 'var(--text-secondary)' }}
-              title="Hint (H)"
+              title="Hint (H · hold to peek shortcut)"
               aria-label="Hint"
             >
-              <Lightbulb size={16} strokeWidth={1.6} />
+              <Lightbulb size={16} strokeWidth={1.6} className="icon-pop" />
+              {showShortcutBadges && <kbd className="keycap">H</kbd>}
             </button>
           )}
 
           <button
             type="button"
-            onClick={onUndo}
+            {...undoHold}
             disabled={!canUndo}
-            className={`surface-card inline-flex items-center gap-1 h-10 sm:h-8 px-3 sm:px-2.5 rounded-lg text-xs font-medium transition-colors duration-150 ${
+            className={`surface-card icon-btn-group inline-flex items-center gap-1 h-10 sm:h-8 px-3 sm:px-2.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors duration-150 ${
               canUndo
                 ? 'hover:bg-[var(--surface-raised)] active:scale-[0.98] cursor-pointer'
-                : 'opacity-40 cursor-not-allowed'
+                : 'opacity-45 cursor-not-allowed'
             }`}
             style={{ color: canUndo ? 'var(--text-primary)' : 'var(--text-muted)' }}
             title={
@@ -159,77 +209,100 @@ export const Controls: React.FC<ControlsProps> = ({
                 : 'No moves to undo'
             }
           >
-            <RotateCcw size={14} strokeWidth={1.6} />
+            <RotateCcw size={14} strokeWidth={1.6} className="icon-nudge-left" />
             <span>Undo</span>
             {canUndo && (
-              <span className="font-mono text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+              <span className="font-mono text-[11px] slashed-zero-nums" style={{ color: 'var(--text-muted)' }}>
                 {undoCount}
               </span>
             )}
+            {showShortcutBadges && canUndo && <kbd className="keycap ml-0.5">^Z</kbd>}
           </button>
 
           <button
             type="button"
-            onClick={onNewGame}
-            className="inline-flex items-center gap-1 h-10 sm:h-8 px-3.5 sm:px-3 rounded-lg font-medium text-xs hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] duration-150 cursor-pointer"
+            {...newGameHold}
+            className="icon-btn-group inline-flex items-center gap-1 h-10 sm:h-8 px-3.5 sm:px-3 rounded-lg font-medium text-xs whitespace-nowrap shrink-0 hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] duration-150 cursor-pointer"
             style={{
               backgroundColor: 'var(--text-primary)',
               color: 'var(--bg-page)',
+              boxShadow: 'var(--shadow-colored)',
             }}
             title="Start a new game"
           >
-            <Plus size={14} strokeWidth={1.8} />
+            <Plus size={14} strokeWidth={1.8} className="icon-spin" />
             <span>New</span>
           </button>
         </div>
       </div>
+
+      {heldControl && (
+        <div
+          role="status"
+          className="surface-soft-gradient px-3 py-1.5 rounded-xl text-xs flex items-center justify-between gap-2 animate-tab-panel"
+          style={{ color: 'var(--text-primary)' }}
+        >
+          <span className="font-medium truncate">{heldControl.label}</span>
+          <kbd className="keycap shrink-0">{heldControl.keys}</kbd>
+        </div>
+      )}
 
       {/* Tactical Arcade Power-Ups Strip (only shown in Arcade mode) */}
       {spawnMode === 'arcade' && (
         <div className="surface-raised grid grid-cols-3 gap-1 sm:gap-1.5 p-1 rounded-xl">
           <button
             type="button"
+            {...hammerHold}
             disabled={powerUps.hammer <= 0}
-            onClick={() => onActivatePowerUp('hammer')}
-            className={`flex items-center justify-center gap-1 sm:gap-1.5 h-10 sm:h-8 px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs font-medium tabular-nums transition-colors duration-150 ${
-              powerUps.hammer <= 0 ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
+            className={`icon-btn-group flex items-center justify-center gap-1 sm:gap-1.5 h-10 sm:h-8 px-1.5 sm:px-2 rounded-lg text-xs font-medium slashed-zero-nums whitespace-nowrap transition-colors duration-150 ${
+              powerUps.hammer <= 0 ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'
             }`}
             style={
               activePowerUpTool === 'hammer'
-                ? { backgroundColor: 'var(--text-primary)', color: 'var(--bg-page)' }
+                ? {
+                    backgroundColor: 'var(--text-primary)',
+                    color: 'var(--bg-page)',
+                    boxShadow: 'var(--shadow-colored)',
+                  }
                 : { backgroundColor: 'var(--surface-card)', color: 'var(--text-primary)' }
             }
             title="Hammer (1): Smash a tile or thaw frozen ice"
           >
-            <Hammer size={12} strokeWidth={1.6} className="shrink-0" />
+            <Hammer size={12} strokeWidth={1.6} className="icon-pop shrink-0" />
             <span className="truncate">Hammer ({powerUps.hammer})</span>
+            {showShortcutBadges && <kbd className="keycap">1</kbd>}
           </button>
 
           <button
             type="button"
+            {...swapHold}
             disabled={powerUps.swap <= 0}
-            onClick={() => onActivatePowerUp('swap')}
-            className={`flex items-center justify-center gap-1 sm:gap-1.5 h-10 sm:h-8 px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs font-medium tabular-nums transition-colors duration-150 ${
-              powerUps.swap <= 0 ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
+            className={`icon-btn-group flex items-center justify-center gap-1 sm:gap-1.5 h-10 sm:h-8 px-1.5 sm:px-2 rounded-lg text-xs font-medium slashed-zero-nums whitespace-nowrap transition-colors duration-150 ${
+              powerUps.swap <= 0 ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'
             }`}
             style={
               activePowerUpTool === 'swap'
-                ? { backgroundColor: 'var(--text-primary)', color: 'var(--bg-page)' }
+                ? {
+                    backgroundColor: 'var(--text-primary)',
+                    color: 'var(--bg-page)',
+                    boxShadow: 'var(--shadow-colored)',
+                  }
                 : { backgroundColor: 'var(--surface-card)', color: 'var(--text-primary)' }
             }
             title="Swap (2): Trade any two tiles on the board"
           >
-            <ArrowLeftRight size={12} strokeWidth={1.6} className="shrink-0" />
+            <ArrowLeftRight size={12} strokeWidth={1.6} className="icon-pop shrink-0" />
             <span className="truncate">Swap ({powerUps.swap})</span>
+            {showShortcutBadges && <kbd className="keycap">2</kbd>}
           </button>
 
           <button
             type="button"
+            {...freezeHold}
             disabled={powerUps.freeze <= 0 || freezeActive}
-            onClick={() => onActivatePowerUp('freeze')}
-            className={`flex items-center justify-center gap-1 sm:gap-1.5 h-10 sm:h-8 px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs font-medium tabular-nums transition-colors duration-150 ${
+            className={`icon-btn-group flex items-center justify-center gap-1 sm:gap-1.5 h-10 sm:h-8 px-1.5 sm:px-2 rounded-lg text-xs font-medium slashed-zero-nums whitespace-nowrap transition-colors duration-150 ${
               powerUps.freeze <= 0 && !freezeActive
-                ? 'opacity-40 cursor-not-allowed'
+                ? 'opacity-45 cursor-not-allowed'
                 : freezeActive
                 ? 'cursor-default text-sky-600 dark:text-sky-400'
                 : 'cursor-pointer'
@@ -237,11 +310,13 @@ export const Controls: React.FC<ControlsProps> = ({
             style={{
               backgroundColor: 'var(--surface-card)',
               color: freezeActive ? undefined : 'var(--text-primary)',
+              boxShadow: freezeActive ? 'var(--shadow-colored)' : undefined,
             }}
             title="Freeze Spawns (3): Your next move won't spawn a new tile"
           >
-            <Snowflake size={12} strokeWidth={1.6} className="shrink-0" />
+            <Snowflake size={12} strokeWidth={1.6} className="icon-spin shrink-0" />
             <span className="truncate">{freezeActive ? 'Shield on' : `Freeze (${powerUps.freeze})`}</span>
+            {showShortcutBadges && !freezeActive && <kbd className="keycap">3</kbd>}
           </button>
         </div>
       )}

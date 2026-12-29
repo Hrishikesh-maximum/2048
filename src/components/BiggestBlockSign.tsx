@@ -79,17 +79,17 @@ export const BiggestBlockSign: React.FC<BiggestBlockSignProps> = ({
   return (
     <section
       aria-label="Peak tile showcase"
-      className="surface-card w-full rounded-2xl p-3.5"
+      className="surface-soft-gradient w-full rounded-2xl p-3.5"
     >
       {/* Header */}
       <div className="flex items-center justify-between gap-2 mb-2.5">
         <div className="flex items-center gap-1.5">
-          <Crown size={14} strokeWidth={1.6} style={{ color: 'var(--text-muted)' }} />
+          <Crown size={14} strokeWidth={1.6} style={{ color: 'var(--accent)' }} />
           <span className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
             Peak tile
           </span>
         </div>
-        <span className="font-mono text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+        <span className="font-mono text-[11px] font-medium slashed-zero-nums" style={{ color: 'var(--text-muted)' }}>
           {playMode === 'daily' ? 'Daily' : playMode === 'duel' ? 'Duel' : `${gridSize}×${gridSize}`}
         </span>
       </div>
@@ -101,6 +101,7 @@ export const BiggestBlockSign: React.FC<BiggestBlockSignProps> = ({
           style={{
             backgroundColor: 'var(--board-bg)',
             border: '1px solid var(--border-hairline)',
+            boxShadow: biggestValue >= 128 ? 'var(--shadow-colored)' : undefined,
           }}
         >
           <div
@@ -112,9 +113,10 @@ export const BiggestBlockSign: React.FC<BiggestBlockSignProps> = ({
               background: tileStyle.background,
               color: tileStyle.color,
               border: tileStyle.border,
+              boxShadow: biggestValue >= 128 ? tileStyle.boxShadow : undefined,
             }}
           >
-            <span className={`${signFontSize} leading-none tabular-nums`}>
+            <span className={`${signFontSize} leading-none slashed-zero-nums`}>
               {display.main}
             </span>
           </div>
@@ -123,7 +125,7 @@ export const BiggestBlockSign: React.FC<BiggestBlockSignProps> = ({
         <div className="flex-1 min-w-0 flex flex-col gap-1">
           <div className="flex items-center justify-between text-xs">
             <span style={{ color: 'var(--text-secondary)' }}>Goal {winTarget}</span>
-            <span className="font-mono tabular-nums font-medium" style={{ color: 'var(--text-primary)' }}>
+            <span className="font-mono slashed-zero-nums font-medium" style={{ color: 'var(--text-primary)' }}>
               {isVictoryReached ? 'Endless' : `${progressPercent}%`}
             </span>
           </div>
@@ -145,10 +147,10 @@ export const BiggestBlockSign: React.FC<BiggestBlockSignProps> = ({
 
       {/* Spawning Pool */}
       <div className="pt-2.5" style={{ borderTop: '1px solid var(--border-hairline)' }}>
-        <div className="flex items-center justify-between gap-2 mb-1.5 text-[11px]">
+        <div className="flex items-center justify-between gap-2 mb-1.5 text-[11px] font-medium">
           <span style={{ color: 'var(--text-secondary)' }}>Spawns</span>
           <span
-            className="inline-flex items-center gap-0.5 font-mono tabular-nums"
+            className="inline-flex items-center gap-0.5 font-mono slashed-zero-nums"
             style={{ color: 'var(--text-muted)' }}
           >
             {spawnMode === 'classic' ? (
@@ -178,7 +180,7 @@ export const BiggestBlockSign: React.FC<BiggestBlockSignProps> = ({
             return (
               <span
                 key={val}
-                className={`min-w-[26px] h-6 px-1.5 rounded-md text-xs ${fontClass} font-semibold tabular-nums inline-flex items-center justify-center ${
+                className={`min-w-[26px] h-6 px-1.5 rounded-md text-xs ${fontClass} font-semibold slashed-zero-nums inline-flex items-center justify-center ${
                   isLatest ? 'ring-1 ring-[var(--accent)]' : ''
                 }`}
                 style={{

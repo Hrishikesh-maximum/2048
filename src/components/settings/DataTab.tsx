@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Download, Eye, EyeOff, KeyRound, Mail, ShieldCheck, Trash2, Upload } from 'lucide-react';
+import { ChevronDown, Download, Eye, EyeOff, KeyRound, Mail, ShieldCheck, Trash2, Upload } from 'lucide-react';
 import type { AuthUser, UserBestScores } from '../../types/auth';
 import type { AppSettings } from '../../types/settings';
 import { deleteCloudAccount, loginWithGmail, updateAccountCredentials } from '../../utils/api';
@@ -54,6 +54,7 @@ const DataTabInner: React.FC<DataTabProps> = ({
   const [showDeleteForm, setShowDeleteForm] = useState(false);
   const [deletePassword, setDeletePassword] = useState('');
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
+  const [shortcutsExpanded, setShortcutsExpanded] = useState(true);
   const isMountedRef = useRef(false);
   const requestSeqRef = useRef(0);
 
@@ -327,7 +328,7 @@ const DataTabInner: React.FC<DataTabProps> = ({
                       onErrorMessage?.(null);
                     }}
                     placeholder="Current password"
-                    className="surface-subtle flex-1 min-w-[160px] h-10 px-3 rounded-lg text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/40"
+                    className="surface-subtle flex-1 min-w-[160px] h-10 px-3 rounded-lg text-xs sm:text-sm focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
                     style={{ color: 'var(--text-primary)' }}
                   />
                 )}
@@ -345,7 +346,7 @@ const DataTabInner: React.FC<DataTabProps> = ({
                       onErrorMessage?.(null);
                     }}
                     placeholder={user.hasPassword ? 'New password (min 8 chars)' : 'Choose password (min 8 chars)'}
-                    className="surface-subtle w-full h-10 pl-3 pr-10 rounded-lg text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/40"
+                    className="surface-subtle w-full h-10 pl-3 pr-10 rounded-lg text-xs sm:text-sm focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
                     style={{ color: 'var(--text-primary)' }}
                   />
                   <button
@@ -362,7 +363,7 @@ const DataTabInner: React.FC<DataTabProps> = ({
                 <button
                   type="submit"
                   disabled={isSavingPassword}
-                  className="h-10 px-4 rounded-lg text-xs font-medium hover:opacity-90 disabled:opacity-60 cursor-pointer"
+                  className="h-10 px-4 rounded-lg text-xs font-medium whitespace-nowrap hover:opacity-90 disabled:opacity-60 cursor-pointer"
                   style={{
                     backgroundColor: 'var(--text-primary)',
                     color: 'var(--bg-page)',
@@ -394,14 +395,14 @@ const DataTabInner: React.FC<DataTabProps> = ({
                       onErrorMessage?.(null);
                     }}
                     placeholder="Confirm current password"
-                    className="surface-subtle flex-1 min-w-[180px] h-10 px-3 rounded-lg text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-red-500/40"
+                    className="surface-subtle flex-1 min-w-[180px] h-10 px-3 rounded-lg text-xs sm:text-sm focus-visible:ring-2 focus-visible:ring-red-500/40"
                     style={{ color: 'var(--text-primary)' }}
                   />
                 )}
                 <button
                   type="submit"
                   disabled={isDeletingAccount}
-                  className="h-10 px-4 rounded-lg text-xs font-medium bg-red-600 hover:bg-red-700 text-white disabled:opacity-60 cursor-pointer"
+                  className="h-10 px-4 rounded-lg text-xs font-medium whitespace-nowrap bg-red-600 hover:bg-red-700 text-white disabled:opacity-60 cursor-pointer"
                 >
                   {isDeletingAccount ? 'Deleting…' : 'Confirm delete account'}
                 </button>
@@ -411,42 +412,59 @@ const DataTabInner: React.FC<DataTabProps> = ({
         )}
       </div>
 
-    {/* Keyboard Shortcuts Cheat Sheet */}
+    {/* Collapsible Keyboard Shortcuts Cheat Sheet */}
     <div className="surface-card rounded-2xl p-4 sm:p-5">
-      <h3 className="text-base font-semibold mb-3" style={{ color: 'var(--text-primary)' }}>
-        Keyboard Shortcuts
-      </h3>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-        {[
-          { keys: '↑ ↓ ← →', action: 'Slide tiles (all directions)' },
-          {
-            keys: 'W A S D',
-            action: settings.wasdEnabled
-              ? 'Alternate movement keys'
-              : 'Disabled in Gameplay settings',
-          },
-          {
-            keys: 'H',
-            action: settings.hintsEnabled
-              ? 'Suggest best next move (Hint)'
-              : 'Disabled in Gameplay settings',
-          },
-          { keys: 'Shift+Space / Space', action: 'Start AI Auto-Pilot · Space stops' },
-          { keys: '1 / 2 / 3', action: 'Arcade Power-Ups (Hammer / Swap / Freeze)' },
-          { keys: 'R', action: 'Open Run Replay & Mistake Review' },
-          { keys: 'M / T', action: 'Mute sound (M) · Light/Dark theme (T)' },
-          { keys: 'Ctrl + Z / Esc', action: 'Undo move · Close open modal / Settings' },
-        ].map((item) => (
-          <div
-            key={item.keys}
-            className="surface-subtle flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl"
-          >
-            <span className="font-medium" style={{ color: 'var(--text-secondary)' }}>
-              {item.action}
-            </span>
-            <kbd className="keycap shrink-0">{item.keys}</kbd>
+      <button
+        type="button"
+        aria-expanded={shortcutsExpanded}
+        onClick={() => setShortcutsExpanded((prev) => !prev)}
+        className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+      >
+        <h3 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
+          Keyboard Shortcuts
+        </h3>
+        <ChevronDown
+          size={16}
+          strokeWidth={1.75}
+          className={`shrink-0 transition-transform duration-200 ${shortcutsExpanded ? 'rotate-180' : ''}`}
+          style={{ color: 'var(--text-muted)' }}
+        />
+      </button>
+      <div className="collapsible-grid" data-collapsed={!shortcutsExpanded}>
+        <div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs pt-3">
+            {[
+              { keys: '↑ ↓ ← →', action: 'Slide tiles (all directions)' },
+              {
+                keys: 'W A S D',
+                action: settings.wasdEnabled
+                  ? 'Alternate movement keys'
+                  : 'Disabled in Gameplay settings',
+              },
+              {
+                keys: 'H',
+                action: settings.hintsEnabled
+                  ? 'Suggest best next move (Hint)'
+                  : 'Disabled in Gameplay settings',
+              },
+              { keys: 'Shift+Space / Space', action: 'Start AI Auto-Pilot · Space stops' },
+              { keys: '1 / 2 / 3', action: 'Arcade Power-Ups (Hammer / Swap / Freeze)' },
+              { keys: 'R', action: 'Open Run Replay & Mistake Review' },
+              { keys: 'M / T', action: 'Mute sound (M) · Light/Dark theme (T)' },
+              { keys: 'Ctrl + Z / Esc', action: 'Undo move · Close open modal / Settings' },
+            ].map((item) => (
+              <div
+                key={item.keys}
+                className="surface-subtle flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl"
+              >
+                <span className="font-medium" style={{ color: 'var(--text-secondary)' }}>
+                  {item.action}
+                </span>
+                <kbd className="keycap shrink-0">{item.keys}</kbd>
+              </div>
+            ))}
           </div>
-        ))}
+        </div>
       </div>
     </div>
 
@@ -456,7 +474,7 @@ const DataTabInner: React.FC<DataTabProps> = ({
         <h3 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
           Local Data Management
         </h3>
-        <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+        <p className="text-xs mt-0.5 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
           {user
             ? 'Export JSON backups or clear saved boards on this browser. Your cloud leaderboard scores & synced badges remain on your account until deleted above.'
             : 'Export your local best scores, stats, and preferences or clear saved browser data.'}
@@ -468,7 +486,7 @@ const DataTabInner: React.FC<DataTabProps> = ({
           <button
             type="button"
             onClick={onExportBackup}
-            className="surface-raised inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg text-xs font-medium hover:opacity-85 transition-opacity cursor-pointer"
+            className="surface-raised inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg text-xs font-medium whitespace-nowrap hover:opacity-85 transition-opacity cursor-pointer"
             style={{ color: 'var(--text-primary)' }}
           >
             <Download size={14} strokeWidth={1.6} />
@@ -478,7 +496,7 @@ const DataTabInner: React.FC<DataTabProps> = ({
 
         {hasImportBackup && (
           <label
-            className="surface-raised inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg text-xs font-medium hover:opacity-85 transition-opacity cursor-pointer"
+            className="surface-raised inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg text-xs font-medium whitespace-nowrap hover:opacity-85 transition-opacity cursor-pointer"
             style={{ color: 'var(--text-primary)' }}
           >
             <Upload size={14} strokeWidth={1.6} />
@@ -496,7 +514,7 @@ const DataTabInner: React.FC<DataTabProps> = ({
           <button
             type="button"
             onClick={onClearScores}
-            className={`inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
               confirmClearData
                 ? 'bg-red-600 hover:bg-red-700 text-white'
                 : 'bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 border border-red-500/25'
@@ -513,7 +531,7 @@ const DataTabInner: React.FC<DataTabProps> = ({
           <button
             type="button"
             onClick={onCancelClear}
-            className="h-9 px-3 rounded-lg text-xs font-medium cursor-pointer"
+            className="h-9 px-3 rounded-lg text-xs font-medium whitespace-nowrap cursor-pointer"
             style={{ color: 'var(--text-muted)' }}
           >
             Cancel

@@ -17,6 +17,7 @@ import type { ThemeId } from '../types/settings';
 import { fetchLeaderboard, loginWithGmail } from '../utils/api';
 import { getTileStyle } from '../utils/tileColors';
 import { AuthShowcasePanel, type PreviewPreset } from './AuthShowcasePanel';
+import { useScrolledPast, useSwipeBack, useSwipeTabs } from '../hooks/useUiGestures';
 
 interface GmailLoginPageProps {
   isDarkTheme: boolean;
@@ -91,6 +92,24 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
     isGoogleOAuthActive && authMode === 'legacy' ? 'login' : authMode;
   const displayError =
     error ?? (initialError && dismissedInitialError !== initialError ? initialError : null);
+  const isScrolled = useScrolledPast(14);
+
+  const authSwipeHandlers = useSwipeTabs({
+    tabs: ['login', 'signup'] as const,
+    activeTab: effectiveMode === 'signup' ? 'signup' : 'login',
+    onSelectTab: (next) => {
+      setAuthMode(next);
+      setError(null);
+      setDismissedInitialError(initialError ?? null);
+    },
+    enabled: effectiveMode !== 'legacy',
+  });
+
+  useSwipeBack({
+    enabled: true,
+    onBack: onPlayAsGuest,
+    hasPreviousTab: effectiveMode === 'signup',
+  });
 
   const clearErrors = () => {
     setError(null);
@@ -161,12 +180,16 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
 
     if (effectiveMode === 'signup') {
       if (password.trim().length === 0 || password.length < 8 || password.length > 128) {
-        setError('Password must be between 8 and 128 characters.');
+        setError(
+          password.length === 0
+            ? 'Password is required — must be between 8 and 128 characters.'
+            : `Password is too short (${password.length} characters) — must be between 8 and 128 characters.`
+        );
         return;
       }
       const effectiveName = displayName.trim() || (prefix.length >= 2 ? prefix : 'Player');
       if (effectiveName.length < 2 || effectiveName.length > 40) {
-        setError('Display name must be between 2 and 40 characters.');
+        setError('Player name must be between 2 and 40 characters for leaderboards.');
         return;
       }
 
@@ -216,59 +239,66 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
 
   return (
     <div
-      className="relative min-h-dvh flex flex-col items-center justify-between px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-6 transition-colors duration-200 overflow-x-hidden"
+      className="relative min-h-dvh flex flex-col items-center justify-between px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-6 transition-colors duration-200 overflow-x-clip"
       style={{ background: 'var(--bg-page)', color: 'var(--text-primary)' }}
     >
-      {/* Clean Header Strip */}
-      <header className="w-full max-w-[920px] flex items-center justify-between h-11">
+      {/* Floating Header Pill (shrinks cleanly on scroll; buttons on one line) */}
+      <header
+        className={`surface-pill sticky top-2 z-30 w-full max-w-[920px] flex items-center justify-between rounded-full transition-[padding,box-shadow] duration-200 ${
+          isScrolled ? 'px-3 py-1.5' : 'px-4 py-2'
+        }`}
+      >
         <div className="flex items-center gap-2.5">
           <span
-            className="w-8 h-8 rounded-lg font-bold text-[11px] tabular-nums inline-flex items-center justify-center select-none shrink-0"
+            className="w-8 h-8 rounded-lg font-bold text-[11px] slashed-zero-nums inline-flex items-center justify-center select-none shrink-0"
             style={{
               background: brandTileStyle.background,
               color: brandTileStyle.color,
+              boxShadow: 'var(--shadow-colored)',
             }}
           >
             2048
           </span>
           <div className="flex items-baseline gap-2">
             <span
-              className="text-lg font-bold tracking-tight leading-none"
+              className="text-lg font-bold tracking-tight leading-none slashed-zero-nums"
               style={{ color: 'var(--text-primary)' }}
             >
               2048
             </span>
-            <span className="hidden sm:inline text-xs" style={{ color: 'var(--text-muted)' }}>
-              Tactile puzzle · 18 themes
-            </span>
+            {!isScrolled && (
+              <span className="hidden sm:inline text-xs" style={{ color: 'var(--text-muted)' }}>
+                Tactile puzzle · 18 themes
+              </span>
+            )}
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={onToggleTheme}
-            className="surface-card inline-flex items-center justify-center w-10 h-10 sm:w-9 sm:h-9 rounded-lg hover:bg-[var(--surface-raised)] transition-colors duration-150 cursor-pointer"
+            className="surface-card icon-btn-group inline-flex items-center justify-center w-10 h-10 sm:w-9 sm:h-9 rounded-full hover:bg-[var(--surface-raised)] transition-colors duration-150 cursor-pointer"
             style={{ color: 'var(--text-secondary)' }}
             aria-label="Toggle theme"
             title={isDarkTheme ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
           >
             {isDarkTheme ? (
-              <Sun size={15} strokeWidth={1.6} />
+              <Sun size={15} strokeWidth={1.6} className="icon-spin" style={{ color: 'var(--accent)' }} />
             ) : (
-              <Moon size={15} strokeWidth={1.6} />
+              <Moon size={15} strokeWidth={1.6} className="icon-pop" style={{ color: 'var(--accent)' }} />
             )}
           </button>
 
           <button
             type="button"
             onClick={onOpenSettings}
-            className="surface-card inline-flex items-center gap-2 h-10 sm:h-9 px-3 rounded-lg hover:bg-[var(--surface-raised)] text-xs font-medium transition-colors duration-150 cursor-pointer"
+            className="surface-card icon-btn-group inline-flex items-center gap-2 h-10 sm:h-9 px-3 rounded-full hover:bg-[var(--surface-raised)] text-xs font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer"
             style={{ color: 'var(--text-primary)' }}
             aria-label="Open Settings & Themes"
             title="Settings & 18 Themes"
           >
-            <Settings size={15} strokeWidth={1.6} style={{ color: 'var(--text-muted)' }} />
+            <Settings size={15} strokeWidth={1.6} className="icon-spin" style={{ color: 'var(--text-muted)' }} />
             <span>Settings</span>
           </button>
         </div>
@@ -288,8 +318,12 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
           themeId={themeId}
         />
 
-        {/* Right Column (mobile first): Sign-In Card */}
-        <section className="order-1 md:order-2 surface-card rounded-2xl p-5 sm:p-7 flex flex-col">
+        {/* Right Column (mobile first): Sign-In Card (swipe between Log In / Sign Up) */}
+        <section
+          className="order-1 md:order-2 surface-card rounded-2xl p-5 sm:p-7 flex flex-col"
+          style={{ boxShadow: 'var(--modal-shadow)' }}
+          {...authSwipeHandlers}
+        >
           <div className="mb-4 sm:mb-5">
             <h1
               className="text-xl sm:text-2xl font-semibold tracking-tight leading-tight"
@@ -373,12 +407,13 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
                     setAuthMode(id);
                     clearErrors();
                   }}
-                  className="h-10 sm:h-9 rounded-lg text-xs sm:text-sm font-medium transition-colors duration-150 cursor-pointer"
+                  className="h-10 sm:h-9 rounded-lg text-xs sm:text-sm font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer"
                   style={
                     active
                       ? {
                           backgroundColor: 'var(--text-primary)',
                           color: 'var(--bg-page)',
+                          boxShadow: 'var(--shadow-colored)',
                         }
                       : { color: 'var(--text-secondary)' }
                   }
@@ -422,7 +457,7 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
                     clearErrors();
                   }}
                   placeholder={effectiveMode === 'legacy' ? 'player@gmail.com' : 'you@example.com'}
-                  className="surface-subtle w-full h-11 sm:h-10 pl-9 pr-3 rounded-lg text-base sm:text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/40"
+                  className="surface-subtle w-full h-11 sm:h-10 pl-9 pr-3 rounded-lg text-base sm:text-sm transition-colors focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
                   style={{ color: 'var(--text-primary)' }}
                 />
               </div>
@@ -455,7 +490,7 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
                       clearErrors();
                     }}
                     placeholder="Leaderboard display name"
-                    className="surface-subtle w-full h-11 sm:h-10 pl-9 pr-3 rounded-lg text-base sm:text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/40"
+                    className="surface-subtle w-full h-11 sm:h-10 pl-9 pr-3 rounded-lg text-base sm:text-sm transition-colors focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
                     style={{ color: 'var(--text-primary)' }}
                   />
                 </div>
@@ -496,7 +531,7 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
                     placeholder={
                       effectiveMode === 'signup' ? 'At least 8 characters' : 'Enter your password'
                     }
-                    className="surface-subtle w-full h-11 sm:h-10 pl-9 pr-11 rounded-lg text-base sm:text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/40"
+                    className="surface-subtle w-full h-11 sm:h-10 pl-9 pr-11 rounded-lg text-base sm:text-sm transition-colors focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
                     style={{ color: 'var(--text-primary)' }}
                   />
                   <button
@@ -525,10 +560,11 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
             <button
               type="submit"
               disabled={isSubmitting}
-              className="w-full h-11 sm:h-10 px-4 rounded-lg font-medium text-sm hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] duration-150 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+              className="icon-btn-group w-full h-11 sm:h-10 px-4 rounded-lg font-medium text-sm whitespace-nowrap hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] duration-150 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
               style={{
                 backgroundColor: 'var(--text-primary)',
                 color: 'var(--bg-page)',
+                boxShadow: 'var(--shadow-colored)',
               }}
             >
               <span>

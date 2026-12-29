@@ -9,7 +9,7 @@ A modern, responsive 2048 puzzle game built with React, TypeScript, Tailwind CSS
 - **Play Immediately (Zero Login Gate)**: Opens directly onto the live `4×4` board with offline `localStorage` persistence. Optional Email + Password (`Log In` / `Sign Up`), Google OAuth 2.0 (PKCE + OIDC `nonce`) sign-in, and in-Settings account management (display name, password updates/setup, and cascading account deletion) are available anytime for cloud leaderboards and profile sync.
 - **Grids & Modes**: Switch between **4×4**, **5×5**, and **6×6** boards across **Modern (Progressive)**, **Classic**, **Fibonacci**, **Arcade** (Hammer, Swap, Freeze power-ups with Undo snapshots & milestone restoration, ice locks, `2×` tiles), **Blitz** (2:00 timed run with merge time bonuses & survival-duration tracking), **Maze** (stone blockers), **Daily Challenge**, and seeded **Friend Duels**, with per-mode stats synced across local backups and cloud profiles.
 - **Hybrid Rust/Wasm Core & AI**: Stack-allocated `#![no_std]` Rust WebAssembly (`14.3 kB` raw / `6.85 kB` gzipped) accelerates board moves, game-over checks, Expectimax **Hint** & **AI Auto-Pilot**, and checkpointed **Match Replay & Mistake Review** off the main thread in a Web Worker (`src/workers/aiWorker.ts`), backed by server-side per-turn replay verification (`daily` submissions require deterministic replays).
-- **Focused Board UI & Mobile Accessibility**: Zero-FOUC external theme pre-paint, directional merge-slide & pop tile animations, frame-1 input queueing, height-capped landscape/mobile board sizing inside `100dvh` with landscape-safe popovers, `44 px` touch targets, `6×6` compact badges, fixed non-overlapping status strip, bottom-docked sequential achievement toasts, screen-reader `aria-live` move announcements, collapsible mobile Peak/Leaderboard summary, accessible accent ink across all 18 themes + WCAG `>= 4.5:1` high-contrast tile mode, mouse/touch swipe + optional D-Pad, keyboard Replay controls, lazy-loaded modals (`ErrorBoundary` + `<Suspense>`), and top-most dialog focus traps with focus restoration.
+- **Focused Board UI & Mobile Accessibility**: Zero-FOUC external theme pre-paint, directional merge-collapse-slide animations, floating pill toolbars & shrink-on-scroll sticky headers, menus growing directly from pills, animated interactive icons, mobile push-over board details drawer, swipe-between-tabs & swipe-back navigation, long-press/`Alt` shortcut peeking, structured shimmer skeleton loaders, theme-derived neutral ramp & soft translucent gradients with colored shadows, tabular slashed-zero (`0`) numerals, optical hanging quotes, `aria-live` move announcements, accessible accent ink across all 18 themes, lazy-loaded modals (`ErrorBoundary` + `<Suspense>`), persistent focus outlines, and dialog focus traps.
 - **Customization & PWA**: 18 curated themes (8 Light, 10 Dark), tile skins (`Numbers`, `2ⁿ Exponents`, `Periodic Elements`, `Cosmic`) including procedural `2^26+` colors, JSON backup import/export, Web Audio effects, 12 achievements, and installable PWA shell with 192/512 PNG icons.
 
 ## Controls
@@ -162,11 +162,12 @@ npm run test:mysql       # Run real MySQL 8 integration checks (sets/requires DB
 │   │   ├── Modals.tsx              # Confirm Restart, How to Play, Victory & Game Over (lazy)
 │   │   ├── MoreMenu.tsx            # Landscape-safe secondary actions dropdown & keyboard nav
 │   │   ├── ReplayAndMistakesModal.tsx # Checkpointed move scrubber & Expectimax blunder review (lazy)
-│   │   ├── SettingsPage.test.tsx   # 18 themes & preferences integration tests
+│   │   ├── SettingsPage.test.tsx   # 18 themes, swipe navigation & preferences tests
 │   │   ├── SettingsPage.tsx        # Settings, theme search & JSON backup UI (lazy)
+│   │   ├── Skeleton.tsx            # Theme-tinted shimmer skeleton loader primitives
 │   │   ├── StatsModal.tsx          # Per-grid lifetime stats modal (lazy)
-│   │   ├── SuspenseOverlays.tsx    # Accessible suspense fallbacks for lazy modals/pages
-│   │   ├── TileView.tsx            # Slide-to-merge & GPU-animated tile renderer
+│   │   ├── SuspenseOverlays.tsx    # Accessible skeleton fallbacks for lazy modals/pages
+│   │   ├── TileView.tsx            # Collapse-merge & GPU-animated tile renderer
 │   │   └── ToastDock.tsx           # Bottom-docked sequential achievement & duel notifications
 │   ├── hooks/
 │   │   ├── useCloudSync.ts         # Cloud profile hydration, replay ownership & stats sync
@@ -174,11 +175,13 @@ npm run test:mysql       # Run real MySQL 8 integration checks (sets/requires DB
 │   │   ├── useGame.ts              # Game state, worker hints/autoplay, Blitz/Duel & input queue
 │   │   ├── useGameKeyboardShortcuts.ts # Global gameplay shortcuts (modal/menu aware)
 │   │   ├── useGameTimers.ts        # Blitz countdown, elapsed timer & expiry handling
+│   │   ├── useHoldShortcut.ts      # Long-press button & Alt/? shortcut peek hooks
 │   │   ├── usePowerUps.test.tsx    # Freeze, Hammer, Swap & moving-lock unit tests
 │   │   ├── usePowerUps.ts          # Arcade Hammer, Swap & Freeze tool state
 │   │   ├── useSettings.ts          # Theme CSS vars & preferences state
 │   │   ├── useStats.ts             # Per-grid & per-mode stats tracking & cloud sync
-│   │   └── useToastTimers.ts       # Unmount-safe sequential achievement & single toast timers
+│   │   ├── useToastTimers.ts       # Unmount-safe sequential achievement & single toast timers
+│   │   └── useUiGestures.ts        # Scroll-shrink, swipe-between-tabs & swipe-back hooks
 │   ├── types/
 │   │   ├── auth.ts                 # Auth user & leaderboard types
 │   │   ├── game.ts                 # Board, tile, mode, replay & achievement types

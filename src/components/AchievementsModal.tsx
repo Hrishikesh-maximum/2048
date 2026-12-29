@@ -4,6 +4,7 @@ import type { UnlockedAchievementsMap } from '../types/game';
 import { ACHIEVEMENTS } from '../utils/achievements';
 import { useDialogA11y } from '../utils/dialogA11y';
 import { pickReadableInk } from '../utils/contrast';
+import { useScrolledPast, useSwipeBack } from '../hooks/useUiGestures';
 
 interface AchievementsModalProps {
   isOpen: boolean;
@@ -17,8 +18,15 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
   unlocked,
 }) => {
   const dialogRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const isScrolled = useScrolledPast(10, listRef);
 
   useDialogA11y(isOpen, dialogRef);
+  useSwipeBack({
+    enabled: isOpen,
+    onBack: onClose,
+    containerRef: dialogRef,
+  });
 
   if (!isOpen) return null;
 
@@ -28,7 +36,8 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 animate-modal-backdrop"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-modal-backdrop"
+      style={{ backgroundColor: 'var(--backdrop-scrim)' }}
     >
       <div
         ref={dialogRef}
@@ -36,11 +45,13 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
         aria-modal="true"
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className="surface-card w-full max-w-md rounded-2xl p-4 sm:p-6 animate-modal-card max-h-[88dvh] flex flex-col focus:outline-none"
+        className="surface-card w-full max-w-md rounded-2xl p-4 sm:p-6 animate-modal-card max-h-[88dvh] flex flex-col"
         style={{ boxShadow: 'var(--modal-shadow)' }}
       >
         <div
-          className="flex items-center justify-between pb-3 mb-3"
+          className={`flex items-center justify-between transition-[padding,margin] duration-200 ${
+            isScrolled ? 'pb-2 mb-2' : 'pb-3 mb-3'
+          }`}
           style={{ borderBottom: '1px solid var(--border-hairline)' }}
         >
           <div className="flex items-center gap-2.5">
@@ -48,7 +59,7 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
               className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
               style={{
                 backgroundColor: 'var(--surface-raised)',
-                color: 'var(--text-secondary)',
+                color: 'var(--accent)',
                 border: '1px solid var(--border-hairline)',
               }}
             >
@@ -58,7 +69,7 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
               <h3 className="text-base font-semibold leading-tight" style={{ color: 'var(--text-primary)' }}>
                 Achievements
               </h3>
-              <p className="text-xs tabular-nums" style={{ color: 'var(--text-muted)' }}>
+              <p className="text-xs slashed-zero-nums" style={{ color: 'var(--text-muted)' }}>
                 {unlockedCount} of {ACHIEVEMENTS.length} unlocked ({percent}%)
               </p>
             </div>
@@ -67,7 +78,7 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="w-9 h-9 inline-flex items-center justify-center rounded-lg hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
+            className="min-w-11 min-h-11 sm:min-w-9 sm:min-h-9 sm:w-9 sm:h-9 inline-flex items-center justify-center rounded-lg hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
             style={{ color: 'var(--text-muted)' }}
             aria-label="Close achievements"
           >
@@ -90,7 +101,7 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
         </div>
 
         {/* Badges List */}
-        <div className="flex-1 overflow-y-auto space-y-2 pr-0.5">
+        <div ref={listRef} className="flex-1 overflow-y-auto space-y-2 pr-0.5">
           {ACHIEVEMENTS.map((badge) => {
             const unlockedAt = unlocked[badge.id];
             const isUnlocked = Boolean(unlockedAt);
@@ -98,15 +109,18 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
               <div
                 key={badge.id}
                 className={`surface-subtle flex items-start justify-between gap-3 p-3 rounded-xl ${
-                  isUnlocked ? '' : 'opacity-65'
+                  isUnlocked ? '' : 'opacity-70'
                 }`}
               >
                 <div className="flex items-start gap-2.5 min-w-0">
                   <span
                     className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5"
                     style={{
-                      backgroundColor: isUnlocked ? badge.badgeColor : '#475569',
-                      color: isUnlocked ? pickReadableInk(badge.badgeColor, '#ffffff', 4.5) : '#ffffff',
+                      backgroundColor: isUnlocked ? badge.badgeColor : 'var(--surface-raised)',
+                      color: isUnlocked
+                        ? pickReadableInk(badge.badgeColor, '#ffffff', 4.5)
+                        : 'var(--text-muted)',
+                      boxShadow: isUnlocked ? 'var(--shadow-colored)' : undefined,
                     }}
                   >
                     {isUnlocked ? (
@@ -119,7 +133,7 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
                     <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
                       {badge.title}
                     </p>
-                    <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                    <p className="text-xs leading-relaxed mt-0.5" style={{ color: 'var(--text-muted)' }}>
                       {badge.description}
                     </p>
                   </div>
@@ -129,7 +143,7 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
                   <div className="flex flex-col items-end shrink-0">
                     <CheckCircle2 size={15} className="text-emerald-600 dark:text-emerald-400" />
                     <span
-                      className="text-[11px] font-mono tabular-nums mt-0.5"
+                      className="text-[11px] font-mono slashed-zero-nums mt-0.5"
                       style={{ color: 'var(--text-muted)' }}
                     >
                       {unlockedAt.slice(0, 10)}

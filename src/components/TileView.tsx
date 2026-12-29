@@ -96,7 +96,7 @@ export const TileView: React.FC<TileViewProps> = React.memo(
     if (tileSkin === 'cosmic' && display.main.length >= 5) {
       effectiveFontSize =
         gridSize === 6
-          ? 'text-[8px] sm:text-xs font-semibold tracking-tight leading-tight px-0.5 text-center max-w-full truncate'
+          ? 'text-[10px] sm:text-xs font-semibold tracking-tight leading-tight px-0.5 text-center max-w-full truncate'
           : 'text-[11px] sm:text-base font-semibold tracking-normal leading-tight px-1 text-center max-w-full truncate';
     } else if (tileSkin === 'elements') {
       effectiveFontSize =
@@ -107,8 +107,8 @@ export const TileView: React.FC<TileViewProps> = React.memo(
 
     const targetingClasses = isTargeting
       ? isSwapSelected
-        ? 'cursor-pointer ring-2 ring-[var(--text-primary)] scale-[0.96]'
-        : 'cursor-pointer hover:ring-2 hover:ring-[var(--text-primary)]/50'
+        ? 'cursor-pointer ring-2 ring-[var(--accent)] scale-[0.95]'
+        : 'cursor-pointer hover:ring-2 hover:ring-[var(--accent)]/60 hover:scale-[0.94] animate-tile-collapse'
       : '';
 
     const frozenStyle = tile.frozen
@@ -117,11 +117,11 @@ export const TileView: React.FC<TileViewProps> = React.memo(
 
     const tileShadow = tile.frozen
       ? frozenStyle
-      : ambientGlow && styleInfo.isGoldenGlow
+      : ambientGlow && (styleInfo.isGoldenGlow || (tile.value >= 128 && styleInfo.boxShadow))
       ? styleInfo.boxShadow
       : isDark
-      ? '0 1px 2px rgba(0, 0, 0, 0.35)'
-      : '0 1px 2px rgba(0, 0, 0, 0.08)';
+      ? '0 2px 6px rgba(2, 6, 23, 0.32)'
+      : '0 2px 5px rgba(51, 44, 38, 0.1)';
 
     return (
       <div
@@ -171,15 +171,15 @@ export const TileView: React.FC<TileViewProps> = React.memo(
             border: styleInfo.border,
           }}
         >
-          <span className={`${effectiveFontSize} leading-none tabular-nums`}>
+          <span className={`${effectiveFontSize} leading-none slashed-zero-nums`}>
             {display.main}
           </span>
 
           {display.sub && (
             <span
               className={`${
-                gridSize === 6 ? 'text-[9px]' : 'text-[10px]'
-              } font-medium opacity-80 leading-none mt-0.5 tabular-nums`}
+                gridSize === 6 ? 'text-[10px]' : 'text-[11px]'
+              } font-medium opacity-85 leading-none mt-0.5 slashed-zero-nums`}
             >
               {display.sub}
             </span>
@@ -189,10 +189,10 @@ export const TileView: React.FC<TileViewProps> = React.memo(
             <span
               title="Frozen tile — merge adjacent to thaw or use Hammer"
               className={`absolute top-0.5 right-0.5 sm:top-1 sm:right-1 ${
-                gridSize === 6 ? 'w-3 h-3 sm:w-4 sm:h-4' : 'w-4 h-4'
+                gridSize === 6 ? 'w-3.5 h-3.5 sm:w-4 sm:h-4' : 'w-4 h-4'
               } rounded-sm bg-sky-600 text-white flex items-center justify-center`}
             >
-              <Snowflake size={gridSize === 6 ? 8 : 10} strokeWidth={1.75} />
+              <Snowflake size={gridSize === 6 ? 9 : 10} strokeWidth={1.75} />
             </span>
           )}
 
@@ -200,8 +200,8 @@ export const TileView: React.FC<TileViewProps> = React.memo(
             <span
               title="2× Score Multiplier — next merge gives double points"
               className={`absolute top-0.5 left-0.5 sm:top-1 sm:left-1 ${
-                gridSize === 6 ? 'px-0.5 text-[8px] sm:px-1 sm:text-[9px]' : 'px-1 text-[9px]'
-              } py-0.5 rounded-sm bg-amber-300 text-stone-950 font-bold leading-none tabular-nums`}
+                gridSize === 6 ? 'px-1 text-[9px] sm:text-[10px]' : 'px-1 text-[10px]'
+              } py-0.5 rounded-sm bg-amber-300 text-stone-950 font-bold leading-none slashed-zero-nums`}
             >
               2×
             </span>

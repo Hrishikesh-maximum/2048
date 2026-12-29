@@ -71,7 +71,7 @@ export const ThemesTab: React.FC<ThemesTabProps> = ({
               onChange={(e) => onChangeSearch(e.target.value)}
               placeholder="Search themes"
               aria-label="Search themes"
-              className="surface-raised w-full sm:w-44 h-10 sm:h-9 pl-8 pr-2.5 rounded-lg text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/40"
+              className="surface-raised w-full sm:w-44 h-10 sm:h-9 pl-8 pr-2.5 rounded-lg text-base sm:text-xs focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
               style={{ color: 'var(--text-primary)' }}
             />
           </div>
@@ -90,7 +90,7 @@ export const ThemesTab: React.FC<ThemesTabProps> = ({
                   key={item.id}
                   type="button"
                   onClick={() => onChangeFilter(item.id)}
-                  className="px-2.5 h-8 rounded-md text-xs font-medium transition-colors duration-150 cursor-pointer"
+                  className="px-2.5 h-8 rounded-md text-xs font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer"
                   style={
                     selected
                       ? {
@@ -130,13 +130,14 @@ export const ThemesTab: React.FC<ThemesTabProps> = ({
                   border: isSelected
                     ? `1px solid ${theme.accentFrom}`
                     : '1px solid var(--border-hairline)',
+                  boxShadow: isSelected ? 'var(--shadow-colored)' : undefined,
                 }}
               >
                 <div
                   className="w-full rounded-lg p-2"
                   style={{
                     backgroundColor: theme.pageBg,
-                    border: '1px solid rgba(128,128,128,0.16)',
+                    border: '1px solid var(--border-hairline)',
                   }}
                 >
                   <div
@@ -148,7 +149,7 @@ export const ThemesTab: React.FC<ThemesTabProps> = ({
                       return (
                         <span
                           key={val}
-                          className={`h-7 ${previewTileRadius} ${previewFontClass} flex items-center justify-center text-[11px] font-bold tabular-nums`}
+                          className={`h-7 ${previewTileRadius} ${previewFontClass} flex items-center justify-center text-[11px] font-bold slashed-zero-nums`}
                           style={{
                             background: swatch.background,
                             color: swatch.color,

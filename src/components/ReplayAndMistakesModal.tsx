@@ -31,6 +31,8 @@ import {
 } from '../utils/tileColors';
 import { formatTileDisplay } from '../utils/tileSkins';
 import { useDialogA11y } from '../utils/dialogA11y';
+import { useScrolledPast, useSwipeBack, useSwipeTabs } from '../hooks/useUiGestures';
+import { SkeletonLeaderboardRows } from './Skeleton';
 
 const EMPTY_BLOCKED_CELLS: GridCell[] = [];
 
@@ -89,10 +91,29 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
   const [inspectedMistake, setInspectedMistake] = useState<MistakeFinding | null>(null);
   const [mistakeAnalysis, setMistakeAnalysis] = useState<MistakeAnalysisState | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const replayTabRef = useRef<HTMLButtonElement>(null);
   const mistakesTabRef = useRef<HTMLButtonElement>(null);
+  const isScrolled = useScrolledPast(10, bodyRef);
 
   useDialogA11y(isOpen, dialogRef);
+
+  const tabSwipeHandlers = useSwipeTabs({
+    tabs: ['replay', 'mistakes'] as const,
+    activeTab: tab,
+    onSelectTab: (nextTab) => {
+      if (nextTab === 'mistakes') setIsPlaying(false);
+      setTab(nextTab);
+    },
+    enabled: isOpen,
+  });
+
+  useSwipeBack({
+    enabled: isOpen,
+    onBack: onClose,
+    hasPreviousTab: tab === 'mistakes',
+    containerRef: dialogRef,
+  });
 
   const frames = useMemo(() => {
     if (!isOpen) return [];
@@ -300,7 +321,7 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
     return (
       <div
         key={`tile-${r}-${c}`}
-        className={`relative aspect-square ${cellRadius} ${fontClass} ${fontSize} flex items-center justify-center font-bold tabular-nums select-none`}
+        className={`relative aspect-square ${cellRadius} ${fontClass} ${fontSize} flex items-center justify-center font-bold slashed-zero-nums select-none`}
         style={{
           background: style.background,
           color: style.color,
@@ -311,7 +332,7 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
         <span>{display.main}</span>
         {tile.isNew && (
           <span
-            className="absolute bottom-0.5 right-0.5 px-1 rounded text-[8px] font-bold leading-none"
+            className="absolute bottom-0.5 right-0.5 px-1 rounded text-[10px] font-bold leading-none"
             style={{ backgroundColor: activeTheme.accentFrom, color: activeTheme.isDark ? '#0f172a' : '#ffffff' }}
             title="Newly spawned tile"
           >
@@ -319,10 +340,10 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
           </span>
         )}
         {tile.frozen && (
-          <Snowflake size={9} className="absolute top-0.5 right-0.5 text-sky-300" />
+          <Snowflake size={10} className="absolute top-0.5 right-0.5 text-sky-300" />
         )}
         {tile.multiplier === 2 && (
-          <span className="absolute top-0.5 left-0.5 text-[8px] font-bold px-1 rounded bg-amber-300 text-stone-950">
+          <span className="absolute top-0.5 left-0.5 text-[10px] font-bold px-1 rounded bg-amber-300 text-stone-950 leading-none">
             2×
           </span>
         )}
@@ -333,7 +354,8 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 animate-modal-backdrop"
+      className="fixed inset-0 z-[60] flex items-center justify-center p-4 animate-modal-backdrop"
+      style={{ backgroundColor: 'var(--backdrop-scrim)' }}
     >
       <div
         ref={dialogRef}
@@ -341,12 +363,14 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
         aria-modal="true"
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className="surface-card w-full max-w-md rounded-2xl p-4 sm:p-6 animate-modal-card max-h-[90dvh] flex flex-col focus:outline-none"
+        className="surface-card w-full max-w-md rounded-2xl p-4 sm:p-6 animate-modal-card max-h-[90dvh] flex flex-col"
         style={{ boxShadow: 'var(--modal-shadow)' }}
       >
         {/* Header */}
         <div
-          className="flex items-center justify-between pb-3 mb-3"
+          className={`flex items-center justify-between transition-[padding,margin] duration-200 ${
+            isScrolled ? 'pb-2 mb-2' : 'pb-3 mb-3'
+          }`}
           style={{ borderBottom: '1px solid var(--border-hairline)' }}
         >
           <div className="flex items-center gap-2.5">
@@ -354,7 +378,7 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
               className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
               style={{
                 backgroundColor: 'var(--surface-raised)',
-                color: 'var(--text-secondary)',
+                color: 'var(--accent)',
                 border: '1px solid var(--border-hairline)',
               }}
             >
@@ -368,9 +392,11 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
               <h3 className="text-base font-semibold leading-tight" style={{ color: 'var(--text-primary)' }}>
                 {customTitle || 'Run Replay & AI Review'}
               </h3>
-              <p className="text-xs tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                {replayEvents.length} actions · {gridSize}×{gridSize} {spawnMode}
-              </p>
+              {!isScrolled && (
+                <p className="text-xs slashed-zero-nums" style={{ color: 'var(--text-muted)' }}>
+                  {replayEvents.length} actions · {gridSize}×{gridSize} {spawnMode}
+                </p>
+              )}
             </div>
           </div>
           <button
@@ -419,10 +445,10 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
             aria-controls="replay-panel-replay"
             tabIndex={tab === 'replay' ? 0 : -1}
             onClick={() => setTab('replay')}
-            className="flex items-center justify-center gap-1.5 min-h-11 sm:min-h-0 sm:h-8 rounded-md text-xs font-medium transition-colors cursor-pointer"
+            className="flex items-center justify-center gap-1.5 min-h-11 sm:min-h-0 sm:h-8 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer"
             style={
               tab === 'replay'
-                ? { backgroundColor: 'var(--text-primary)', color: 'var(--bg-page)' }
+                ? { backgroundColor: 'var(--text-primary)', color: 'var(--bg-page)', boxShadow: 'var(--shadow-colored)' }
                 : { color: 'var(--text-secondary)' }
             }
           >
@@ -441,10 +467,10 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
               setIsPlaying(false);
               setTab('mistakes');
             }}
-            className="flex items-center justify-center gap-1.5 min-h-11 sm:min-h-0 sm:h-8 rounded-md text-xs font-medium transition-colors cursor-pointer"
+            className="flex items-center justify-center gap-1.5 min-h-11 sm:min-h-0 sm:h-8 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer"
             style={
               tab === 'mistakes'
-                ? { backgroundColor: 'var(--text-primary)', color: 'var(--bg-page)' }
+                ? { backgroundColor: 'var(--text-primary)', color: 'var(--bg-page)', boxShadow: 'var(--shadow-colored)' }
                 : { color: 'var(--text-secondary)' }
             }
           >
@@ -459,22 +485,24 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
 
         {tab === 'replay' ? (
           <div
+            ref={bodyRef}
+            {...tabSwipeHandlers}
             id="replay-panel-replay"
             role="tabpanel"
             aria-labelledby="replay-tab-replay"
-            className="space-y-3 overflow-y-auto pr-0.5"
+            className="space-y-3 overflow-y-auto pr-0.5 animate-tab-panel"
           >
             {currentFrame ? (
               <>
                 <div className="surface-subtle flex items-center justify-between text-xs px-3 py-2 rounded-xl">
-                  <span className="font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>
+                  <span className="font-medium slashed-zero-nums" style={{ color: 'var(--text-primary)' }}>
                     Move {currentFrame.moveNumber} / {truncatedMoves + maxFrameIdx}
                     <span className="ml-2" style={{ color: 'var(--accent)' }}>
                       {currentFrame.actionLabel}
                     </span>
                   </span>
                   <span
-                    className="font-mono font-semibold tabular-nums"
+                    className="font-mono font-semibold slashed-zero-nums"
                     style={{ color: 'var(--text-primary)' }}
                   >
                     {currentFrame.score.toLocaleString()} pts
@@ -488,7 +516,7 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
                       Played <strong className="text-red-500">{inspectedMistake.playedDir}</strong> · AI preferred{' '}
                       <strong className="text-emerald-600 dark:text-emerald-400">{inspectedMistake.bestDir}</strong>
                     </span>
-                    <span className="font-mono text-[11px] font-semibold tabular-nums shrink-0" style={{ color: 'var(--accent)' }}>
+                    <span className="font-mono text-[11px] font-semibold slashed-zero-nums shrink-0" style={{ color: 'var(--accent)' }}>
                       -{inspectedMistake.evalDelta}
                     </span>
                   </div>
@@ -500,7 +528,7 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
                   style={{
                     backgroundColor: activeTheme.boardBg,
                     border: '1px solid var(--border-hairline)',
-                    boxShadow: 'inset 0 2px 6px rgba(0, 0, 0, 0.1)',
+                    boxShadow: 'var(--card-shadow)',
                     gridTemplateColumns: `repeat(${gridSize}, minmax(0, 1fr))`,
                   }}
                 >
@@ -606,20 +634,23 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
           </div>
         ) : (
           <div
+            ref={bodyRef}
+            {...tabSwipeHandlers}
             id="replay-panel-mistakes"
             role="tabpanel"
             aria-labelledby="replay-tab-mistakes"
-            className="space-y-2.5 overflow-y-auto pr-0.5"
+            className="space-y-2.5 overflow-y-auto pr-0.5 animate-tab-panel"
           >
-            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+            <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
               Expectimax heuristic review comparing your played direction against the highest-scoring option at key turns.
             </p>
 
             {isAnalyzingMistakes ? (
-              <div className="surface-subtle py-6 px-4 text-center rounded-xl">
-                <p className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+              <div className="space-y-2">
+                <span role="status" className="sr-only">
                   Analyzing key turns with Expectimax…
-                </p>
+                </span>
+                <SkeletonLeaderboardRows rows={3} />
               </div>
             ) : mistakes.length === 0 ? (
               <div className="surface-subtle py-6 px-4 text-center rounded-xl space-y-1">

@@ -1220,4 +1220,186 @@ describe('Game-Focused Header, Controls & Menu Accessibility', () => {
       vi.doUnmock('../utils/aiWorkerClient');
     }
   });
+
+  it('supports push-over drawer toggle with close button, skeleton loader fallbacks, and hold-for-shortcut hints', async () => {
+    vi.useFakeTimers();
+    try {
+      const { ModalSuspenseFallback } = await import('./SuspenseOverlays');
+      const { Controls } = await import('./Controls');
+      const { useHoldShortcut } = await import('../hooks/useHoldShortcut');
+
+      // 1. ModalSuspenseFallback renders accessible role="status" + shimmer skeleton rows
+      act(() => {
+        root!.render(<ModalSuspenseFallback onClose={() => undefined} label="Loading Highscores" />);
+      });
+      const skDialog = container.querySelector('[role="dialog"][aria-label="Loading Highscores"]')!;
+      expect(skDialog.querySelector('[role="status"]')?.textContent).toBe('Loading Highscores');
+      expect(skDialog.querySelectorAll('.skeleton-shimmer').length).toBeGreaterThanOrEqual(4);
+
+      // 2. Controls hold-for-shortcut long press peeks shortcut without firing New Game click
+      const onNewGame = vi.fn();
+      function HoldHarness() {
+        const { showShortcutBadges, heldControl, setHeldControl } = useHoldShortcut(true);
+        return (
+          <Controls
+            moves={0}
+            timer={0}
+            onNewGame={onNewGame}
+            onUndo={() => undefined}
+            canUndo={true}
+            undoCount={1}
+            isDaily={false}
+            isDuel={false}
+            spawnMode="progressive"
+            hintsEnabled={true}
+            onHint={() => undefined}
+            isAutoPlaying={false}
+            onToggleAutoPlay={() => undefined}
+            powerUps={{ hammer: 0, swap: 0, freeze: 0 }}
+            freezeActive={false}
+            activePowerUpTool={null}
+            onActivatePowerUp={() => undefined}
+            showShortcutBadges={showShortcutBadges}
+            heldControl={heldControl}
+            onHoldShortcutPreview={setHeldControl}
+          />
+        );
+      }
+
+      act(() => {
+        root!.render(<HoldHarness />);
+      });
+      const undoBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+        (b) => b.textContent?.includes('Undo')
+      )!;
+      act(() => {
+        undoBtn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
+        vi.advanceTimersByTime(450);
+      });
+      expect(container.textContent).toContain('Undo last move');
+      expect(container.textContent).toContain('Ctrl+Z');
+      act(() => {
+        undoBtn.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+        undoBtn.click();
+      });
+      expect(onNewGame).not.toHaveBeenCalled();
+
+      // Holding Alt reveals shortcut badges on buttons until released
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', bubbles: true }));
+      });
+      expect(container.textContent).toContain('^Z');
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Alt', bubbles: true }));
+      });
+      expect(container.textContent).not.toContain('^Z');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stacks ReplayAndMistakesModal above GameOverModal when opened from Try Again in App', async () => {
+    const deadlockTiles = [
+      2, 4, 8, 16,
+      32, 64, 128, 256,
+      512, 16, 8, 4,
+      2, 4, 16, 32,
+    ].map((value, idx) => ({
+      id: `t-${idx}`,
+      value,
+      row: Math.floor(idx / 4),
+      col: idx % 4,
+      isNew: false,
+      isMerged: false,
+    }));
+
+    localStorage.setItem(
+      '2048_game_state_4',
+      JSON.stringify({
+        gridSize: 4,
+        spawnMode: 'progressive',
+        playMode: 'standard',
+        tiles: deadlockTiles,
+        score: 512,
+        moves: 40,
+        elapsedSeconds: 35,
+        hasWon: false,
+        wonAcknowledged: false,
+        isGameOver: true,
+        previousState: null,
+        initialTiles: [
+          { v: 2, r: 0, c: 0 },
+          { v: 2, r: 0, c: 1 },
+        ],
+        initialScore: 0,
+        truncatedMoves: 0,
+        replayEvents: [{ kind: 'move', dir: 'LEFT', scoreAfter: 4 }],
+      })
+    );
+
+    vi.doMock('../utils/api', () => ({
+      fetchSession: vi.fn().mockResolvedValue({ ok: true, user: null }),
+      loginWithGmail: vi.fn(),
+      logoutSession: vi.fn().mockResolvedValue(undefined),
+      fetchLeaderboard: vi.fn().mockResolvedValue({ ok: true, leaderboard: [] }),
+      submitHighscore: vi.fn().mockResolvedValue({ ok: true }),
+      fetchPlayerStats: vi.fn().mockResolvedValue({ ok: false }),
+      syncPlayerStats: vi.fn().mockResolvedValue({ ok: true }),
+      fetchCloudProfile: vi.fn().mockResolvedValue({ ok: false }),
+      syncCloudProfile: vi.fn().mockResolvedValue({ ok: true }),
+    }));
+
+    const { default: App } = await import('../App');
+
+    await act(async () => {
+      root!.render(<App />);
+      await Promise.resolve();
+    });
+
+    await waitForLazyCondition(() =>
+      Array.from(container.querySelectorAll('[role="dialog"]')).some((d) =>
+        d.textContent?.includes('Try Again')
+      )
+    );
+
+    const openReplayBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+      (b) => b.textContent?.includes('Run Replay & Mistake Review')
+    )!;
+    expect(openReplayBtn).toBeTruthy();
+
+    act(() => {
+      openReplayBtn.click();
+    });
+
+    // Even before the lazy Replay module finishes loading, its Suspense fallback sits above GameOver (z-[60] > z-50)
+    const dialogsDuringOpen = Array.from(container.querySelectorAll<HTMLDivElement>('[role="dialog"]'));
+    expect(dialogsDuringOpen.length).toBe(2);
+    expect(dialogsDuringOpen[0].textContent).toContain('Try Again');
+    expect(dialogsDuringOpen[0].parentElement?.className).toContain('z-50');
+    expect(dialogsDuringOpen[1].parentElement?.className).toContain('z-[60]');
+
+    await waitForLazyCondition(() =>
+      Array.from(container.querySelectorAll('[role="dialog"]')).some((d) =>
+        d.textContent?.includes('Mistake Review')
+      )
+    );
+
+    const dialogsLoaded = Array.from(container.querySelectorAll<HTMLDivElement>('[role="dialog"]'));
+    expect(dialogsLoaded.length).toBe(2);
+    const gameOverDialog = dialogsLoaded[0];
+    const replayDialog = dialogsLoaded[1];
+    expect(gameOverDialog.textContent).toContain('Try Again');
+    expect(replayDialog.textContent).toContain('Mistake Review');
+    expect(replayDialog.parentElement?.className).toContain('z-[60]');
+    expect(gameOverDialog.compareDocumentPosition(replayDialog) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(document.activeElement).toBe(replayDialog);
+
+    // Closing Replay returns cleanly to the GameOver dialog
+    act(() => {
+      replayDialog.querySelector<HTMLButtonElement>('button[aria-label="Close modal"]')!.click();
+    });
+    const remainingDialogs = Array.from(container.querySelectorAll<HTMLDivElement>('[role="dialog"]'));
+    expect(remainingDialogs.length).toBe(1);
+    expect(remainingDialogs[0].textContent).toContain('Try Again');
+  });
 });

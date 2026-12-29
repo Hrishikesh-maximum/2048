@@ -85,8 +85,9 @@ async function main() {
     optimizeDeps: { noDiscovery: true },
   });
 
+  let dbMod = null;
   try {
-    const dbMod = await vite.ssrLoadModule('/api/_lib/db.ts');
+    dbMod = await vite.ssrLoadModule('/api/_lib/db.ts');
     const healthMod = await vite.ssrLoadModule('/api/health.ts');
     const loginMod = await vite.ssrLoadModule('/api/auth/login.ts');
     const meMod = await vite.ssrLoadModule('/api/auth/me.ts');
@@ -284,7 +285,15 @@ async function main() {
 
     console.log('MYSQL_INTEGRATION_OK schema=7_tables auth_patch_delete=ok scores_daily_blitz=ok profile_for_update=ok');
   } finally {
-    await vite.close();
+    try {
+      if (dbMod?.closePool) {
+        await dbMod.closePool();
+      } else if (globalThis.__game2048Pool?.end) {
+        await globalThis.__game2048Pool.end();
+      }
+    } finally {
+      await vite.close();
+    }
   }
 }
 

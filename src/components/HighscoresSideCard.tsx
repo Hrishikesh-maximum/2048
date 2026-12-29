@@ -41,7 +41,7 @@ export const HighscoresSideCard: React.FC<HighscoresSideCardProps> = ({
     >
       <div className="flex items-center justify-between gap-2 mb-2">
         <div className="flex items-center gap-1.5 min-w-0">
-          <Trophy size={14} strokeWidth={1.6} className="shrink-0" style={{ color: 'var(--text-muted)' }} />
+          <Trophy size={14} strokeWidth={1.6} className="shrink-0" style={{ color: 'var(--accent)' }} />
           <span className="text-xs font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
             {title}
           </span>
@@ -50,7 +50,7 @@ export const HighscoresSideCard: React.FC<HighscoresSideCardProps> = ({
         <button
           type="button"
           onClick={onOpenLeaderboard}
-          className="inline-flex items-center gap-0.5 min-h-10 sm:min-h-0 px-2 -mr-2 sm:px-0 sm:mr-0 text-xs font-medium hover:underline cursor-pointer shrink-0"
+          className="inline-flex items-center gap-0.5 min-h-10 sm:min-h-0 px-2 -mr-2 sm:px-0 sm:mr-0 text-xs font-medium hover:underline cursor-pointer shrink-0 whitespace-nowrap"
           style={{ color: 'var(--text-secondary)' }}
         >
           <span>View all</span>
@@ -59,14 +59,14 @@ export const HighscoresSideCard: React.FC<HighscoresSideCardProps> = ({
       </div>
 
       {isLocalOnlyMode && activeModeLabel && (
-        <p className="text-[11px] mb-2 leading-snug" style={{ color: 'var(--text-muted)' }}>
+        <p className="text-xs mb-2 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
           {activeModeLabel} runs stay private · Standard modes sync to global ranks.
         </p>
       )}
 
       {offline ? (
         <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-          Offline — scores stay saved locally in your browser.
+          Offline — scores stay saved locally on this device.
         </p>
       ) : entries.length === 0 ? (
         <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
@@ -79,9 +79,7 @@ export const HighscoresSideCard: React.FC<HighscoresSideCardProps> = ({
               key={`${entry.rank}-${entry.displayName}`}
               className="flex items-center justify-between gap-2 h-8 px-2.5 rounded-lg text-xs"
               style={{
-                backgroundColor: entry.isCurrentUser
-                  ? 'var(--surface-raised)'
-                  : 'var(--surface-subtle)',
+                background: entry.isCurrentUser ? 'var(--soft-gradient)' : 'var(--surface-subtle)',
                 border: entry.isCurrentUser
                   ? '1px solid var(--accent)'
                   : '1px solid var(--border-hairline)',
@@ -90,14 +88,14 @@ export const HighscoresSideCard: React.FC<HighscoresSideCardProps> = ({
             >
               <span className="truncate font-medium">
                 <span
-                  className="font-mono mr-1.5 tabular-nums"
+                  className="font-mono mr-1.5 slashed-zero-nums"
                   style={{ color: entry.rank === 1 ? 'var(--accent)' : 'var(--text-muted)' }}
                 >
                   #{entry.rank}
                 </span>
                 {entry.displayName}
               </span>
-              <span className="font-mono font-semibold tabular-nums shrink-0">
+              <span className="font-mono font-semibold slashed-zero-nums shrink-0">
                 {entry.bestScore.toLocaleString()}
               </span>
             </div>

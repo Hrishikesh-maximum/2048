@@ -26,6 +26,7 @@ describe('Database Bootstrap & TiDB Serverless Migration Safety', () => {
 
       const ddls: string[] = [];
       let metadataQueries = 0;
+      let poolEndCalls = 0;
       let hasGoogleSubCol = false;
       let hasGoogleSubIdx = false;
       let hasPasswordHashCol = false;
@@ -34,6 +35,9 @@ describe('Database Bootstrap & TiDB Serverless Migration Safety', () => {
       vi.doMock('mysql2/promise', () => ({
         default: {
           createPool: () => ({
+            async end() {
+              poolEndCalls += 1;
+            },
             async query(sql: string) {
               const clean = sql.replace(/\s+/g, ' ').trim();
               if (clean.includes('information_schema.tables')) {
@@ -71,7 +75,7 @@ describe('Database Bootstrap & TiDB Serverless Migration Safety', () => {
         },
       }));
 
-      const { getPool } = await import('./db');
+      const { getPool, closePool } = await import('./db');
       await getPool();
 
       // Single metadata query instead of 4 sequential WAN checks
@@ -100,6 +104,10 @@ describe('Database Bootstrap & TiDB Serverless Migration Safety', () => {
       delete globalForDb.__game2048SchemaVersion;
       await getPool();
       expect(metadataQueries).toBe(0);
+
+      await closePool();
+      expect(poolEndCalls).toBe(1);
+      expect(globalForDb.__game2048Pool).toBeUndefined();
     } finally {
       delete globalForDb.__game2048Pool;
       delete globalForDb.__game2048SchemaReady;

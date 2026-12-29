@@ -795,25 +795,71 @@ export function applyThemeToDocument(theme: ThemeDefinition): void {
   );
   root.style.setProperty(
     '--border-hairline',
-    `color-mix(in srgb, ${theme.textPrimary} ${theme.isDark ? '10%' : '11%'}, transparent)`
+    `color-mix(in srgb, ${theme.textPrimary} ${theme.isDark ? '11%' : '11%'}, transparent)`
   );
   root.style.setProperty(
     '--text-secondary',
-    `color-mix(in srgb, ${theme.textPrimary} 72%, ${theme.pageBg})`
+    `color-mix(in srgb, ${theme.textPrimary} 80%, ${theme.pageBg})`
   );
   root.style.setProperty(
     '--text-muted',
-    `color-mix(in srgb, ${theme.textPrimary} 68%, ${theme.pageBg})`
+    `color-mix(in srgb, ${theme.textPrimary} 70%, ${theme.pageBg})`
   );
   root.style.setProperty(
     '--card-shadow',
-    theme.isDark ? 'none' : '0 1px 2px rgba(0, 0, 0, 0.05)'
+    theme.isDark
+      ? '0 2px 10px -2px rgba(2, 6, 23, 0.45)'
+      : `0 2px 10px -2px color-mix(in srgb, ${theme.accentFrom} 10%, rgba(51, 44, 38, 0.08))`
   );
   root.style.setProperty(
     '--modal-shadow',
     theme.isDark
-      ? '0 16px 40px rgba(0, 0, 0, 0.55)'
-      : '0 12px 32px rgba(0, 0, 0, 0.12)'
+      ? `0 20px 48px -10px color-mix(in srgb, ${theme.accentFrom} 10%, rgba(2, 6, 23, 0.72))`
+      : `0 18px 42px -10px color-mix(in srgb, ${theme.accentFrom} 16%, rgba(51, 44, 38, 0.18))`
+  );
+  root.style.setProperty(
+    '--shadow-colored',
+    theme.isDark
+      ? `0 10px 26px -8px color-mix(in srgb, ${theme.accentFrom} 10%, rgba(2, 6, 23, 0.68))`
+      : `0 8px 22px -6px color-mix(in srgb, ${theme.accentFrom} 24%, color-mix(in srgb, ${theme.textPrimary} 12%, transparent))`
+  );
+  root.style.setProperty(
+    '--shadow-accent',
+    `0 8px 22px -6px color-mix(in srgb, ${theme.accentFrom} ${theme.isDark ? '34%' : '40%'}, transparent)`
+  );
+  root.style.setProperty(
+    '--pill-bg',
+    theme.isDark
+      ? 'color-mix(in srgb, var(--surface-card) 84%, var(--surface-raised))'
+      : `color-mix(in srgb, var(--surface-card) 86%, ${theme.accentFrom} 8%)`
+  );
+  root.style.setProperty(
+    '--pill-border',
+    theme.isDark
+      ? 'var(--border-hairline)'
+      : `color-mix(in srgb, ${theme.accentFrom} 20%, var(--border-hairline))`
+  );
+  root.style.setProperty(
+    '--soft-gradient',
+    theme.isDark
+      ? 'linear-gradient(135deg, color-mix(in srgb, var(--surface-raised) 58%, var(--surface-card)), var(--surface-card))'
+      : `linear-gradient(135deg, color-mix(in srgb, ${theme.accentFrom} 10%, var(--surface-card)), color-mix(in srgb, ${theme.accentTo} 5%, var(--surface-subtle)))`
+  );
+  root.style.setProperty(
+    '--soft-border',
+    theme.isDark
+      ? 'var(--border-hairline)'
+      : `color-mix(in srgb, ${theme.accentFrom} 18%, var(--border-hairline))`
+  );
+  root.style.setProperty(
+    '--accent-soft',
+    `color-mix(in srgb, ${theme.accentFrom} ${theme.isDark ? '16%' : '13%'}, transparent)`
+  );
+  root.style.setProperty(
+    '--backdrop-scrim',
+    theme.isDark
+      ? 'rgba(2, 6, 18, 0.62)'
+      : `color-mix(in srgb, ${theme.textPrimary} 34%, transparent)`
   );
 
   const metaTheme = document.querySelector('meta[name="theme-color"]');

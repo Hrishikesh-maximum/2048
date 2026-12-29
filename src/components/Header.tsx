@@ -44,6 +44,7 @@ const MODE_OPTIONS: Array<{
   id: SpawnMode;
   label: string;
   hint: string;
+  preview: string;
   Icon: React.FC<{
     size?: number;
     strokeWidth?: number;
@@ -51,12 +52,12 @@ const MODE_OPTIONS: Array<{
     style?: React.CSSProperties;
   }>;
 }> = [
-  { id: 'progressive', label: 'Modern', hint: 'Milestone spawns', Icon: Grid2x2 },
-  { id: 'classic', label: 'Classic', hint: '2 & 4 spawns only', Icon: Layers },
-  { id: 'fibonacci', label: 'Fibonacci', hint: 'Sum pairs to 2584', Icon: Sigma },
-  { id: 'arcade', label: 'Arcade', hint: 'Power-ups & 128+ spawns', Icon: Zap },
-  { id: 'blitz', label: 'Blitz', hint: '2:00 + 128+ spawns', Icon: Timer },
-  { id: 'maze', label: 'Maze', hint: 'Walls & 128+ spawns', Icon: BrickWall },
+  { id: 'progressive', label: 'Modern', hint: 'Milestone spawns', preview: '128+', Icon: Grid2x2 },
+  { id: 'classic', label: 'Classic', hint: '2 & 4 spawns only', preview: '2·4', Icon: Layers },
+  { id: 'fibonacci', label: 'Fibonacci', hint: 'Sum pairs to 2584', preview: '1+2', Icon: Sigma },
+  { id: 'arcade', label: 'Arcade', hint: 'Power-ups & 128+', preview: '⚡3', Icon: Zap },
+  { id: 'blitz', label: 'Blitz', hint: '2:00 timed rush', preview: '2:00', Icon: Timer },
+  { id: 'maze', label: 'Maze', hint: 'Stone wall blocks', preview: '🧱', Icon: BrickWall },
 ];
 
 export const Header: React.FC<HeaderProps> = ({
@@ -175,18 +176,18 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header className="w-full mb-2.5 space-y-2">
-      {/* Primary Row: Title + Unified Mode/Grid Selector (Left) & Score Boxes (Right) */}
+      {/* Primary Row: Title + Floating Mode/Grid Pill (Left) & Aligned Score Boxes (Right) */}
       <div className="flex items-start justify-between gap-2 sm:gap-3">
         <div className="relative min-w-0 flex flex-col items-start">
           <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap">
             <h1
-              className="text-2xl sm:text-[38px] font-bold tracking-tight leading-none select-none"
+              className="text-2xl sm:text-[38px] font-bold tracking-tight leading-none select-none slashed-zero-nums"
               style={{ color: 'var(--text-primary)' }}
             >
               2048
             </h1>
 
-            {/* Single Mode & Grid Size Dropdown Trigger */}
+            {/* Floating Pill Trigger that Morphs/Grows Into the Mode Selector Menu */}
             <button
               ref={modeButtonRef}
               type="button"
@@ -194,18 +195,21 @@ export const Header: React.FC<HeaderProps> = ({
               aria-haspopup="dialog"
               aria-expanded={isModeMenuOpen}
               aria-label="Choose board size and game mode"
-              className="surface-raised inline-flex items-center gap-1.5 h-10 sm:h-7 px-2.5 rounded-lg text-xs font-medium max-w-[164px] sm:max-w-none hover:opacity-90 transition-opacity cursor-pointer"
-              style={{ color: 'var(--text-primary)' }}
+              className="surface-pill icon-btn-group inline-flex items-center gap-1.5 h-10 sm:h-8 px-3 rounded-full text-xs font-medium max-w-[172px] sm:max-w-none hover:opacity-95 transition-[transform,box-shadow,opacity] duration-150 active:scale-[0.98] whitespace-nowrap cursor-pointer"
+              style={{
+                color: 'var(--text-primary)',
+                borderColor: isModeMenuOpen ? 'var(--accent)' : undefined,
+              }}
             >
-              <span className="tabular-nums font-semibold shrink-0" style={{ color: 'var(--accent)' }}>
+              <span className="slashed-zero-nums font-semibold shrink-0" style={{ color: 'var(--accent)' }}>
                 {gridSize}×{gridSize}
               </span>
               <span style={{ color: 'var(--text-muted)' }}>·</span>
               <span className="truncate">{modeLabel}</span>
               <ChevronDown
                 size={13}
-                strokeWidth={1.75}
-                className={`transition-transform duration-150 ${
+                strokeWidth={1.8}
+                className={`shrink-0 transition-transform duration-200 ${
                   isModeMenuOpen ? 'rotate-180' : ''
                 }`}
                 style={{ color: 'var(--text-muted)' }}
@@ -217,14 +221,15 @@ export const Header: React.FC<HeaderProps> = ({
             <>
               <div
                 onClick={() => closeModeMenu(true)}
-                className="fixed inset-0 z-40 bg-black/40 sm:hidden animate-modal-backdrop"
+                className="fixed inset-0 z-40 sm:hidden animate-modal-backdrop"
+                style={{ backgroundColor: 'var(--backdrop-scrim)' }}
                 aria-hidden="true"
               />
               <div
                 ref={modePanelRef}
                 role="dialog"
                 aria-label="Board size and mode selector"
-                className="surface-card fixed inset-x-0 bottom-0 pb-[max(1rem,env(safe-area-inset-bottom))] rounded-t-2xl sm:rounded-2xl sm:inset-x-auto sm:bottom-auto sm:pb-3.5 sm:absolute sm:left-0 sm:top-full sm:mt-2 [@media(orientation:landscape)_and_(max-height:540px)]:fixed [@media(orientation:landscape)_and_(max-height:540px)]:inset-x-4 [@media(orientation:landscape)_and_(max-height:540px)]:top-3 [@media(orientation:landscape)_and_(max-height:540px)]:bottom-auto [@media(orientation:landscape)_and_(max-height:540px)]:mt-0 [@media(orientation:landscape)_and_(max-height:540px)]:mx-auto [@media(orientation:landscape)_and_(max-height:540px)]:max-h-[calc(100dvh-1.5rem)] z-50 sm:w-[340px] p-4 sm:p-3.5 animate-modal-card max-h-[84dvh] overflow-y-auto"
+                className="surface-card fixed inset-x-0 bottom-0 pb-[max(1rem,env(safe-area-inset-bottom))] rounded-t-2xl sm:rounded-2xl sm:inset-x-auto sm:bottom-auto sm:pb-3.5 sm:absolute sm:left-0 sm:top-full sm:mt-1.5 [@media(orientation:landscape)_and_(max-height:540px)]:fixed [@media(orientation:landscape)_and_(max-height:540px)]:inset-x-4 [@media(orientation:landscape)_and_(max-height:540px)]:top-3 [@media(orientation:landscape)_and_(max-height:540px)]:bottom-auto [@media(orientation:landscape)_and_(max-height:540px)]:mt-0 [@media(orientation:landscape)_and_(max-height:540px)]:mx-auto [@media(orientation:landscape)_and_(max-height:540px)]:max-h-[calc(100dvh-1.5rem)] z-50 sm:w-[348px] p-4 sm:p-3.5 animate-modal-card sm:animate-grow-menu max-h-[84dvh] overflow-y-auto"
                 style={{ boxShadow: 'var(--modal-shadow)' }}
               >
                 <div className="flex items-center justify-between gap-2 mb-3 sm:hidden">
@@ -264,7 +269,7 @@ export const Header: React.FC<HeaderProps> = ({
                             onChangeGridSize(size);
                             closeModeMenu(true);
                           }}
-                          className={`px-3 sm:px-2.5 h-10 sm:h-7 rounded-md text-xs font-medium tabular-nums transition-colors duration-150 ${
+                          className={`px-3 sm:px-2.5 h-10 sm:h-7 rounded-md text-xs font-medium slashed-zero-nums whitespace-nowrap transition-colors duration-150 ${
                             disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
                           }`}
                           style={
@@ -295,7 +300,7 @@ export const Header: React.FC<HeaderProps> = ({
                     </span>
                   </div>
                   <div className="grid grid-cols-2 gap-1.5">
-                    {MODE_OPTIONS.map(({ id, label, hint, Icon }) => {
+                    {MODE_OPTIONS.map(({ id, label, hint, preview, Icon }) => {
                       const active = !isDaily && !isDuel && spawnMode === id;
                       return (
                         <button
@@ -305,11 +310,11 @@ export const Header: React.FC<HeaderProps> = ({
                             onChangeSpawnMode(id);
                             closeModeMenu(true);
                           }}
-                          className="flex items-start gap-2 p-2.5 sm:p-2 rounded-xl text-left transition-colors duration-150 cursor-pointer hover:bg-[var(--surface-raised)]"
+                          className="icon-btn-group flex items-start gap-2 p-2.5 sm:p-2 rounded-xl text-left transition-colors duration-150 cursor-pointer hover:bg-[var(--surface-raised)]"
                           style={
                             active
                               ? {
-                                  backgroundColor: 'var(--surface-raised)',
+                                  background: 'var(--soft-gradient)',
                                   border: '1px solid var(--accent)',
                                 }
                               : {
@@ -318,30 +323,41 @@ export const Header: React.FC<HeaderProps> = ({
                                 }
                           }
                         >
-                          <Icon
-                            size={15}
-                            strokeWidth={1.6}
-                            className="shrink-0 mt-0.5"
-                            style={{ color: active ? 'var(--accent)' : 'var(--text-muted)' }}
-                          />
+                          <span
+                            className="icon-pop w-7 h-7 rounded-lg flex items-center justify-center shrink-0 mt-0.5"
+                            style={{
+                              backgroundColor: active ? 'var(--accent-soft)' : 'var(--surface-raised)',
+                              color: active ? 'var(--accent)' : 'var(--text-secondary)',
+                            }}
+                          >
+                            <Icon size={14} strokeWidth={1.7} />
+                          </span>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center justify-between gap-1">
                               <span
-                                className="text-xs font-semibold truncate"
+                                className="text-xs font-semibold truncate whitespace-nowrap"
                                 style={{ color: 'var(--text-primary)' }}
                               >
                                 {label}
                               </span>
-                              {active && (
+                              {active ? (
                                 <Check
                                   size={12}
                                   strokeWidth={2}
+                                  className="shrink-0"
                                   style={{ color: 'var(--accent)' }}
                                 />
+                              ) : (
+                                <span
+                                  className="text-[11px] font-mono font-medium slashed-zero-nums shrink-0"
+                                  style={{ color: 'var(--text-muted)' }}
+                                >
+                                  {preview}
+                                </span>
                               )}
                             </div>
                             <p
-                              className="text-[11px] leading-tight truncate"
+                              className="text-[11px] leading-tight truncate mt-0.5"
                               style={{ color: 'var(--text-muted)' }}
                             >
                               {hint}
@@ -456,12 +472,12 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Score & Best Counters */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <div className="surface-card relative flex flex-col items-end justify-center min-w-[64px] sm:min-w-[92px] px-2 sm:px-3 py-1.5 rounded-xl">
-            <span className="text-[11px] leading-none" style={{ color: 'var(--text-muted)' }}>
+          <div className="surface-card relative flex flex-col items-end justify-center min-w-[68px] sm:min-w-[96px] px-2.5 sm:px-3 py-1.5 rounded-xl">
+            <span className="text-[11px] font-medium leading-none" style={{ color: 'var(--text-muted)' }}>
               Score
             </span>
             <span
-              className="text-base sm:text-lg font-semibold tabular-nums leading-tight mt-0.5"
+              className="text-base sm:text-lg font-semibold slashed-zero-nums leading-tight mt-0.5"
               style={{ color: 'var(--text-primary)' }}
             >
               {score.toLocaleString()}
@@ -471,7 +487,7 @@ export const Header: React.FC<HeaderProps> = ({
               scorePopups.map((popup) => (
                 <span
                   key={popup.id}
-                  className="absolute top-1 left-2 text-xs font-semibold tabular-nums pointer-events-none animate-score-float"
+                  className="absolute top-1 left-2 text-xs font-semibold slashed-zero-nums pointer-events-none animate-score-float"
                   style={{ color: 'var(--accent)' }}
                 >
                   +{popup.value}
@@ -480,18 +496,26 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
 
           <div
-            className="surface-card relative flex flex-col items-end justify-center min-w-[64px] sm:min-w-[92px] px-2 sm:px-3 py-1.5 rounded-xl"
-            style={isNewBest ? { borderColor: 'var(--accent)' } : undefined}
+            className="surface-card relative flex flex-col items-end justify-center min-w-[68px] sm:min-w-[96px] px-2.5 sm:px-3 py-1.5 rounded-xl transition-shadow duration-200"
+            style={
+              isNewBest
+                ? {
+                    borderColor: 'var(--accent)',
+                    boxShadow: 'var(--shadow-colored)',
+                    background: 'var(--soft-gradient)',
+                  }
+                : undefined
+            }
             title="Best score for current mode"
           >
             <span
-              className="text-[11px] leading-none"
+              className="text-[11px] font-medium leading-none"
               style={{ color: isNewBest ? 'var(--accent)' : 'var(--text-muted)' }}
             >
               Best
             </span>
             <span
-              className="text-base sm:text-lg font-semibold tabular-nums leading-tight mt-0.5"
+              className="text-base sm:text-lg font-semibold slashed-zero-nums leading-tight mt-0.5"
               style={{ color: 'var(--text-primary)' }}
             >
               {bestScore.toLocaleString()}
@@ -502,7 +526,7 @@ export const Header: React.FC<HeaderProps> = ({
 
       {/* Live Friend Ghost Duel Strip (only shown during Duel mode) */}
       {isDuel && duel && (
-        <div className="surface-card px-3 py-2 rounded-xl text-xs">
+        <div className="surface-soft-gradient px-3 py-2 rounded-xl text-xs">
           <div className="flex items-center justify-between gap-2 mb-1.5">
             <span
               className="inline-flex items-center gap-1.5 font-medium"
@@ -510,14 +534,14 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <Swords size={14} strokeWidth={1.6} style={{ color: 'var(--text-muted)' }} />
               Ghost target:{' '}
-              <span className="tabular-nums font-semibold">
+              <span className="slashed-zero-nums font-semibold">
                 {duel.targetScore > 0 ? duel.targetScore.toLocaleString() : 'Beat your seed'}
               </span>
             </span>
             <div className="flex items-center gap-2">
               {duel.targetScore > 0 && (
                 <span
-                  className="font-medium tabular-nums"
+                  className="font-medium slashed-zero-nums whitespace-nowrap"
                   style={{
                     color: duelDelta >= 0 ? '#16a34a' : 'var(--accent)',
                   }}
@@ -531,7 +555,7 @@ export const Header: React.FC<HeaderProps> = ({
                 <button
                   type="button"
                   onClick={onExitDuel}
-                  className="w-9 h-9 sm:w-6 sm:h-6 -my-1.5 inline-flex items-center justify-center rounded hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                  className="w-9 h-9 sm:w-6 sm:h-6 -my-1.5 inline-flex items-center justify-center rounded hover:bg-[var(--surface-raised)] cursor-pointer"
                   style={{ color: 'var(--text-muted)' }}
                   title="Exit Duel Mode"
                   aria-label="Exit Duel Mode"
