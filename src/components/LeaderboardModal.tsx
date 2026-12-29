@@ -176,9 +176,9 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
         </div>
 
         {/* Grid Tabs */}
-        <div className="flex items-center justify-between gap-2 mb-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           {selectedMode !== 'daily' ? (
-            <div className="surface-raised inline-flex p-0.5 rounded-lg">
+            <div className="surface-raised inline-flex p-0.5 rounded-lg max-w-full">
               {([4, 5, 6] as GridSize[]).map((size) => {
                 const active = selectedGrid === size;
                 return (
@@ -187,7 +187,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                     type="button"
                     aria-pressed={active}
                     onClick={() => setSelectedGrid(size)}
-                    className="px-2.5 sm:px-3 min-h-11 sm:min-h-0 py-1 rounded-md text-xs font-medium slashed-zero-nums whitespace-nowrap transition-colors cursor-pointer"
+                    className="px-2 sm:px-3 min-h-11 sm:min-h-0 py-1 rounded-md text-xs font-medium slashed-zero-nums whitespace-nowrap transition-colors cursor-pointer"
                     style={
                       active
                         ? { backgroundColor: 'var(--surface-card)', color: 'var(--text-primary)' }
@@ -212,7 +212,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                 onClose();
                 onOpenLogin();
               }}
-              className="surface-raised inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium whitespace-nowrap hover:opacity-85 transition-opacity cursor-pointer"
+              className="surface-raised inline-flex items-center gap-1.5 min-h-11 sm:min-h-0 sm:h-8 px-2.5 rounded-lg text-xs font-medium whitespace-nowrap hover:opacity-85 transition-opacity cursor-pointer"
               style={{ color: 'var(--text-primary)' }}
             >
               <Mail size={12} strokeWidth={1.6} />

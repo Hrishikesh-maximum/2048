@@ -197,7 +197,7 @@ export const AuthShowcasePanel: React.FC<AuthShowcasePanelProps> = ({
       </section>
 
       <section className="surface-card rounded-2xl p-5 flex flex-col gap-3">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <Trophy size={16} strokeWidth={1.6} style={{ color: 'var(--accent)' }} />
             <div>

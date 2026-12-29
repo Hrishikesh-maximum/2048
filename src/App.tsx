@@ -921,11 +921,19 @@ export const App: React.FC = () => {
 
         {/* Row 2, Col 2: Push-Over Mobile Drawer (< md) & Inline Side Rail (md+) */}
         {hasSidebarCards && (
-          <aside className="game-main-rail relative z-10 min-w-0 w-full flex flex-col gap-3">
+          <aside
+            className={`game-main-rail relative ${
+              isMobileRailOpen ? 'z-40 md:z-10' : 'z-10'
+            } min-w-0 w-full flex flex-col gap-3`}
+          >
             <button
               ref={railToggleRef}
               type="button"
-              onClick={() => setIsMobileRailOpen((o) => !o)}
+              onClick={() => {
+                setIsModeMenuOpen(false);
+                setIsMoreMenuOpen(false);
+                setIsMobileRailOpen((o) => !o);
+              }}
               aria-expanded={isMobileRailOpen}
               className="surface-pill md:hidden w-full min-h-11 flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl text-xs font-medium whitespace-nowrap cursor-pointer"
               style={{ color: 'var(--text-primary)' }}

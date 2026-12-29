@@ -1439,5 +1439,15 @@ describe('Game-Focused Header, Controls & Menu Accessibility', () => {
     expect(
       container.querySelector('[role="dialog"][aria-label="Board size and mode selector"]')
     ).not.toBeNull();
+
+    // Opening mobile Peak/Highscores drawer closes mode menu & elevates rail above nav (z-30) and controls (z-20)
+    const railAside = container.querySelector('aside.game-main-rail')!;
+    const railBtn = railAside.querySelector<HTMLButtonElement>('button[aria-expanded]')!;
+    expect(railAside.className).toContain('z-10');
+    act(() => {
+      railBtn.click();
+    });
+    expect(railAside.className).toContain('z-40 md:z-10');
+    expect(controlsShell.className).toContain('z-20');
   });
 });

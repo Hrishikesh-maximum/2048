@@ -302,6 +302,26 @@ async function main() {
       }
       await new Promise((r) => setTimeout(r, 200));
 
+      // Verify Peak/Highscores mobile snapshot drawer renders above top nav & score controls (zero overlap)
+      await evalJs(`document.querySelector('aside button[aria-expanded]')?.click()`);
+      await new Promise((r) => setTimeout(r, 250));
+      const portraitDrawerCheck = await evalJs(`(() => {
+        const closeBtn = document.querySelector('button[aria-label="Close board snapshot drawer"]');
+        const drawer = closeBtn ? closeBtn.closest('div.fixed') : null;
+        if (!closeBtn || !drawer) return { ok: false, reason: 'missing drawer or close button' };
+        const dr = drawer.getBoundingClientRect();
+        const cr = closeBtn.getBoundingClientRect();
+        const topHit = document.elementFromPoint(Math.round(dr.left + dr.width / 2), 24);
+        const closeHit = document.elementFromPoint(Math.round(cr.left + cr.width / 2), Math.round(cr.top + cr.height / 2));
+        const ok = Boolean(topHit && drawer.contains(topHit) && closeHit && drawer.contains(closeHit));
+        closeBtn.click();
+        return { ok, topHitInDrawer: Boolean(topHit && drawer.contains(topHit)), closeHitInDrawer: Boolean(closeHit && drawer.contains(closeHit)) };
+      })()`);
+      if (!portraitDrawerCheck.ok) {
+        throw new Error(`Portrait Peak/Highscores drawer overlapped by top bar or controls: ${JSON.stringify(portraitDrawerCheck)}`);
+      }
+      await new Promise((r) => setTimeout(r, 200));
+
       // Exercise Global Highscores modal (confirming 5x5 + all modes tabs)
       await evalJs(`(() => {
         document.querySelector('button[aria-label="Global Highscores"]')?.click();
