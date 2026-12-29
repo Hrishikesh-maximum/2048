@@ -599,4 +599,94 @@ describe('SettingsPage UI & 18 Themes Integration', () => {
     fireSwipe(window, 16, 160);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('edits player display name via PATCH /api/profile in Data & Shortcuts tab', async () => {
+    const onAccountUpdated = vi.fn();
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          ok: true,
+          user: {
+            id: 42,
+            email: 'player@gmail.com',
+            displayName: 'GrandMaster',
+            hasPassword: true,
+            hasGoogleLinked: false,
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    act(() => {
+      root!.render(
+        <SettingsTestHarness
+          user={{
+            id: 42,
+            email: 'player@gmail.com',
+            displayName: 'PlayerOne',
+            hasPassword: true,
+            hasGoogleLinked: false,
+          }}
+          onAccountUpdated={onAccountUpdated}
+          onClose={() => undefined}
+          onExportBackup={() => undefined}
+          onClearLocalScores={() => undefined}
+        />
+      );
+    });
+
+    const dataTabBtn = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('button[role="tab"]')
+    ).find((b) => b.textContent?.includes('Data & Shortcuts'))!;
+    act(() => {
+      dataTabBtn.click();
+    });
+
+    const editNameBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+      b.textContent?.includes('Edit player name')
+    )!;
+    expect(editNameBtn).toBeDefined();
+
+    act(() => {
+      editNameBtn.click();
+    });
+
+    const nameInput = container.querySelector<HTMLInputElement>('#settings-player-name')!;
+    expect(nameInput).not.toBeNull();
+    expect(nameInput.value).toBe('PlayerOne');
+
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    await act(async () => {
+      setter.call(nameInput, 'A');
+      nameInput.dispatchEvent(new Event('input', { bubbles: true }));
+      nameInput.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(container.textContent).toContain('Player name must be between 2 and 40 characters.');
+
+    await act(async () => {
+      setter.call(nameInput, '  GrandMaster  ');
+      nameInput.dispatchEvent(new Event('input', { bubbles: true }));
+      nameInput.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/profile');
+    expect((fetchMock.mock.calls[0][1] as RequestInit).method).toBe('PATCH');
+    expect(JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body))).toEqual({
+      displayName: 'GrandMaster',
+    });
+    expect(onAccountUpdated).toHaveBeenCalledWith({
+      id: 42,
+      email: 'player@gmail.com',
+      displayName: 'GrandMaster',
+      hasPassword: true,
+      hasGoogleLinked: false,
+    });
+    expect(container.textContent).toContain('Player name updated');
+  });
 });

@@ -1,5 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Download, Eye, EyeOff, KeyRound, Mail, ShieldCheck, Trash2, Upload } from 'lucide-react';
+import {
+  ChevronDown,
+  Download,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Mail,
+  Pencil,
+  ShieldCheck,
+  Trash2,
+  Upload,
+} from 'lucide-react';
 import type { AuthUser, UserBestScores } from '../../types/auth';
 import type { AppSettings } from '../../types/settings';
 import { deleteCloudAccount, loginWithGmail, updateAccountCredentials } from '../../utils/api';
@@ -46,6 +57,9 @@ const DataTabInner: React.FC<DataTabProps> = ({
   hasClearLocalScores,
   onCancelClear,
 }) => {
+  const [showNameForm, setShowNameForm] = useState(false);
+  const [displayNameInput, setDisplayNameInput] = useState(user?.displayName ?? '');
+  const [isSavingName, setIsSavingName] = useState(false);
   const [showPasswordForm, setShowPasswordForm] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -65,6 +79,63 @@ const DataTabInner: React.FC<DataTabProps> = ({
       requestSeqRef.current += 1;
     };
   }, []);
+
+  const handleUpdateDisplayName = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || isSavingName || isSavingPassword || isDeletingAccount) return;
+    onErrorMessage?.(null);
+
+    const cleanedName = Array.from(displayNameInput)
+      .filter((ch) => {
+        const code = ch.charCodeAt(0);
+        return !(code < 32 || (code >= 127 && code <= 159)) && ch !== '<' && ch !== '>';
+      })
+      .join('')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    if (cleanedName.length < 2 || cleanedName.length > 40) {
+      onErrorMessage?.('Player name must be between 2 and 40 characters.');
+      return;
+    }
+
+    if (cleanedName === user.displayName) {
+      setShowNameForm(false);
+      return;
+    }
+
+    const submittedUserId = user.id;
+    const submittedEmail = user.email;
+    const requestSeq = ++requestSeqRef.current;
+
+    setIsSavingName(true);
+    let patchRes: Awaited<ReturnType<typeof updateAccountCredentials>>;
+    try {
+      patchRes = await updateAccountCredentials({ displayName: cleanedName });
+    } finally {
+      if (isMountedRef.current && requestSeqRef.current === requestSeq) {
+        setIsSavingName(false);
+      }
+    }
+
+    if (!isMountedRef.current || requestSeqRef.current !== requestSeq) {
+      return;
+    }
+
+    if (!patchRes.ok || !patchRes.user) {
+      onErrorMessage?.(patchRes.error || 'Could not update player name right now.');
+      return;
+    }
+
+    if (patchRes.user.id !== submittedUserId || patchRes.user.email !== submittedEmail) {
+      return;
+    }
+
+    setDisplayNameInput(patchRes.user.displayName);
+    setShowNameForm(false);
+    onAccountUpdated?.(patchRes.user);
+    onStatusMessage?.('Player name updated');
+  };
 
   const handleAttachPassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -228,17 +299,30 @@ const DataTabInner: React.FC<DataTabProps> = ({
           )}
         </div>
 
-        {/* In-place Account Security & Linking Actions */}
-        {user &&
-          (googleOAuthEnabled ||
-            user.hasPassword ||
-            user.hasPassword === false ||
-            user.hasGoogleLinked) && (
+        {/* In-place Account Profile, Security & Linking Actions */}
+        {user && (
           <div
             className="pt-3 flex flex-col gap-2.5"
             style={{ borderTop: '1px solid var(--border-hairline)' }}
           >
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={isSavingName || isSavingPassword || isDeletingAccount}
+                onClick={() => {
+                  onErrorMessage?.(null);
+                  setShowPasswordForm(false);
+                  setShowDeleteForm(false);
+                  setDisplayNameInput(user.displayName);
+                  setShowNameForm((prev) => !prev);
+                }}
+                className="surface-raised inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-xs font-medium hover:opacity-85 disabled:opacity-60 disabled:cursor-not-allowed transition-opacity cursor-pointer"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                <Pencil size={13} strokeWidth={1.6} />
+                <span>{showNameForm ? 'Cancel name edit' : 'Edit player name'}</span>
+              </button>
+
               {user.hasGoogleLinked && (
                 <span
                   className="surface-subtle inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium"
@@ -276,9 +360,10 @@ const DataTabInner: React.FC<DataTabProps> = ({
               {(user.hasPassword === false || user.hasPassword === true) && (
                 <button
                   type="button"
-                  disabled={isSavingPassword || isDeletingAccount}
+                  disabled={isSavingName || isSavingPassword || isDeletingAccount}
                   onClick={() => {
                     onErrorMessage?.(null);
+                    setShowNameForm(false);
                     setShowDeleteForm(false);
                     setShowPasswordForm((prev) => !prev);
                   }}
@@ -299,9 +384,10 @@ const DataTabInner: React.FC<DataTabProps> = ({
               {onAccountDeleted && (
                 <button
                   type="button"
-                  disabled={isDeletingAccount || isSavingPassword}
+                  disabled={isSavingName || isDeletingAccount || isSavingPassword}
                   onClick={() => {
                     onErrorMessage?.(null);
+                    setShowNameForm(false);
                     setShowPasswordForm(false);
                     setShowDeleteForm((prev) => !prev);
                   }}
@@ -312,6 +398,39 @@ const DataTabInner: React.FC<DataTabProps> = ({
                 </button>
               )}
             </div>
+
+            {showNameForm && (
+              <form onSubmit={handleUpdateDisplayName} className="flex flex-wrap items-center gap-2 pt-1">
+                <input
+                  id="settings-player-name"
+                  type="text"
+                  required
+                  minLength={2}
+                  maxLength={40}
+                  autoComplete="nickname"
+                  aria-label="Player name"
+                  value={displayNameInput}
+                  onChange={(e) => {
+                    setDisplayNameInput(e.target.value);
+                    onErrorMessage?.(null);
+                  }}
+                  placeholder="Player name (2–40 chars)"
+                  className="surface-subtle flex-1 min-w-[180px] h-10 px-3 rounded-lg text-xs sm:text-sm focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                  style={{ color: 'var(--text-primary)' }}
+                />
+                <button
+                  type="submit"
+                  disabled={isSavingName}
+                  className="h-10 px-4 rounded-lg text-xs font-medium whitespace-nowrap hover:opacity-90 disabled:opacity-60 cursor-pointer"
+                  style={{
+                    backgroundColor: 'var(--text-primary)',
+                    color: 'var(--bg-page)',
+                  }}
+                >
+                  {isSavingName ? 'Saving…' : 'Save name'}
+                </button>
+              </form>
+            )}
 
             {showPasswordForm && (user.hasPassword === false || user.hasPassword === true) && (
               <form onSubmit={handleAttachPassword} className="flex flex-wrap items-center gap-2 pt-1">

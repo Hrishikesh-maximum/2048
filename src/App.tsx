@@ -780,7 +780,7 @@ export const App: React.FC = () => {
 
       {/* Main Centered Game Board + Optional Side Rail / Push-Over Mobile Drawer */}
       <main
-        className={`game-main relative z-10 w-full mx-auto my-auto grid grid-cols-1 gap-4 items-start ${
+        className={`game-main relative w-full mx-auto my-auto grid grid-cols-1 gap-4 items-start ${
           hasSidebarCards
             ? 'max-w-[500px] md:max-w-[780px] md:grid-cols-[minmax(0,500px)_252px] md:gap-x-7 md:gap-y-0'
             : 'max-w-[500px]'
@@ -788,7 +788,9 @@ export const App: React.FC = () => {
       >
         {/* Row 1, Col 1: Header + Controls */}
         <div
-          className={`game-main-controls w-full transition-[transform,opacity] duration-200 md:translate-x-0 md:opacity-100 ${
+          className={`game-main-controls relative ${
+            isModeMenuOpen ? 'z-40' : 'z-20'
+          } min-w-0 w-full transition-[transform,opacity] duration-200 md:translate-x-0 md:opacity-100 ${
             isMobileRailOpen ? '-translate-x-2 opacity-90' : ''
           }`}
         >
@@ -844,7 +846,7 @@ export const App: React.FC = () => {
 
         {/* Row 2, Col 1: Primary 2048 Game Board */}
         <div
-          className={`game-main-board w-full transition-[transform,opacity] duration-200 md:translate-x-0 md:opacity-100 ${
+          className={`game-main-board relative z-10 min-w-0 w-full transition-[transform,opacity] duration-200 md:translate-x-0 md:opacity-100 ${
             isMobileRailOpen ? '-translate-x-2 opacity-90' : ''
           }`}
         >
@@ -916,7 +918,7 @@ export const App: React.FC = () => {
 
         {/* Row 2, Col 2: Push-Over Mobile Drawer (< md) & Inline Side Rail (md+) */}
         {hasSidebarCards && (
-          <aside className="game-main-rail w-full flex flex-col gap-3">
+          <aside className="game-main-rail relative z-10 min-w-0 w-full flex flex-col gap-3">
             <button
               ref={railToggleRef}
               type="button"

@@ -231,6 +231,14 @@ function checkFrontendAndRepoHygiene() {
     'index.html missing apple-touch-icon /icon-192.png'
   );
   assert(
+    indexHtml.includes('property="og:image"') && indexHtml.includes('/og-image.png'),
+    'index.html missing og:image link preview metadata'
+  );
+  assert(
+    indexHtml.includes('name="twitter:image"') && indexHtml.includes('/og-image.png'),
+    'index.html missing twitter:image link preview metadata'
+  );
+  assert(
     !/<script(?![^>]*\bsrc=)[^>]*>/i.test(indexHtml),
     'index.html must not contain inline <script> tags under strict CSP'
   );
@@ -245,7 +253,7 @@ function checkFrontendAndRepoHygiene() {
   );
 
   const pngMagic = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-  for (const iconName of ['icon-192.png', 'icon-512.png']) {
+  for (const iconName of ['icon-192.png', 'icon-512.png', 'og-image.png']) {
     const iconPath = path.join(ROOT, 'public', iconName);
     assert(fs.existsSync(iconPath), `Missing public/${iconName}`);
     const iconHead = fs.readFileSync(iconPath).subarray(0, 8);
@@ -290,7 +298,7 @@ function checkDistBundles() {
   const distDir = path.join(ROOT, 'dist');
   assert(fs.existsSync(distDir), 'Missing dist directory; run npm run build first');
 
-  for (const reqFile of ['index.html', 'theme-init.js', 'icon-192.png', 'icon-512.png', 'manifest.webmanifest', 'sw.js']) {
+  for (const reqFile of ['index.html', 'theme-init.js', 'icon-192.png', 'icon-512.png', 'og-image.png', 'manifest.webmanifest', 'sw.js']) {
     assert(fs.existsSync(path.join(distDir, reqFile)), `Missing built dist/${reqFile}`);
   }
 

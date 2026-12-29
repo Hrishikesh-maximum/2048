@@ -1402,4 +1402,42 @@ describe('Game-Focused Header, Controls & Menu Accessibility', () => {
     expect(remainingDialogs.length).toBe(1);
     expect(remainingDialogs[0].textContent).toContain('Try Again');
   });
+
+  it('stacks game controls and Header mode options above the game board', async () => {
+    vi.doMock('../utils/api', () => ({
+      fetchSession: vi.fn().mockResolvedValue({ ok: true, user: null }),
+      loginWithGmail: vi.fn(),
+      logoutSession: vi.fn().mockResolvedValue(undefined),
+      fetchLeaderboard: vi.fn().mockResolvedValue({ ok: true, leaderboard: [] }),
+      submitHighscore: vi.fn().mockResolvedValue({ ok: true }),
+      fetchPlayerStats: vi.fn().mockResolvedValue({ ok: false }),
+      syncPlayerStats: vi.fn().mockResolvedValue({ ok: true }),
+      fetchCloudProfile: vi.fn().mockResolvedValue({ ok: false }),
+      syncCloudProfile: vi.fn().mockResolvedValue({ ok: true }),
+    }));
+
+    const { default: App } = await import('../App');
+
+    await act(async () => {
+      root!.render(<App />);
+      await Promise.resolve();
+    });
+
+    const controlsShell = container.querySelector('.game-main-controls')!;
+    const boardShell = container.querySelector('.game-main-board')!;
+    expect(controlsShell.className).toContain('z-20');
+    expect(boardShell.className).toContain('z-10');
+
+    const modeBtn = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Choose board size and game mode"]'
+    )!;
+    act(() => {
+      modeBtn.click();
+    });
+
+    expect(controlsShell.className).toContain('z-40');
+    expect(
+      container.querySelector('[role="dialog"][aria-label="Board size and mode selector"]')
+    ).not.toBeNull();
+  });
 });

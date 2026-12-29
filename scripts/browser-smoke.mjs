@@ -382,6 +382,43 @@ async function main() {
       }
       await new Promise((r) => setTimeout(r, 150));
 
+      // Verify desktop (1280x800) Header mode options popover sits cleanly ABOVE the board via real elementFromPoint hit-testing
+      await client.call('Emulation.setDeviceMetricsOverride', {
+        width: 1280,
+        height: 800,
+        deviceScaleFactor: 1,
+        mobile: false,
+      }, sessionId);
+      await new Promise((r) => setTimeout(r, 250));
+      await evalJs(`document.querySelector('button[aria-label="Choose board size and game mode"]')?.click()`);
+      await new Promise((r) => setTimeout(r, 200));
+      const desktopModeOverlay = await evalJs(`(() => {
+        const d = document.querySelector('[role="dialog"][aria-label="Board size and mode selector"]');
+        const controls = document.querySelector('.game-main-controls');
+        const board = document.querySelector('.game-main-board');
+        if (!d || !controls || !board) return { ok: false, reason: 'missing elements' };
+        const dr = d.getBoundingClientRect();
+        const cr = controls.getBoundingClientRect();
+        const br = board.getBoundingClientRect();
+        const hitX = Math.round(dr.left + dr.width / 2);
+        const hitY = Math.round(dr.top + dr.height / 2);
+        const hitEl = document.elementFromPoint(hitX, hitY);
+        const hitInsideDialog = Boolean(hitEl && d.contains(hitEl));
+        const controlsOverlapBoard = cr.bottom > br.top + 1;
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        return { ok: hitInsideDialog && !controlsOverlapBoard, hitInsideDialog, controlsOverlapBoard };
+      })()`);
+      if (!desktopModeOverlay.ok) {
+        throw new Error(`Desktop mode options / board overlap failed: ${JSON.stringify(desktopModeOverlay)}`);
+      }
+      await client.call('Emulation.setDeviceMetricsOverride', {
+        width: 667,
+        height: 375,
+        deviceScaleFactor: 2,
+        mobile: true,
+      }, sessionId);
+      await new Promise((r) => setTimeout(r, 200));
+
       // Exercise real pointer swipe across the board center AND keyboard fallback
       const cx = landscape.trayCenterX;
       const cy = landscape.trayCenterY;
