@@ -169,7 +169,6 @@ describe('Animal Companions & Move Feedback', () => {
           companionId={companionId}
           reaction={reaction}
           moves={moves}
-          onClose={() => undefined}
         />
       );
     }
@@ -214,6 +213,14 @@ describe('Animal Companions & Move Feedback', () => {
       const statusEl = container.querySelector('[role="status"]');
       expect(statusEl).not.toBeNull();
       expect(statusEl?.getAttribute('aria-atomic')).toBe('true');
+
+      // Petting the seated animal responds with its personality pat line
+      const petBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Pet Olive (Cat)"]');
+      expect(petBtn).not.toBeNull();
+      await act(async () => {
+        petBtn!.click();
+      });
+      expect(statusEl?.textContent).toContain('Prrrr');
 
       await act(async () => {
         root!.render(

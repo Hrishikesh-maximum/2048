@@ -1451,7 +1451,7 @@ describe('Game-Focused Header, Controls & Menu Accessibility', () => {
     expect(controlsShell.className).toContain('z-20');
   });
 
-  it('displays the selected animal companion above the board and lets the close button dismiss it', async () => {
+  it('renders a large animal companion perched on top of the board without an inline close button', async () => {
     vi.doMock('../utils/api', () => ({
       fetchSession: vi.fn().mockResolvedValue({ ok: true, user: null }),
       loginWithGmail: vi.fn(),
@@ -1474,18 +1474,16 @@ describe('Game-Focused Header, Controls & Menu Accessibility', () => {
     const companionEl = container.querySelector('[data-testid="board-companion"]');
     expect(companionEl).not.toBeNull();
     expect(companionEl?.textContent).toContain('Barnaby');
+    expect(companionEl?.textContent).not.toContain('Twists head');
 
-    const closeBtn = companionEl?.querySelector<HTMLButtonElement>(
-      'button[aria-label="Close Barnaby companion"]'
+    const petBtn = companionEl?.querySelector<HTMLButtonElement>(
+      'button[aria-label="Pet Barnaby (Owl)"]'
     );
-    expect(closeBtn).toBeTruthy();
-
-    act(() => {
-      closeBtn!.click();
-    });
-
-    expect(container.querySelector('[data-testid="board-companion"]')).toBeNull();
-    const persisted = JSON.parse(localStorage.getItem('2048_settings') || '{}');
-    expect(persisted.companionEnabled).toBe(false);
+    expect(petBtn).not.toBeNull();
+    const svg = petBtn?.querySelector('svg');
+    expect(Number(svg?.getAttribute('width'))).toBeGreaterThanOrEqual(80);
+    expect(
+      companionEl?.querySelector('button[aria-label="Close Barnaby companion"]')
+    ).toBeNull();
   });
 });

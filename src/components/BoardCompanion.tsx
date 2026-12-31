@@ -1,5 +1,4 @@
-import React from 'react';
-import { X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { CompanionId } from '../types/settings';
 import { getCompanionById, type CompanionReaction } from '../utils/companions';
 import { AnimalAvatar } from './AnimalAvatar';
@@ -9,10 +8,12 @@ interface BoardCompanionProps {
   reaction: CompanionReaction | null;
   moves: number;
   animationsEnabled?: boolean;
-  onClose: () => void;
 }
 
-const MOOD_BADGES: Record<'milestone' | 'good' | 'bad', { label: string; color: string; bg: string }> = {
+const MOOD_BADGES: Record<
+  'milestone' | 'good' | 'bad' | 'pat',
+  { label: string; color: string; bg: string }
+> = {
   milestone: {
     label: 'New Tile',
     color: 'var(--accent)',
@@ -28,6 +29,11 @@ const MOOD_BADGES: Record<'milestone' | 'good' | 'bad', { label: string; color: 
     color: 'var(--text-primary)',
     bg: 'var(--surface-raised)',
   },
+  pat: {
+    label: 'Happy',
+    color: 'var(--accent)',
+    bg: 'var(--accent-soft)',
+  },
 };
 
 export const BoardCompanion: React.FC<BoardCompanionProps> = ({
@@ -35,69 +41,120 @@ export const BoardCompanion: React.FC<BoardCompanionProps> = ({
   reaction,
   moves,
   animationsEnabled = true,
-  onClose,
 }) => {
   const character = getCompanionById(companionId);
-  const mood = reaction?.mood ?? 'idle';
-  const badge = mood === 'idle' ? null : MOOD_BADGES[mood];
+  const [patInfo, setPatInfo] = useState<{ id: CompanionId; until: number } | null>(null);
+  const [patBounce, setPatBounce] = useState(false);
+  const bounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const isPatted = patInfo !== null && patInfo.id === companionId;
+
+  useEffect(() => {
+    if (!isPatted) return;
+    const t = setTimeout(() => {
+      setPatInfo(null);
+      setPatBounce(false);
+    }, 3200);
+    return () => clearTimeout(t);
+  }, [isPatted]);
+
+  useEffect(() => {
+    return () => {
+      if (bounceTimerRef.current !== null) {
+        clearTimeout(bounceTimerRef.current);
+      }
+    };
+  }, []);
+
+  const effectiveMood: 'idle' | 'milestone' | 'good' | 'bad' | 'pat' = reaction
+    ? reaction.mood
+    : isPatted
+      ? 'pat'
+      : 'idle';
+
+  const badge = effectiveMood === 'idle' ? null : MOOD_BADGES[effectiveMood];
   const displayText = reaction
     ? reaction.message
-    : moves === 0
-      ? character.greeting
-      : character.idleLine;
+    : isPatted
+      ? character.patLine
+      : moves === 0
+        ? character.greeting
+        : character.idleLine;
+
+  const handlePatPet = () => {
+    setPatInfo({ id: companionId, until: Date.now() + 3200 });
+    setPatBounce(true);
+    if (bounceTimerRef.current !== null) {
+      clearTimeout(bounceTimerRef.current);
+    }
+    bounceTimerRef.current = setTimeout(() => {
+      bounceTimerRef.current = null;
+      setPatBounce(false);
+    }, 550);
+  };
 
   return (
     <div
-      className="board-companion relative w-full mb-1.5 flex items-end gap-2"
+      className="board-companion relative z-20 w-full px-1 -mb-[10px] flex items-end gap-2 pointer-events-none"
       data-testid="board-companion"
       data-companion-id={character.id}
-      data-companion-mood={mood}
+      data-companion-mood={effectiveMood}
     >
-      {/* Full-body animated animal sitting directly on top of the board shelf */}
-      <div
-        className={`shrink-0 flex items-end justify-center px-0.5 pb-0.5 border-b-2 overflow-visible ${
-          animationsEnabled && (mood === 'milestone' || mood === 'good')
-            ? 'animate-tile-merge'
+      {/* Large borderless full-body animal perched directly on top of the game board edge */}
+      <button
+        type="button"
+        onClick={handlePatPet}
+        aria-label={`Pet ${character.name} (${character.species})`}
+        title={`${character.name} (${character.species} · ${character.trait}) — Click to pet!`}
+        className={`pointer-events-auto relative shrink-0 flex items-end justify-center overflow-visible cursor-pointer bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-2 rounded-lg transition-transform ${
+          animationsEnabled && (patBounce || effectiveMood === 'milestone')
+            ? 'pet-pat-hop'
             : ''
         }`}
         style={{
-          borderColor: 'var(--border-hairline)',
+          filter: 'drop-shadow(0 4px 6px rgba(0, 0, 0, 0.28))',
         }}
-        title={`${character.name} (${character.species} · ${character.trait})`}
       >
         <AnimalAvatar
           id={character.id}
-          width={48}
-          height={40}
+          width={88}
+          height={70}
           animate={animationsEnabled}
+          className="w-[74px] h-[59px] sm:w-[88px] sm:h-[70px]"
         />
-      </div>
+      </button>
 
-      {/* Speech bubble pill beside the seated companion */}
+      {/* Clean speech bubble without close button */}
       <div
-        className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl flex items-center gap-2 border transition-colors"
+        className="pointer-events-auto relative flex-1 min-w-0 mb-3 px-3 py-1.5 rounded-xl border transition-colors"
         style={{
           backgroundColor: 'var(--surface-card)',
           borderColor:
-            mood === 'milestone' || mood === 'good'
+            effectiveMood === 'milestone' || effectiveMood === 'good' || effectiveMood === 'pat'
               ? 'var(--accent)'
               : 'var(--border-hairline)',
           boxShadow: 'var(--card-shadow)',
         }}
       >
-        <div className="min-w-0 flex-1">
+        <span
+          aria-hidden="true"
+          className="absolute -left-[6px] bottom-2.5 w-2.5 h-2.5 rotate-45 border-l border-b"
+          style={{
+            backgroundColor: 'var(--surface-card)',
+            borderColor:
+              effectiveMood === 'milestone' || effectiveMood === 'good' || effectiveMood === 'pat'
+                ? 'var(--accent)'
+                : 'var(--border-hairline)',
+          }}
+        />
+
+        <div className="min-w-0">
           <div className="flex items-center gap-1.5 min-w-0">
             <span
               className="text-xs font-bold leading-tight shrink-0"
               style={{ color: 'var(--text-primary)' }}
             >
               {character.name}
-            </span>
-            <span
-              className="text-xs truncate"
-              style={{ color: 'var(--text-muted)' }}
-            >
-              {character.species}
             </span>
             {badge && (
               <span
@@ -114,26 +171,15 @@ export const BoardCompanion: React.FC<BoardCompanionProps> = ({
           <p
             role="status"
             aria-atomic="true"
-            className="text-xs leading-snug truncate mt-0.5"
+            className="text-xs sm:text-[13px] leading-snug line-clamp-2 mt-0.5"
             style={{
-              color: reaction ? 'var(--text-primary)' : 'var(--text-muted)',
+              color: reaction || isPatted ? 'var(--text-primary)' : 'var(--text-muted)',
             }}
             title={displayText}
           >
             {displayText}
           </p>
         </div>
-
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label={`Close ${character.name} companion`}
-          title={`Close companion (re-enable ${character.name} in Settings)`}
-          className="shrink-0 flex items-center justify-center min-h-[44px] min-w-[44px] -my-2 -mr-1.5 sm:min-h-[32px] sm:min-w-[32px] sm:my-0 sm:mr-0 rounded-lg opacity-75 hover:opacity-100 transition-opacity"
-          style={{ color: 'var(--text-muted)' }}
-        >
-          <X size={15} strokeWidth={1.8} />
-        </button>
       </div>
     </div>
   );

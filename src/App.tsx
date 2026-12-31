@@ -236,10 +236,6 @@ export const App: React.FC = () => {
     moveCommittedHandlerRef.current = notifyMoveCommitted;
   }, [notifyMoveCommitted]);
 
-  const handleCloseCompanion = useCallback(() => {
-    updateSetting('companionEnabled', false);
-  }, [updateSetting]);
-
   const activeLeaderboardMode: LeaderboardMode =
     playMode === 'daily' ? 'daily' : spawnMode;
 
@@ -785,7 +781,6 @@ export const App: React.FC = () => {
             companionCharacter={settings.companionCharacter}
             companionReaction={companionReaction}
             moves={gameState.moves}
-            onCloseCompanion={handleCloseCompanion}
           />
 
           {settings.showKeyboardHint && (

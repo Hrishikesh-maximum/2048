@@ -2,7 +2,7 @@ import type { Direction, SpawnMode } from '../types/game';
 import type { CompanionId } from '../types/settings';
 import type { ScoredMoveCandidate } from './hintAI';
 
-export type CompanionMood = 'idle' | 'milestone' | 'good' | 'bad';
+export type CompanionMood = 'idle' | 'milestone' | 'good' | 'bad' | 'pat';
 
 export interface CompanionReaction {
   id: number;
@@ -20,6 +20,7 @@ export interface CompanionCharacter {
   accentColor: string;
   greeting: string;
   idleLine: string;
+  patLine: string;
   milestones: readonly string[];
   goodMoves: readonly string[];
   badMoves: readonly string[];
@@ -35,6 +36,7 @@ export const COMPANIONS: readonly CompanionCharacter[] = [
     accentColor: '#d97706',
     greeting: 'Hoo! Perched up top—keep your highest tile in a corner.',
     idleLine: 'Swiveling to watch your corner chain',
+    patLine: 'Hoo-hoo! Gentle feather scritches appreciated.',
     milestones: [
       'Hoo-ray! New {tile} tile forged — keep that stack tidy!',
       'Wise merge! Welcome {tile} to the board.',
@@ -60,6 +62,7 @@ export const COMPANIONS: readonly CompanionCharacter[] = [
     accentColor: '#ea580c',
     greeting: 'Ears up! Hopping ready for a slick tile chain.',
     idleLine: 'Bouncing lightly on the board edge',
+    patLine: 'Yip! Lucky ear-rub boost activated!',
     milestones: [
       'Yip! Brand-new {tile} unlocked — up and at it!',
       'Foxy leap! {tile} just snapped cleanly into place.',
@@ -85,6 +88,7 @@ export const COMPANIONS: readonly CompanionCharacter[] = [
     accentColor: '#0284c7',
     greeting: 'Waddle up! Stay cool and glide merges into place.',
     idleLine: 'Belly-sliding across the top rim',
+    patLine: 'Waddle-waddle! Smooth flippers ready.',
     milestones: [
       'Ice-cool! Fresh {tile} tile on deck!',
       'Crisp precision — hello {tile}!',
@@ -110,6 +114,7 @@ export const COMPANIONS: readonly CompanionCharacter[] = [
     accentColor: '#eab308',
     greeting: 'Arf! Sniffing out big merges together!',
     idleLine: 'Sniffing the next merge trail',
+    patLine: 'Arf arf! Tail going turbo for belly rubs!',
     milestones: [
       'Woof! {tile} crafted — great merge!',
       'Arf arf! Sniffed out a gleaming {tile}!',
@@ -135,6 +140,7 @@ export const COMPANIONS: readonly CompanionCharacter[] = [
     accentColor: '#8b5cf6',
     greeting: 'Mrrrow... curling up here. Keep that corner neat.',
     idleLine: 'Yawning softly on top of the board',
+    patLine: 'Prrrr... right behind the ears, please.',
     milestones: [
       'Purr-fect. Woke up for a shiny new {tile}.',
       'Impressive {tile} — worthy of a slow blink.',
@@ -160,6 +166,7 @@ export const COMPANIONS: readonly CompanionCharacter[] = [
     accentColor: '#ec4899',
     greeting: 'Ears perked! Ready to hop through neat chains.',
     idleLine: 'Twitching long ears above the grid',
+    patLine: 'Thump-thump! Nose wiggles for ear pats.',
     milestones: [
       'Hop-hooray! Brand-new {tile} sprouted!',
       'Springy merge — welcome {tile}!',
@@ -185,6 +192,7 @@ export const COMPANIONS: readonly CompanionCharacter[] = [
     accentColor: '#64748b',
     greeting: 'Slow blinks... steady slides build big tiles.',
     idleLine: 'Clinging cozily and swaying gently',
+    patLine: 'Mmm... cozy eucalyptus vibes.',
     milestones: [
       'Cozy milestone — fresh {tile} settled nicely!',
       'Calm and steady wins {tile}!',
@@ -210,6 +218,7 @@ export const COMPANIONS: readonly CompanionCharacter[] = [
     accentColor: '#dc2626',
     greeting: 'Hiya! Waving from the top shelf — let us chain merges!',
     idleLine: 'Waving a friendly paw from the ledge',
+    patLine: 'High-paw! Sending cozy panda luck!',
     milestones: [
       'Yay! {tile} just arrived — big paw five!',
       'Superb! {tile} lights up the board.',
@@ -235,6 +244,7 @@ export const COMPANIONS: readonly CompanionCharacter[] = [
     accentColor: '#f59e0b',
     greeting: 'Quack! Flapping ready for golden 2048 tiles!',
     idleLine: 'Paddling wings happily overhead',
+    patLine: 'Quack! Happy wing flutter for pats!',
     milestones: [
       'Quack-tastic! A bright new {tile} hatched!',
       'Splashy merge! Look at {tile} glow.',
@@ -260,6 +270,7 @@ export const COMPANIONS: readonly CompanionCharacter[] = [
     accentColor: '#16a34a',
     greeting: 'Ribbit! Perched patiently for leapfrog merges.',
     idleLine: 'Puffing cheek pouches between turns',
+    patLine: 'Ribbit! Big hop ready on your command!',
     milestones: [
       'Ribbit! Leaped cleanly to {tile}!',
       'Fresh lilypad — welcome {tile}!',
@@ -285,6 +296,7 @@ export const COMPANIONS: readonly CompanionCharacter[] = [
     accentColor: '#b45309',
     greeting: 'Snuffle! Tucked neatly above — watch every edge.',
     idleLine: 'Poking a tiny nose over the ledge',
+    patLine: 'Snuffle-boop! Quills tucked nice and soft.',
     milestones: [
       'Ooh, spiky sharp! New {tile} uncovered!',
       'Cozy roll right into {tile}!',
@@ -310,6 +322,7 @@ export const COMPANIONS: readonly CompanionCharacter[] = [
     accentColor: '#9a3412',
     greeting: 'Chitter! Gathering matching tiles like golden acorns.',
     idleLine: 'Nibbling an acorn with tail flicking',
+    patLine: 'Chitter! Sharing a lucky golden acorn!',
     milestones: [
       'Stash upgraded! Brand-new {tile}!',
       'Acorn prize! {tile} tucked away safely.',
@@ -335,6 +348,7 @@ export const COMPANIONS: readonly CompanionCharacter[] = [
     accentColor: '#0ea5e9',
     greeting: 'Clap-clap! Floating smoothly along the board rim.',
     idleLine: 'Bobbing and clapping little paws',
+    patLine: 'Clap-clap! Cheering every tidy slide!',
     milestones: [
       'Happy claps! You crafted {tile}!',
       'Smooth current right into {tile}!',
@@ -360,6 +374,7 @@ export const COMPANIONS: readonly CompanionCharacter[] = [
     accentColor: '#475569',
     greeting: 'Munch... cozy bamboo watch from the top edge.',
     idleLine: 'Nodding warmly while munching',
+    patLine: 'Munch-nod! Strong bamboo spirit with you.',
     milestones: [
       'Big bear nod! Welcome {tile}!',
       'Bamboo cheer — new {tile} stacked!',

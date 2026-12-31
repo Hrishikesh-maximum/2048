@@ -60,7 +60,6 @@ interface BoardProps {
   companionCharacter?: CompanionId;
   companionReaction?: CompanionReaction | null;
   moves?: number;
-  onCloseCompanion?: () => void;
 }
 
 const HINT_META: Record<Direction, { label: string; Icon: React.FC<{ size?: number; strokeWidth?: number; className?: string }> }> = {
@@ -104,7 +103,6 @@ export const Board: React.FC<BoardProps> = ({
   companionCharacter = 'barnaby',
   companionReaction = null,
   moves = 0,
-  onCloseCompanion,
 }) => {
   const boardRef = useRef<HTMLDivElement>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
@@ -215,15 +213,6 @@ export const Board: React.FC<BoardProps> = ({
             {boardAnnouncement}
           </div>
         )}
-        {companionEnabled && onCloseCompanion && (
-          <BoardCompanion
-            companionId={companionCharacter}
-            reaction={companionReaction}
-            moves={moves}
-            animationsEnabled={animationsEnabled}
-            onClose={onCloseCompanion}
-          />
-        )}
         {/* Dedicated Fixed-Height Status Strip Above Board (zero overlap, zero vertical layout shift) */}
         <div className="min-h-7 mb-1.5 flex items-center justify-between gap-1.5">
           <div className="flex-1 min-w-0 flex items-center gap-1.5 overflow-hidden">
@@ -305,6 +294,16 @@ export const Board: React.FC<BoardProps> = ({
             )}
           </div>
         </div>
+
+        {/* Animal Companion seated physically on top of the game board rim */}
+        {companionEnabled && (
+          <BoardCompanion
+            companionId={companionCharacter}
+            reaction={companionReaction}
+            moves={moves}
+            animationsEnabled={animationsEnabled}
+          />
+        )}
 
       {/* Recessed Game Board Tray (touch-none scoped here so below-board scroll still works) */}
       <div

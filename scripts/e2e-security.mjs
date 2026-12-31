@@ -254,7 +254,7 @@ async function main() {
 
   const server = spawn(
     process.execPath,
-    [viteBin, '--host', '127.0.0.1', '--port', String(devPort), '--strictPort'],
+    [viteBin, '--host', '127.0.0.1', '--port', String(devPort), '--strictPort', '--bypass-lock'],
     { cwd: repoDir, stdio: ['ignore', 'pipe', 'pipe'] }
   );
   let serverErr = '';
