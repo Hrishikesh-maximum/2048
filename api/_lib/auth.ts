@@ -6,7 +6,7 @@ const COOKIE_NAME = 'game2048_session';
 const OAUTH_STATE_COOKIE_NAME = 'game2048_oauth_state';
 const OAUTH_STATE_COOKIE_PATH = '/api/auth/google/callback';
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30; // 30 days
-const OAUTH_STATE_TTL_SECONDS = 60 * 10; // 10 minutes
+const STATE_COOKIE_MAX_AGE_SECONDS = 60 * 10; // 10 minutes
 const SCRYPT_N = 16384;
 const SCRYPT_R = 8;
 const SCRYPT_P = 1;
@@ -413,7 +413,8 @@ export function buildOAuthStateCookie(
   codeVerifier: string,
   nonce?: string
 ): string {
-  const exp = Math.floor(Date.now() / 1000) + OAUTH_STATE_TTL_SECONDS;
+  const maxAgeSeconds = Math.trunc(STATE_COOKIE_MAX_AGE_SECONDS);
+  const exp = Math.floor(Date.now() / 1000) + maxAgeSeconds;
   const payload: OAuthStatePayload = {
     state,
     codeVerifier,
@@ -426,7 +427,7 @@ export function buildOAuthStateCookie(
     `Path=${OAUTH_STATE_COOKIE_PATH}`,
     'HttpOnly',
     'SameSite=Lax',
-    `Max-Age=${OAUTH_STATE_TTL_SECONDS}`,
+    `Max-Age=${maxAgeSeconds}`,
   ];
   if (isHttpsRequest(req)) {
     parts.push('Secure');

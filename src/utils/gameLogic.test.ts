@@ -314,5 +314,16 @@ describe('2048 Game Logic Engine', () => {
         runB.map((t) => ({ r: t.row, c: t.col, v: t.value }))
       );
     });
+
+    it('getBoardMatrix ignores non-integer and __proto__ coordinates without mutating Object.prototype', () => {
+      const poisonedTiles = [
+        { id: 'bad-proto', value: 64, row: '__proto__' as unknown as number, col: 'polluted' as unknown as number },
+        { id: 'bad-frac', value: 32, row: 1.5, col: 2.5 },
+        { id: 'valid', value: 16, row: 0, col: 1 },
+      ];
+      const matrix = getBoardMatrix(poisonedTiles, 4);
+      expect(matrix[0][1]?.value).toBe(16);
+      expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    });
   });
 });

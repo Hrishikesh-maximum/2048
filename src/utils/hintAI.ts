@@ -22,24 +22,22 @@ function evaluateBoard(
   spawnMode: SpawnMode = 'progressive',
   blockedCells: GridCell[] = []
 ): number {
-  const matrix: number[][] = Array(gridSize)
-    .fill(0)
-    .map(() => Array(gridSize).fill(0));
-  const blockedGrid: boolean[][] = Array(gridSize)
-    .fill(false)
-    .map(() => Array(gridSize).fill(false));
+  const n2f = gridSize * gridSize;
+  const matrix = new Float64Array(n2f);
+  const blockedGrid = new Uint8Array(n2f);
+  const logs = new Float64Array(n2f);
 
   let effectiveBlocked = 0;
   for (const cell of blockedCells) {
-    if (
-      cell.row >= 0 &&
-      cell.row < gridSize &&
-      cell.col >= 0 &&
-      cell.col < gridSize &&
-      !blockedGrid[cell.row][cell.col]
-    ) {
-      blockedGrid[cell.row][cell.col] = true;
-      effectiveBlocked += 1;
+    if (!Number.isInteger(cell.row) || !Number.isInteger(cell.col)) continue;
+    const br = Math.trunc(cell.row);
+    const bc = Math.trunc(cell.col);
+    if (br >= 0 && br < gridSize && bc >= 0 && bc < gridSize) {
+      const bIdx = br * gridSize + bc;
+      if (!blockedGrid[bIdx]) {
+        blockedGrid[bIdx] = 1;
+        effectiveBlocked += 1;
+      }
     }
   }
 
@@ -58,28 +56,25 @@ function evaluateBoard(
   let s6 = 0;
   let s7 = 0;
 
-  const n2f = gridSize * gridSize;
-  const logs: number[][] = Array(gridSize)
-    .fill(0)
-    .map(() => Array(gridSize).fill(0));
-
   for (const t of tiles) {
-    if (t.row >= 0 && t.row < gridSize && t.col >= 0 && t.col < gridSize) {
-      matrix[t.row][t.col] = t.value;
+    if (!Number.isInteger(t.row) || !Number.isInteger(t.col)) continue;
+    const r = Math.trunc(t.row);
+    const c = Math.trunc(t.col);
+    if (r >= 0 && r < gridSize && c >= 0 && c < gridSize) {
+      const idx = r * gridSize + c;
+      matrix[idx] = t.value;
       const lg = t.value > 0 ? Math.log2(Math.max(1, t.value)) : 0;
-      logs[t.row][t.col] = lg;
+      logs[idx] = lg;
       totalLogSum += lg;
       if (t.value > maxVal) {
         maxVal = t.value;
-        maxRow = t.row;
-        maxCol = t.col;
+        maxRow = r;
+        maxCol = c;
       }
       if (t.frozen) arcadeAdj -= 0.9;
       if (t.multiplier === 2) arcadeAdj += 1.2;
 
       if (t.value > 0) {
-        const r = t.row;
-        const c = t.col;
         const fr = gridSize - 1 - r;
         const fc = gridSize - 1 - c;
         s0 += lg * snakeWeight(r, c, gridSize, n2f);
@@ -94,7 +89,7 @@ function evaluateBoard(
     }
   }
 
-  const playableCells = Math.max(0, gridSize * gridSize - effectiveBlocked);
+  const playableCells = Math.max(0, n2f - effectiveBlocked);
   const emptyCount = Math.max(0, playableCells - tiles.length);
 
   let monoLeftRight = 0;
@@ -106,12 +101,13 @@ function evaluateBoard(
 
   for (let r = 0; r < gridSize; r++) {
     for (let c = 0; c < gridSize; c++) {
-      const curr = matrix[r][c];
-      const currLog = logs[r][c];
+      const idx = r * gridSize + c;
+      const curr = matrix[idx];
+      const currLog = logs[idx];
 
       if (c + 1 < gridSize) {
-        const right = matrix[r][c + 1];
-        const rightLog = logs[r][c + 1];
+        const right = matrix[idx + 1];
+        const rightLog = logs[idx + 1];
         if (currLog > rightLog) monoLeftRight += rightLog - currLog;
         else monoRightLeft += currLog - rightLog;
         if (curr > 0 && right > 0) {
@@ -121,8 +117,8 @@ function evaluateBoard(
       }
 
       if (r + 1 < gridSize) {
-        const down = matrix[r + 1][c];
-        const downLog = logs[r + 1][c];
+        const down = matrix[idx + gridSize];
+        const downLog = logs[idx + gridSize];
         if (currLog > downLog) monoUpDown += downLog - currLog;
         else monoDownUp += currLog - downLog;
         if (curr > 0 && down > 0) {
@@ -147,8 +143,9 @@ function evaluateBoard(
           const nr = r + dr;
           const nc = c + dc;
           if (nr < 0 || nc < 0 || nr >= gridSize || nc >= gridSize) continue;
-          if (blockedGrid[nr][nc]) continue;
-          const nVal = matrix[nr][nc];
+          const nIdx = nr * gridSize + nc;
+          if (blockedGrid[nIdx]) continue;
+          const nVal = matrix[nIdx];
           if (nVal === 0) {
             hasEmptyAdj = true;
             break;
@@ -158,7 +155,7 @@ function evaluateBoard(
             hasMergeAdj = true;
             break;
           }
-          const nLog = logs[nr][nc];
+          const nLog = logs[nIdx];
           if (nLog < minAdjLog) {
             minAdjLog = nLog;
           }

@@ -131,4 +131,19 @@ describe('Smart Hint AI', () => {
     expect(downCandidate).toBeDefined();
     expect(scored[0]!.score).toBeGreaterThan(downCandidate!.score + 15);
   });
+
+  it('ignores non-integer and __proto__ tile or blocked coordinates safely', () => {
+    const tiles = [
+      { id: 'bad-proto', value: 64, row: '__proto__' as unknown as number, col: 'polluted' as unknown as number },
+      { id: 't1', value: 128, row: 0, col: 0 },
+      { id: 't2', value: 128, row: 0, col: 1 },
+    ] as Tile[];
+    const walls = [
+      { row: '__proto__' as unknown as number, col: 'pollutedWall' as unknown as number },
+    ];
+    const scored = scoreCandidateMoves(tiles, 4, 'progressive', 2, walls);
+    expect(scored.length).toBeGreaterThan(0);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    expect(({} as Record<string, unknown>).pollutedWall).toBeUndefined();
+  });
 });

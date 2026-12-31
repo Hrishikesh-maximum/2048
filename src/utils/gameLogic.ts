@@ -123,13 +123,19 @@ export function canTilesMerge(
 }
 
 export function getBoardMatrix(tiles: Tile[], gridSize: GridSize = 4): (Tile | null)[][] {
-  const matrix: (Tile | null)[][] = Array(gridSize)
-    .fill(null)
-    .map(() => Array(gridSize).fill(null));
+  const matrix: (Tile | null)[][] = Array.from({ length: gridSize }, () =>
+    Array<Tile | null>(gridSize).fill(null)
+  );
 
   for (const tile of tiles) {
-    if (tile.row >= 0 && tile.row < gridSize && tile.col >= 0 && tile.col < gridSize) {
-      matrix[tile.row][tile.col] = tile;
+    if (!Number.isInteger(tile.row) || !Number.isInteger(tile.col)) continue;
+    const rowIndex = Math.trunc(tile.row);
+    const colIndex = Math.trunc(tile.col);
+    if (rowIndex >= 0 && rowIndex < gridSize && colIndex >= 0 && colIndex < gridSize) {
+      const targetRow = matrix[rowIndex];
+      if (Array.isArray(targetRow)) {
+        targetRow[colIndex] = tile;
+      }
     }
   }
 
