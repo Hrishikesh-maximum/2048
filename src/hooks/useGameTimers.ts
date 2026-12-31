@@ -1,4 +1,4 @@
-import { useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+import { useEffect, useRef, type Dispatch, type MutableRefObject, type RefObject, type SetStateAction } from 'react';
 import type { BestReplayRecord, Direction, GameState, GridSize, SpawnMode, Tile } from '../types/game';
 import type { AutoPlaySpeed } from '../types/settings';
 import { getBestMoveHintAsync } from '../utils/aiWorkerClient';
@@ -23,6 +23,7 @@ interface UseGameTimersOptions {
   autoPlaySpeed: AutoPlaySpeed;
   hapticsEnabled: boolean;
   isMovingRef: MutableRefObject<boolean>;
+  isInteractionLockedRef?: RefObject<boolean>;
   timeUpHandledRef: MutableRefObject<boolean>;
   moveEpochRef: MutableRefObject<number>;
   moveTimeoutRef: MutableRefObject<ReturnType<typeof setTimeout> | null>;
@@ -55,6 +56,7 @@ export function useGameTimers({
   autoPlaySpeed,
   hapticsEnabled,
   isMovingRef,
+  isInteractionLockedRef,
   timeUpHandledRef,
   moveEpochRef,
   moveTimeoutRef,
@@ -75,6 +77,7 @@ export function useGameTimers({
     }
 
     const interval = setInterval(() => {
+      if (isInteractionLockedRef?.current) return;
       const meta = liveMetaRef.current;
       if (meta.isEnded) return;
       if (meta.moves === 0 && (meta.spawnMode === 'blitz' || meta.timer === 0)) {
@@ -103,6 +106,7 @@ export function useGameTimers({
       }
 
       setGameState((prev) => {
+        if (isInteractionLockedRef?.current) return prev;
         if (prev.isGameOver || prev.timeUp) return prev;
         if (prev.moves === 0 && (prev.spawnMode === 'blitz' || prev.timer === 0)) {
           return prev;
@@ -145,6 +149,7 @@ export function useGameTimers({
     moveTimeoutRef,
     queuedDirectionRef,
     isMovingRef,
+    isInteractionLockedRef,
     setSlidingTiles,
   ]);
 
@@ -231,7 +236,7 @@ export function useGameTimers({
     const intervalMs = autoPlaySpeed === 'turbo' ? 95 : autoPlaySpeed === 'fast' ? 190 : 340;
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      if (isMovingRef.current) return;
+      if (isMovingRef.current || isInteractionLockedRef?.current) return;
       void getBestMoveHintAsync(
         gameState.tiles,
         gameState.gridSize,
@@ -239,7 +244,7 @@ export function useGameTimers({
         gameState.blockedCells,
         controller.signal
       ).then((dir) => {
-        if (controller.signal.aborted || isMovingRef.current) return;
+        if (controller.signal.aborted || isMovingRef.current || isInteractionLockedRef?.current) return;
         if (!dir) {
           setIsAutoPlaying(false);
           return;
@@ -264,6 +269,7 @@ export function useGameTimers({
     gameState.blockedCells,
     effectiveHasContinued,
     isMovingRef,
+    isInteractionLockedRef,
     setIsAutoPlaying,
   ]);
 }

@@ -505,6 +505,7 @@ export function useGame({
     autoPlaySpeed,
     hapticsEnabled,
     isMovingRef,
+    isInteractionLockedRef,
     timeUpHandledRef,
     moveEpochRef,
     moveTimeoutRef,

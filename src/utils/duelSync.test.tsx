@@ -1,9 +1,14 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { syncDuelRoom, readLocalDuelRoom } from './duelSync';
+import {
+  fetchDuelRoomSnapshot,
+  getDuelPlayerId,
+  readLocalDuelRoom,
+  syncDuelRoom,
+} from './duelSync';
 
-describe('Live 2-Player Duel Lobby Wait & Dual Scoreboard', () => {
+describe('Live 2-Player Duel Lobby Wait, Hardening & Dual Scoreboard', () => {
   let container: HTMLDivElement;
   let root: ReturnType<typeof createRoot> | null = null;
   let originalUrl = '';
@@ -79,6 +84,7 @@ describe('Live 2-Player Duel Lobby Wait & Dual Scoreboard', () => {
       await syncDuelRoom({
         seed: 'NOVA-8888',
         playerId: 'opp_maya_remote_99',
+        playerSecret: 'sec_maya_remote_99999',
         playerName: 'Maya',
         gridSize: 4,
         spawnMode: 'progressive',
@@ -114,5 +120,175 @@ describe('Live 2-Player Duel Lobby Wait & Dual Scoreboard', () => {
       await new Promise((r) => setTimeout(r, 150));
     });
     expect(container.querySelector('[data-testid="duel-scoreboard"]')?.textContent).toContain('1m');
+  });
+
+  it('rotates copied sessionStorage playerId when claimed by another live tab and survives restricted localStorage getters', async () => {
+    const id1 = getDuelPlayerId();
+    expect(id1).toMatch(/^dp_[A-Za-z0-9_-]+$/);
+
+    // Simulate page reload in the same tab -> lease cleared on pagehide so ID reuses cleanly
+    window.dispatchEvent(new Event('pagehide'));
+    const modAfterReload = await import('./duelSync');
+    expect(modAfterReload.getDuelPlayerId()).toBe(id1);
+
+    // Simulate window.open cloning sessionStorage while tab 1 holds an active live lease
+    localStorage.setItem(
+      `2048_duel_id_lease_v1_${id1}`,
+      JSON.stringify({ instance: 'live_other_window_xyz', ts: Date.now() })
+    );
+    vi.resetModules();
+    const freshTabMod = await import('./duelSync');
+    const id2 = freshTabMod.getDuelPlayerId();
+    expect(id2).not.toBe(id1);
+
+    // Restricted window.localStorage throwing SecurityError must not crash sync or fetch
+    const originalDesc = Object.getOwnPropertyDescriptor(window, 'localStorage');
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ok: true,
+        room: {
+          seed: 'SEC-7777',
+          gridSize: 4,
+          spawnMode: 'progressive',
+          status: 'waiting',
+          version: 1,
+          createdAt: 1000,
+          updatedAt: 1000,
+          players: [],
+        },
+      }),
+    } as Response);
+
+    try {
+      Object.defineProperty(window, 'localStorage', {
+        configurable: true,
+        get() {
+          throw new DOMException('Blocked by policy', 'SecurityError');
+        },
+      });
+
+      expect(freshTabMod.readLocalDuelRoom('SEC-7777')).toBeNull();
+      const syncRes = await freshTabMod.syncDuelRoom({
+        seed: 'SEC-7777',
+        playerId: id2,
+        playerSecret: 'sec_restricted_12345',
+        playerName: 'SecTest',
+        gridSize: 4,
+        spawnMode: 'progressive',
+        score: 0,
+        biggestTile: 2,
+        moves: 0,
+        finished: false,
+        action: 'join',
+      });
+      expect(syncRes.ok).toBe(true);
+      expect(syncRes.remoteAck).toBe(true);
+      const snap = await freshTabMod.fetchDuelRoomSnapshot('SEC-7777');
+      expect(snap?.seed).toBe('SEC-7777');
+    } finally {
+      fetchMock.mockRestore();
+      if (originalDesc) {
+        Object.defineProperty(window, 'localStorage', originalDesc);
+      }
+    }
+  });
+
+  it('corrects local mirror on 409 full rejection, keeps board locked on polls, and freezes Blitz timer during wait', async () => {
+    const now = Date.now();
+    const serverFullRoom = {
+      seed: 'FULL-5555',
+      gridSize: 4 as const,
+      spawnMode: 'blitz' as const,
+      status: 'active' as const,
+      version: 4,
+      createdAt: now - 1000,
+      startedAt: now - 900,
+      updatedAt: now,
+      players: [
+        { id: 'real_p1', name: 'P1', score: 120, biggestTile: 32, moves: 6, finished: false, lastSeen: now },
+        { id: 'real_p2', name: 'P2', score: 90, biggestTile: 16, moves: 5, finished: false, lastSeen: now },
+      ],
+    };
+
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('duel=1') && init?.method === 'POST') {
+        return new Response(
+          JSON.stringify({ ok: false, full: true, error: 'Room is full.', room: serverFullRoom }),
+          { status: 409, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('duel=FULL-5555')) {
+        return new Response(JSON.stringify({ ok: true, room: serverFullRoom }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ ok: true, user: null, leaderboard: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    try {
+      // Direct syncDuelRoom overwrites optimistic mirror with authoritative full room
+      const fullRes = await syncDuelRoom({
+        seed: 'FULL-5555',
+        playerId: 'local_intruder_p3',
+        playerSecret: 'sec_intruder_33333',
+        playerName: 'Intruder',
+        gridSize: 4,
+        spawnMode: 'blitz',
+        score: 0,
+        biggestTile: 2,
+        moves: 0,
+        finished: false,
+        action: 'join',
+      });
+      expect(fullRes.ok).toBe(false);
+      expect(fullRes.full).toBe(true);
+      expect(readLocalDuelRoom('FULL-5555')?.players.map((p) => p.id)).toEqual(['real_p1', 'real_p2']);
+
+      // And stale fetch snapshot cannot roll back newer version
+      const polled = await fetchDuelRoomSnapshot('FULL-5555');
+      expect(polled?.players).toHaveLength(2);
+    } finally {
+      fetchMock.mockRestore();
+    }
+
+    // Blitz duel waiting in lobby must not tick down timer before 2nd player joins
+    vi.useFakeTimers();
+    try {
+      window.history.replaceState({}, '', '/?seed=BLITZ-WAIT1&grid=4&mode=blitz&by=Host');
+      vi.doMock('../utils/api', () => ({
+        fetchSession: vi.fn().mockResolvedValue({ ok: true, user: null }),
+        loginWithGmail: vi.fn(),
+        logoutSession: vi.fn().mockResolvedValue(undefined),
+        fetchLeaderboard: vi.fn().mockResolvedValue({ ok: true, leaderboard: [] }),
+        submitHighscore: vi.fn().mockResolvedValue({ ok: true }),
+        fetchPlayerStats: vi.fn().mockResolvedValue({ ok: false }),
+        syncPlayerStats: vi.fn().mockResolvedValue({ ok: true }),
+        fetchCloudProfile: vi.fn().mockResolvedValue({ ok: false }),
+        syncCloudProfile: vi.fn().mockResolvedValue({ ok: true }),
+      }));
+
+      const { default: App } = await import('../App');
+      await act(async () => {
+        root!.render(<App />);
+        await Promise.resolve();
+      });
+
+      expect(container.querySelector('[data-testid="duel-waiting-overlay"]')).not.toBeNull();
+      expect(container.textContent).toContain('2:00');
+
+      await act(async () => {
+        vi.advanceTimersByTime(5000);
+      });
+      expect(container.textContent).toContain('2:00');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

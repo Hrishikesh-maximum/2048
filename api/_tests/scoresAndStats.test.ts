@@ -460,7 +460,7 @@ describe('/api/scores & /api/stats Security & Validation', () => {
     }
   });
 
-  it('manages live 2-player duel rooms via /api/scores?duel=: waiting until 2 join, rejecting 3rd, and syncing both scores', async () => {
+  it('manages live 2-player duel rooms via /api/scores?duel=: credentials, config mismatch, monotonic seq, and Redis error propagation', async () => {
     vi.resetModules();
     const { default: scoresHandler } = await import('../scores');
 
@@ -478,13 +478,18 @@ describe('/api/scores & /api/stats Security & Validation', () => {
         socket: { remoteAddress: ip },
       }) as unknown as IncomingMessage;
 
-    // 1. Player 1 joins -> room enters 'waiting' (cannot start active duel yet)
+    const hostSecret = 'sec_host_alice_12345';
+    const guestSecret = 'sec_guest_bob_67890';
+    const intruderSecret = 'sec_intruder_eve_999';
+
+    // 1. Player 1 joins -> room enters 'waiting' and public payload strips secretHash & lastSeq
     const join1Res = createMockResponse();
     await scoresHandler(
       createDuelPost(
         {
           seed: 'APEX-9191',
           playerId: 'tab_host_001',
+          playerSecret: hostSecret,
           playerName: '<Alice>',
           gridSize: 4,
           spawnMode: 'progressive',
@@ -492,6 +497,7 @@ describe('/api/scores & /api/stats Security & Validation', () => {
           biggestTile: 2,
           moves: 0,
           finished: false,
+          seq: 1,
           action: 'join',
         },
         '198.51.106.10'
@@ -502,14 +508,67 @@ describe('/api/scores & /api/stats Security & Validation', () => {
     expect(join1Res.getJson().room.status).toBe('waiting');
     expect(join1Res.getJson().room.players).toHaveLength(1);
     expect(join1Res.getJson().room.players[0].name).toBe('Alice');
+    expect(join1Res.getJson().room.players[0].secretHash).toBeUndefined();
+    expect(join1Res.getJson().room.players[0].lastSeq).toBeUndefined();
 
-    // 2. Player 2 joins -> room transitions to 'active' with both players listed
+    // 1b. Attacker who read public playerId from GET cannot spoof sync/leave without hostSecret
+    const spoofSyncRes = createMockResponse();
+    await scoresHandler(
+      createDuelPost(
+        {
+          seed: 'APEX-9191',
+          playerId: 'tab_host_001',
+          playerSecret: 'wrong_stolen_attempt_12',
+          playerName: 'Alice',
+          gridSize: 4,
+          spawnMode: 'progressive',
+          score: 99999,
+          biggestTile: 2048,
+          moves: 50,
+          finished: true,
+          seq: 99,
+          action: 'sync',
+        },
+        '198.51.106.99'
+      ),
+      spoofSyncRes.res
+    );
+    expect(spoofSyncRes.getStatus()).toBe(403);
+
+    // 1c. Mismatched gridSize/spawnMode join rejected cleanly with 409 configMismatch
+    const mismatchRes = createMockResponse();
+    await scoresHandler(
+      createDuelPost(
+        {
+          seed: 'APEX-9191',
+          playerId: 'tab_guest_002',
+          playerSecret: guestSecret,
+          playerName: 'Bob',
+          gridSize: 6,
+          spawnMode: 'blitz',
+          score: 0,
+          biggestTile: 2,
+          moves: 0,
+          finished: false,
+          seq: 1,
+          action: 'join',
+        },
+        '198.51.106.11'
+      ),
+      mismatchRes.res
+    );
+    expect(mismatchRes.getStatus()).toBe(409);
+    expect(mismatchRes.getJson().configMismatch).toBe(true);
+    expect(mismatchRes.getJson().room.players).toHaveLength(1);
+
+    // 2. Player 2 joins with matching config -> room transitions to 'active'
     const join2Res = createMockResponse();
     await scoresHandler(
       createDuelPost(
         {
           seed: 'APEX-9191',
           playerId: 'tab_guest_002',
+          playerSecret: guestSecret,
           playerName: 'Bob',
           gridSize: 4,
           spawnMode: 'progressive',
@@ -517,6 +576,7 @@ describe('/api/scores & /api/stats Security & Validation', () => {
           biggestTile: 2,
           moves: 0,
           finished: false,
+          seq: 1,
           action: 'join',
         },
         '198.51.106.11'
@@ -534,6 +594,7 @@ describe('/api/scores & /api/stats Security & Validation', () => {
         {
           seed: 'APEX-9191',
           playerId: 'tab_intruder_003',
+          playerSecret: intruderSecret,
           playerName: 'Eve',
           gridSize: 4,
           spawnMode: 'progressive',
@@ -541,6 +602,7 @@ describe('/api/scores & /api/stats Security & Validation', () => {
           biggestTile: 2,
           moves: 0,
           finished: false,
+          seq: 1,
           action: 'join',
         },
         '198.51.106.12'
@@ -550,13 +612,14 @@ describe('/api/scores & /api/stats Security & Validation', () => {
     expect(join3Res.getStatus()).toBe(409);
     expect(join3Res.getJson().full).toBe(true);
 
-    // 4. Both players push scores & finish -> status becomes 'finished' and GET returns both scores
+    // 4. Higher-seq finish cannot be overwritten backward by delayed lower-seq sync
     const sync1Res = createMockResponse();
     await scoresHandler(
       createDuelPost(
         {
           seed: 'APEX-9191',
           playerId: 'tab_host_001',
+          playerSecret: hostSecret,
           playerName: 'Alice',
           gridSize: 4,
           spawnMode: 'progressive',
@@ -564,6 +627,7 @@ describe('/api/scores & /api/stats Security & Validation', () => {
           biggestTile: 256,
           moves: 112,
           finished: true,
+          seq: 5,
           action: 'sync',
         },
         '198.51.106.10'
@@ -571,7 +635,32 @@ describe('/api/scores & /api/stats Security & Validation', () => {
       sync1Res.res
     );
     expect(sync1Res.getStatus()).toBe(200);
-    expect(sync1Res.getJson().room.status).toBe('active');
+
+    const staleSyncRes = createMockResponse();
+    await scoresHandler(
+      createDuelPost(
+        {
+          seed: 'APEX-9191',
+          playerId: 'tab_host_001',
+          playerSecret: hostSecret,
+          playerName: 'Alice',
+          gridSize: 4,
+          spawnMode: 'progressive',
+          score: 500,
+          biggestTile: 64,
+          moves: 20,
+          finished: false,
+          seq: 3,
+          action: 'sync',
+        },
+        '198.51.106.10'
+      ),
+      staleSyncRes.res
+    );
+    expect(staleSyncRes.getStatus()).toBe(200);
+    expect(staleSyncRes.getJson().stale).toBe(true);
+    expect(staleSyncRes.getJson().room.players[0].score).toBe(2480);
+    expect(staleSyncRes.getJson().room.players[0].finished).toBe(true);
 
     const sync2Res = createMockResponse();
     await scoresHandler(
@@ -579,6 +668,7 @@ describe('/api/scores & /api/stats Security & Validation', () => {
         {
           seed: 'APEX-9191',
           playerId: 'tab_guest_002',
+          playerSecret: guestSecret,
           playerName: 'Bob',
           gridSize: 4,
           spawnMode: 'progressive',
@@ -586,6 +676,7 @@ describe('/api/scores & /api/stats Security & Validation', () => {
           biggestTile: 128,
           moves: 95,
           finished: true,
+          seq: 2,
           action: 'sync',
         },
         '198.51.106.11'
@@ -607,6 +698,7 @@ describe('/api/scores & /api/stats Security & Validation', () => {
         {
           seed: 'SOLO-4444',
           playerId: 'tab_host_wait',
+          playerSecret: 'sec_wait_host_1234',
           playerName: 'WaitHost',
           gridSize: 4,
           spawnMode: 'progressive',
@@ -614,6 +706,7 @@ describe('/api/scores & /api/stats Security & Validation', () => {
           biggestTile: 2,
           moves: 0,
           finished: false,
+          seq: 1,
           action: 'join',
         },
         '198.51.106.13'
@@ -628,6 +721,7 @@ describe('/api/scores & /api/stats Security & Validation', () => {
         {
           seed: 'SOLO-4444',
           playerId: 'tab_host_wait',
+          playerSecret: 'sec_wait_host_1234',
           playerName: 'WaitHost',
           gridSize: 4,
           spawnMode: 'progressive',
@@ -635,6 +729,7 @@ describe('/api/scores & /api/stats Security & Validation', () => {
           biggestTile: 2,
           moves: 0,
           finished: true,
+          seq: 2,
           action: 'leave',
         },
         '198.51.106.13'
@@ -643,5 +738,48 @@ describe('/api/scores & /api/stats Security & Validation', () => {
     );
     expect(waitLeaveRes.getStatus()).toBe(200);
     expect(waitLeaveRes.getJson().room.players).toHaveLength(0);
+
+    // 6. Redis write failure must propagate 503 rather than returning false 200 OK
+    const origRedisUrl = process.env.UPSTASH_REDIS_REST_URL;
+    const origRedisToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+    const origFetch = globalThis.fetch;
+    try {
+      process.env.UPSTASH_REDIS_REST_URL = 'https://redis-mock.invalid';
+      process.env.UPSTASH_REDIS_REST_TOKEN = 'mock-token';
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: false,
+        status: 503,
+        json: async () => ({ error: 'Service unavailable' }),
+      }) as unknown as typeof fetch;
+
+      const failRes = createMockResponse();
+      await scoresHandler(
+        createDuelPost(
+          {
+            seed: 'REDIS-ERR1',
+            playerId: 'tab_redis_001',
+            playerSecret: 'sec_redis_001_12345',
+            playerName: 'RedisUser',
+            gridSize: 4,
+            spawnMode: 'progressive',
+            score: 100,
+            biggestTile: 32,
+            moves: 10,
+            finished: false,
+            seq: 1,
+            action: 'join',
+          },
+          '198.51.106.20'
+        ),
+        failRes.res
+      );
+      expect(failRes.getStatus()).toBe(503);
+    } finally {
+      globalThis.fetch = origFetch;
+      if (origRedisUrl === undefined) delete process.env.UPSTASH_REDIS_REST_URL;
+      else process.env.UPSTASH_REDIS_REST_URL = origRedisUrl;
+      if (origRedisToken === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN;
+      else process.env.UPSTASH_REDIS_REST_TOKEN = origRedisToken;
+    }
   });
 });

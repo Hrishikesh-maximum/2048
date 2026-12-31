@@ -15,7 +15,9 @@ import {
 } from './hooks/useBoardCompanion';
 import type {
   BestReplayRecord,
+  DuelChallenge,
   GridSize,
+  SpawnMode,
   UnlockedAchievementsMap,
 } from './types/game';
 import type { AuthUser, LeaderboardMode, UserBestScores } from './types/auth';
@@ -326,6 +328,23 @@ export const App: React.FC = () => {
     [showDuelToast]
   );
 
+  const handleDuelConfigMismatch = useCallback(
+    (roomGridSize: GridSize, roomSpawnMode: SpawnMode) => {
+      if (!duel) return;
+      const alignedDuel: DuelChallenge = {
+        ...duel,
+        gridSize: roomGridSize,
+        spawnMode: roomSpawnMode,
+      };
+      if (typeof window !== 'undefined') {
+        window.history.replaceState({}, '', buildDuelShareUrl(alignedDuel));
+      }
+      isDuelLockedRef.current = true;
+      startDuel(alignedDuel);
+    },
+    [duel, startDuel]
+  );
+
   const {
     duelPlayerId,
     duelRoom,
@@ -340,6 +359,7 @@ export const App: React.FC = () => {
     biggestTile: liveBiggestTile,
     moves: gameState.moves,
     isGameEnded: gameState.isGameOver || Boolean(gameState.timeUp),
+    onRoomConfigMismatch: handleDuelConfigMismatch,
     onOpponentJoined: handleOpponentJoined,
     onErrorToast: showDuelToast,
   });

@@ -100,6 +100,7 @@ export interface DuelRoomSnapshot {
   gridSize: GridSize;
   spawnMode: SpawnMode;
   status: 'waiting' | 'active' | 'finished';
+  version?: number;
   createdAt: number;
   startedAt?: number;
   updatedAt: number;

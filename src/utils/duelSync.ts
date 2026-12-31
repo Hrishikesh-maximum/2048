@@ -1,29 +1,171 @@
 import type { DuelRoomPlayer, DuelRoomSnapshot, GridSize, SpawnMode } from '../types/game';
 
 const DUEL_PLAYER_ID_KEY = '2048_duel_tab_player_id';
+const DUEL_PLAYER_SECRET_KEY = '2048_duel_tab_player_secret';
 const DUEL_LOCAL_ROOM_PREFIX = '2048_duel_room_v1_';
+const DUEL_ID_LEASE_PREFIX = '2048_duel_id_lease_v1_';
+const DUEL_LEASE_TTL_MS = 30_000;
 const DUEL_CHANNEL_NAME = '2048-duel-room-v1';
 
+const TAB_INSTANCE_ID = `inst_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+
 let fallbackTabPlayerId: string | null = null;
+let fallbackTabPlayerSecret: string | null = null;
+let claimedLeasePlayerId: string | null = null;
+let leaseHooksInstalled = false;
+
+const roomQueueBySeed = new Map<string, Promise<unknown>>();
+const roomSeqBySeed = new Map<string, number>();
+const latestRoomBySeed = new Map<string, DuelRoomSnapshot>();
+const latestServerVersionBySeed = new Map<string, number>();
+
+function generateOpaqueId(prefix: string): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(12);
+    crypto.getRandomValues(bytes);
+    let encoded = '';
+    for (const b of bytes) {
+      encoded += b.toString(16).padStart(2, '0');
+    }
+    return `${prefix}_${encoded}`;
+  }
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+}
+
+function getSafeSessionStorage(): Storage | null {
+  try {
+    return typeof window !== 'undefined' ? window.sessionStorage ?? null : null;
+  } catch {
+    return null;
+  }
+}
+
+function getSafeLocalStorage(): Storage | null {
+  try {
+    return typeof window !== 'undefined' ? window.localStorage ?? null : null;
+  } catch {
+    return null;
+  }
+}
+
+function getLeaseStorageKey(playerId: string): string {
+  return `${DUEL_ID_LEASE_PREFIX}${playerId}`;
+}
+
+function isPlayerIdClaimedByAnotherTab(playerId: string): boolean {
+  const ls = getSafeLocalStorage();
+  if (!ls) return false;
+  try {
+    const raw = ls.getItem(getLeaseStorageKey(playerId));
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as { instance?: unknown; ts?: unknown } | null;
+    if (!parsed || typeof parsed.instance !== 'string' || typeof parsed.ts !== 'number') {
+      return false;
+    }
+    return (
+      parsed.instance !== TAB_INSTANCE_ID &&
+      Date.now() - parsed.ts < DUEL_LEASE_TTL_MS
+    );
+  } catch {
+    return false;
+  }
+}
+
+function claimPlayerIdLease(playerId: string): void {
+  claimedLeasePlayerId = playerId;
+  const ls = getSafeLocalStorage();
+  if (ls) {
+    try {
+      ls.setItem(
+        getLeaseStorageKey(playerId),
+        JSON.stringify({ instance: TAB_INSTANCE_ID, ts: Date.now() })
+      );
+    } catch {
+      // Ignore storage quota errors on lease write
+    }
+  }
+
+  if (!leaseHooksInstalled && typeof window !== 'undefined') {
+    leaseHooksInstalled = true;
+    const releaseLease = () => {
+      if (!claimedLeasePlayerId) return;
+      const store = getSafeLocalStorage();
+      if (!store) return;
+      try {
+        const key = getLeaseStorageKey(claimedLeasePlayerId);
+        const raw = store.getItem(key);
+        if (!raw) return;
+        const parsed = JSON.parse(raw) as { instance?: unknown } | null;
+        if (parsed?.instance === TAB_INSTANCE_ID) {
+          store.removeItem(key);
+        }
+      } catch {
+        // Ignore cleanup errors on unload
+      }
+    };
+    window.addEventListener('pagehide', releaseLease);
+    window.addEventListener('beforeunload', releaseLease);
+  }
+}
 
 export function getDuelPlayerId(): string {
-  try {
-    if (typeof window !== 'undefined' && window.sessionStorage) {
-      const existing = window.sessionStorage.getItem(DUEL_PLAYER_ID_KEY);
-      if (existing && /^[A-Za-z0-9_-]{6,48}$/.test(existing)) {
+  const ss = getSafeSessionStorage();
+  if (ss) {
+    try {
+      const existing = ss.getItem(DUEL_PLAYER_ID_KEY);
+      if (
+        existing &&
+        /^[A-Za-z0-9_-]{6,48}$/.test(existing) &&
+        !isPlayerIdClaimedByAnotherTab(existing)
+      ) {
+        claimPlayerIdLease(existing);
         return existing;
       }
-      const generated = `dp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
-      window.sessionStorage.setItem(DUEL_PLAYER_ID_KEY, generated);
+      const generated = generateOpaqueId('dp');
+      const generatedSecret = generateOpaqueId('dpsec');
+      ss.setItem(DUEL_PLAYER_ID_KEY, generated);
+      ss.setItem(DUEL_PLAYER_SECRET_KEY, generatedSecret);
+      claimPlayerIdLease(generated);
       return generated;
+    } catch {
+      // Fall through to per-context in-memory ID
     }
-  } catch {
-    // Ignore restricted sessionStorage contexts
   }
   if (!fallbackTabPlayerId) {
-    fallbackTabPlayerId = `dp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+    fallbackTabPlayerId = generateOpaqueId('dp');
   }
+  claimPlayerIdLease(fallbackTabPlayerId);
   return fallbackTabPlayerId;
+}
+
+export function getDuelPlayerSecret(): string {
+  // Ensure ID claim/rotation check ran first so duplicated opener tabs also rotate secrets
+  getDuelPlayerId();
+  const ss = getSafeSessionStorage();
+  if (ss) {
+    try {
+      const existing = ss.getItem(DUEL_PLAYER_SECRET_KEY);
+      if (existing && /^[A-Za-z0-9_-]{12,96}$/.test(existing)) {
+        return existing;
+      }
+      const generated = generateOpaqueId('dpsec');
+      ss.setItem(DUEL_PLAYER_SECRET_KEY, generated);
+      return generated;
+    } catch {
+      // Fall through to per-context in-memory secret
+    }
+  }
+  if (!fallbackTabPlayerSecret) {
+    fallbackTabPlayerSecret = generateOpaqueId('dpsec');
+  }
+  return fallbackTabPlayerSecret;
+}
+
+export function nextDuelRoomSeq(seed: string): number {
+  const normalized = sanitizeRoomSeed(seed);
+  const next = (roomSeqBySeed.get(normalized) ?? 0) + 1;
+  roomSeqBySeed.set(normalized, next);
+  return next;
 }
 
 export function sanitizeRoomSeed(seed: string): string {
@@ -37,6 +179,48 @@ function getLocalRoomStorageKey(seed: string): string {
 export function computeDuelRoomStatus(players: DuelRoomPlayer[]): DuelRoomSnapshot['status'] {
   if (players.length < 2) return 'waiting';
   return players.every((p) => p.finished) ? 'finished' : 'active';
+}
+
+export function isRoomNewerOrEqual(
+  candidate: DuelRoomSnapshot,
+  current: DuelRoomSnapshot | null
+): boolean {
+  if (!current) return true;
+  if (candidate.seed !== current.seed) return true;
+  const candVer = typeof candidate.version === 'number' ? candidate.version : 0;
+  const currVer = typeof current.version === 'number' ? current.version : 0;
+  if (candVer > 0 && currVer > 0 && candVer !== currVer) {
+    return candVer > currVer;
+  }
+  if (candidate.updatedAt !== current.updatedAt) {
+    return candidate.updatedAt > current.updatedAt;
+  }
+  return candidate.players.length >= current.players.length;
+}
+
+function commitLatestRoom(
+  seed: string,
+  candidate: DuelRoomSnapshot,
+  opts: { fromServer?: boolean } = {}
+): { accepted: boolean; snapshot: DuelRoomSnapshot } {
+  const normalized = sanitizeRoomSeed(seed);
+  const current = latestRoomBySeed.get(normalized) ?? null;
+
+  if (opts.fromServer && typeof candidate.version === 'number') {
+    const prevServerVer = latestServerVersionBySeed.get(normalized) ?? 0;
+    if (candidate.version < prevServerVer && current) {
+      return { accepted: false, snapshot: current };
+    }
+    latestServerVersionBySeed.set(normalized, candidate.version);
+    latestRoomBySeed.set(normalized, candidate);
+    return { accepted: true, snapshot: candidate };
+  }
+
+  if (current && !isRoomNewerOrEqual(candidate, current)) {
+    return { accepted: false, snapshot: current };
+  }
+  latestRoomBySeed.set(normalized, candidate);
+  return { accepted: true, snapshot: candidate };
 }
 
 export function mergeDuelRooms(
@@ -62,12 +246,14 @@ export function mergeDuelRooms(
     a.startedAt !== undefined && b.startedAt !== undefined
       ? Math.min(a.startedAt, b.startedAt)
       : (a.startedAt ?? b.startedAt);
+  const maxVersion = Math.max(a.version ?? 0, b.version ?? 0);
 
   return {
     seed: a.seed,
     gridSize: a.gridSize,
     spawnMode: a.spawnMode,
     status: computeDuelRoomStatus(players),
+    ...(maxVersion > 0 ? { version: maxVersion } : {}),
     createdAt: Math.min(a.createdAt, b.createdAt),
     ...(startedAt !== undefined ? { startedAt } : {}),
     updatedAt: Math.max(a.updatedAt, b.updatedAt),
@@ -76,16 +262,17 @@ export function mergeDuelRooms(
 }
 
 export function readLocalDuelRoom(seed: string): DuelRoomSnapshot | null {
-  if (typeof window === 'undefined' || !window.localStorage) return null;
   try {
-    const raw = window.localStorage.getItem(getLocalRoomStorageKey(seed));
+    const ls = getSafeLocalStorage();
+    if (!ls) return null;
+    const raw = ls.getItem(getLocalRoomStorageKey(seed));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as DuelRoomSnapshot;
     if (!parsed || typeof parsed.seed !== 'string' || !Array.isArray(parsed.players)) {
       return null;
     }
     if (Date.now() - parsed.updatedAt > 3600_000) {
-      window.localStorage.removeItem(getLocalRoomStorageKey(seed));
+      ls.removeItem(getLocalRoomStorageKey(seed));
       return null;
     }
     return parsed;
@@ -95,11 +282,11 @@ export function readLocalDuelRoom(seed: string): DuelRoomSnapshot | null {
 }
 
 export function writeLocalDuelRoom(room: DuelRoomSnapshot): void {
-  if (typeof window === 'undefined') return;
   try {
-    window.localStorage?.setItem(getLocalRoomStorageKey(room.seed), JSON.stringify(room));
+    const ls = getSafeLocalStorage();
+    ls?.setItem(getLocalRoomStorageKey(room.seed), JSON.stringify(room));
   } catch {
-    // Ignore storage quota errors for ephemeral duel mirror
+    // Ignore storage quota or SecurityError in restricted environments
   }
 }
 
@@ -129,7 +316,8 @@ export function subscribeToLocalDuelUpdates(
       channel.onmessage = (event: MessageEvent<unknown>) => {
         const msg = event.data as DuelRoomSnapshot | null;
         if (msg && msg.seed === normalizedSeed && Array.isArray(msg.players)) {
-          onRoom(msg);
+          const committed = commitLatestRoom(normalizedSeed, msg);
+          onRoom(committed.snapshot);
         }
       };
     } catch {
@@ -142,7 +330,8 @@ export function subscribeToLocalDuelUpdates(
     try {
       const parsed = JSON.parse(event.newValue) as DuelRoomSnapshot;
       if (parsed && parsed.seed === normalizedSeed && Array.isArray(parsed.players)) {
-        onRoom(parsed);
+        const committed = commitLatestRoom(normalizedSeed, parsed);
+        onRoom(committed.snapshot);
       }
     } catch {
       // Ignore corrupt local event
@@ -164,6 +353,7 @@ export function subscribeToLocalDuelUpdates(
 export interface DuelSyncPayload {
   seed: string;
   playerId: string;
+  playerSecret?: string;
   playerName: string;
   gridSize: GridSize;
   spawnMode: SpawnMode;
@@ -172,19 +362,36 @@ export interface DuelSyncPayload {
   moves: number;
   finished: boolean;
   action: 'join' | 'sync' | 'leave';
+  seq?: number;
 }
 
 export interface DuelSyncResult {
   ok: boolean;
   full?: boolean;
+  configMismatch?: boolean;
+  unauthorized?: boolean;
+  remoteAck: boolean;
   room: DuelRoomSnapshot | null;
   error?: string;
+}
+
+function enqueueRoomOperation<T>(seed: string, task: () => Promise<T>): Promise<T> {
+  const normalized = sanitizeRoomSeed(seed);
+  const prev = roomQueueBySeed.get(normalized) ?? Promise.resolve();
+  const next = prev.catch(() => undefined).then(task);
+  const tracked = next.catch(() => undefined);
+  roomQueueBySeed.set(normalized, tracked);
+  return next.finally(() => {
+    if (roomQueueBySeed.get(normalized) === tracked) {
+      roomQueueBySeed.delete(normalized);
+    }
+  });
 }
 
 function applyLocalTransition(
   existing: DuelRoomSnapshot | null,
   payload: DuelSyncPayload
-): DuelSyncResult {
+): Omit<DuelSyncResult, 'remoteAck'> {
   const now = Date.now();
   const seed = sanitizeRoomSeed(payload.seed);
   if (payload.action === 'leave') {
@@ -200,11 +407,27 @@ function applyLocalTransition(
     const updated: DuelRoomSnapshot = {
       ...existing,
       status: computeDuelRoomStatus(nextPlayers),
+      version: (existing.version ?? 0) + 1,
       updatedAt: now,
       players: nextPlayers,
     };
-    broadcastDuelRoomUpdate(updated);
-    return { ok: true, room: updated };
+    const committed = commitLatestRoom(seed, updated);
+    if (committed.accepted) {
+      broadcastDuelRoomUpdate(committed.snapshot);
+    }
+    return { ok: true, room: committed.snapshot };
+  }
+
+  if (
+    existing &&
+    (existing.gridSize !== payload.gridSize || existing.spawnMode !== payload.spawnMode)
+  ) {
+    return {
+      ok: false,
+      configMismatch: true,
+      room: existing,
+      error: `Duel room ${existing.seed} uses ${existing.gridSize}×${existing.gridSize} ${existing.spawnMode}.`,
+    };
   }
 
   const base: DuelRoomSnapshot = existing
@@ -214,6 +437,7 @@ function applyLocalTransition(
         gridSize: payload.gridSize,
         spawnMode: payload.spawnMode,
         status: 'waiting',
+        version: 0,
         createdAt: now,
         updatedAt: now,
         players: [],
@@ -254,89 +478,153 @@ function applyLocalTransition(
   if (base.players.length >= 2 && base.startedAt === undefined) {
     base.startedAt = now;
   }
+  base.version = (base.version ?? 0) + 1;
   base.updatedAt = now;
   base.status = computeDuelRoomStatus(base.players);
-  broadcastDuelRoomUpdate(base);
-  return { ok: true, room: base };
+  const committed = commitLatestRoom(seed, base);
+  if (committed.accepted) {
+    broadcastDuelRoomUpdate(committed.snapshot);
+  }
+  return { ok: true, room: committed.snapshot };
 }
 
 export async function syncDuelRoom(payload: DuelSyncPayload): Promise<DuelSyncResult> {
-  const localCurrent = readLocalDuelRoom(payload.seed);
-  const localResult = applyLocalTransition(localCurrent, payload);
-  if (!localResult.ok) {
-    return localResult;
-  }
+  const seed = sanitizeRoomSeed(payload.seed);
+  const seq = payload.seq ?? nextDuelRoomSeq(seed);
+  const effectivePayload: DuelSyncPayload = {
+    ...payload,
+    seed,
+    seq,
+    playerSecret: payload.playerSecret || getDuelPlayerSecret(),
+  };
 
-  if (typeof fetch !== 'function') {
-    return localResult;
-  }
+  return enqueueRoomOperation(seed, async () => {
+    const localCurrent = readLocalDuelRoom(seed) ?? latestRoomBySeed.get(seed) ?? null;
+    const localResult = applyLocalTransition(localCurrent, effectivePayload);
+    if (!localResult.ok) {
+      return { ...localResult, remoteAck: false };
+    }
 
-  try {
-    const res = await fetch('/api/scores?duel=1', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      keepalive: payload.action === 'leave',
-      body: JSON.stringify(payload),
-    });
-    const data = (await res.json()) as {
-      ok?: boolean;
-      full?: boolean;
-      error?: string;
-      room?: DuelRoomSnapshot | null;
-    };
-    if (res.status === 409 && data?.full) {
-      return {
-        ok: false,
-        full: true,
-        room: data.room ?? localResult.room,
-        error: data.error || 'This duel room already has 2 players.',
+    if (typeof fetch !== 'function') {
+      return { ...localResult, remoteAck: false };
+    }
+
+    try {
+      const res = await fetch('/api/scores?duel=1', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        keepalive: effectivePayload.action === 'leave',
+        body: JSON.stringify(effectivePayload),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        full?: boolean;
+        configMismatch?: boolean;
+        error?: string;
+        room?: DuelRoomSnapshot | null;
       };
-    }
-    if (res.ok && data?.ok) {
-      const serverRoom = data.room ?? null;
-      if (payload.action !== 'leave' && serverRoom) {
-        const nextRoom =
-          serverRoom.updatedAt >= (localResult.room?.updatedAt ?? 0)
-            ? serverRoom
-            : mergeDuelRooms(serverRoom, localResult.room);
-        if (nextRoom) broadcastDuelRoomUpdate(nextRoom);
-        return { ok: true, room: nextRoom };
-      }
-      if (payload.action === 'leave' && serverRoom) {
-        broadcastDuelRoomUpdate(serverRoom);
-      }
-      return { ok: true, room: serverRoom ?? localResult.room };
-    }
-  } catch {
-    // Offline / static preview: fall back cleanly to same-origin local mirror
-  }
 
-  return localResult;
+      if (res.status === 409 && data?.full) {
+        const authoritative = data.room ?? localCurrent;
+        if (authoritative) {
+          if (typeof authoritative.version === 'number') {
+            latestServerVersionBySeed.set(seed, authoritative.version);
+          }
+          latestRoomBySeed.set(seed, authoritative);
+          broadcastDuelRoomUpdate(authoritative);
+        }
+        return {
+          ok: false,
+          full: true,
+          remoteAck: false,
+          room: authoritative ?? null,
+          error: data.error || 'This duel room already has 2 players.',
+        };
+      }
+
+      if (res.status === 409 && data?.configMismatch) {
+        const authoritative = data.room ?? localCurrent;
+        if (authoritative) {
+          if (typeof authoritative.version === 'number') {
+            latestServerVersionBySeed.set(seed, authoritative.version);
+          }
+          latestRoomBySeed.set(seed, authoritative);
+          broadcastDuelRoomUpdate(authoritative);
+        }
+        return {
+          ok: false,
+          configMismatch: true,
+          remoteAck: false,
+          room: authoritative ?? null,
+          error: data.error || 'Duel room configuration mismatch.',
+        };
+      }
+
+      if (res.status === 403) {
+        const authoritative = data.room ?? localCurrent;
+        if (authoritative) {
+          latestRoomBySeed.set(seed, authoritative);
+          broadcastDuelRoomUpdate(authoritative);
+        }
+        return {
+          ok: false,
+          unauthorized: true,
+          remoteAck: false,
+          room: authoritative ?? null,
+          error: data.error || 'Unauthorized player credential.',
+        };
+      }
+
+      if (res.ok && data?.ok) {
+        const serverRoom = data.room ?? null;
+        if (!serverRoom) {
+          return { ok: true, remoteAck: true, room: null };
+        }
+        const committed = commitLatestRoom(seed, serverRoom, { fromServer: true });
+        if (committed.accepted) {
+          broadcastDuelRoomUpdate(committed.snapshot);
+        }
+        return { ok: true, remoteAck: true, room: committed.snapshot };
+      }
+    } catch {
+      // Offline / static preview: fall back cleanly to same-origin local mirror
+    }
+
+    return { ...localResult, remoteAck: false };
+  });
 }
 
 export async function fetchDuelRoomSnapshot(seed: string): Promise<DuelRoomSnapshot | null> {
-  const local = readLocalDuelRoom(seed);
-  if (typeof fetch !== 'function') return local;
+  const normalized = sanitizeRoomSeed(seed);
+  const local = readLocalDuelRoom(normalized);
+  const cached = latestRoomBySeed.get(normalized) ?? null;
+  const bestLocal =
+    local && cached
+      ? isRoomNewerOrEqual(local, cached)
+        ? local
+        : cached
+      : local ?? cached;
+
+  if (typeof fetch !== 'function') return bestLocal;
 
   try {
-    const encodedSeed = encodeURIComponent(sanitizeRoomSeed(seed));
+    const encodedSeed = encodeURIComponent(normalized);
     const res = await fetch(`/api/scores?duel=${encodedSeed}`, { cache: 'no-store' });
     if (res.ok) {
       const data = (await res.json()) as { ok?: boolean; room?: DuelRoomSnapshot | null };
       if (data?.ok) {
         if (data.room) {
-          const nextRoom =
-            !local || data.room.updatedAt >= local.updatedAt
-              ? data.room
-              : mergeDuelRooms(data.room, local);
-          if (nextRoom) writeLocalDuelRoom(nextRoom);
-          return nextRoom;
+          const committed = commitLatestRoom(normalized, data.room, { fromServer: true });
+          if (committed.accepted) {
+            writeLocalDuelRoom(committed.snapshot);
+          }
+          return committed.snapshot;
         }
-        return local;
+        return bestLocal;
       }
     }
   } catch {
     // Offline fallback
   }
-  return local;
+  return bestLocal;
 }
