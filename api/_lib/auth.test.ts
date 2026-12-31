@@ -1,3 +1,4 @@
+// @vitest-environment node
 import type { IncomingMessage } from 'node:http';
 import { describe, it, expect } from 'vitest';
 import {

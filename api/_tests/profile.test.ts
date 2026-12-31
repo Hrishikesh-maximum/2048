@@ -1,3 +1,4 @@
+// @vitest-environment node
 import type { IncomingMessage } from 'node:http';
 import { describe, it, expect, vi } from 'vitest';
 import { buildSessionCookie } from '../_lib/auth';
@@ -263,6 +264,7 @@ describe('/api/profile Persistence, Concurrency & Sanitization', () => {
         profileHandler(
           createJsonPostReq(
             {
+              settings: { soundEnabled: false },
               achievements: { 'titan-6x6': '2026-12-20T02:00:00Z' },
               extraBests: { '2048_maze_best_4': 3400 },
             },
@@ -276,7 +278,11 @@ describe('/api/profile Persistence, Concurrency & Sanitization', () => {
       expect(resB.getStatus()).toBe(200);
 
       const merged = JSON.parse(storedProfiles.get(777) || '{}');
-      expect(merged.settings).toEqual({ themeId: 'dracula-velvet', soundVolume: 75 });
+      expect(merged.settings).toEqual({
+        themeId: 'dracula-velvet',
+        soundVolume: 75,
+        soundEnabled: false,
+      });
       expect(merged.achievements).toEqual({
         'purist-2048': '2026-12-20T01:00:00Z',
         'titan-6x6': '2026-12-20T02:00:00Z',

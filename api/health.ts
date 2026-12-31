@@ -17,7 +17,11 @@ export default async function handler(
   try {
     const pool = await getPool();
     await pool.query('SELECT 1');
-    sendJson(res, 200, { ok: true, database: 'connected' });
+    const rateLimitMode =
+      process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN
+        ? 'redis'
+        : 'memory';
+    sendJson(res, 200, { ok: true, database: 'connected', rateLimitMode });
   } catch (err) {
     if (err instanceof DatabaseNotConfiguredError) {
       sendJson(res, 503, { ok: false, database: 'not_configured' });

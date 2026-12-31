@@ -217,7 +217,7 @@ function checkFrontendAndRepoHygiene() {
   const swSrc = fs.readFileSync(path.join(ROOT, 'public', 'sw.js'), 'utf8');
   assert(swSrc.includes('__SW_CACHE_VERSION__'), 'public/sw.js missing __SW_CACHE_VERSION__ placeholder');
   assert(swSrc.includes("response.type === 'basic'"), 'public/sw.js must restrict cache storage to same-origin basic responses');
-  for (const asset of ['/theme-init.js', '/icon-192.png', '/icon-512.png']) {
+  for (const asset of ['/theme-init.js', '/favicon.ico', '/icon-192.png', '/icon-512.png']) {
     assert(swSrc.includes(asset), `public/sw.js SHELL_ASSETS missing ${asset}`);
   }
 

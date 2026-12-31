@@ -1,15 +1,5 @@
 import React, { Suspense, lazy, useState, useEffect, useCallback, useRef } from 'react';
-import {
-  Mail,
-  LogOut,
-  UserCheck,
-  Trophy,
-  Volume2,
-  VolumeX,
-  Settings,
-  ChevronDown,
-  X,
-} from 'lucide-react';
+import { ChevronDown, X } from 'lucide-react';
 import { useGame } from './hooks/useGame';
 import { useStats } from './hooks/useStats';
 import { useSettings } from './hooks/useSettings';
@@ -20,12 +10,9 @@ import { useScrolledPast, useSwipeBack } from './hooks/useUiGestures';
 import { useHoldShortcut } from './hooks/useHoldShortcut';
 import type {
   BestReplayRecord,
-  GridCell,
   GridSize,
   UnlockedAchievementsMap,
 } from './types/game';
-
-const EMPTY_BLOCKED_CELLS: GridCell[] = [];
 import type { AuthUser, LeaderboardMode, UserBestScores } from './types/auth';
 import type { CloudProfileData } from './utils/api';
 import {
@@ -52,42 +39,21 @@ import { Controls } from './components/Controls';
 import { Board } from './components/Board';
 import { BiggestBlockSign } from './components/BiggestBlockSign';
 import { HighscoresSideCard } from './components/HighscoresSideCard';
-import { MoreMenu } from './components/MoreMenu';
+import { TopUtilityNav } from './components/TopUtilityNav';
+import {
+  OverlayHost,
+  type ActiveBaseModal,
+  type ActiveReplayModal,
+} from './components/OverlayHost';
 import { ToastDock } from './components/ToastDock';
-import { ModalSuspenseFallback, SuspenseFallback } from './components/SuspenseOverlays';
+import { SuspenseFallback } from './components/SuspenseOverlays';
 import { ChunkErrorBoundary } from './components/ErrorBoundary';
 
 const SettingsPage = lazy(() =>
   import('./components/SettingsPage').then((m) => ({ default: m.SettingsPage }))
 );
-const LeaderboardModal = lazy(() =>
-  import('./components/LeaderboardModal').then((m) => ({ default: m.LeaderboardModal }))
-);
 const GmailLoginPage = lazy(() =>
   import('./components/GmailLoginPage').then((m) => ({ default: m.GmailLoginPage }))
-);
-const StatsModal = lazy(() =>
-  import('./components/StatsModal').then((m) => ({ default: m.StatsModal }))
-);
-const AchievementsModal = lazy(() =>
-  import('./components/AchievementsModal').then((m) => ({ default: m.AchievementsModal }))
-);
-const ReplayAndMistakesModal = lazy(() =>
-  import('./components/ReplayAndMistakesModal').then((m) => ({
-    default: m.ReplayAndMistakesModal,
-  }))
-);
-const ConfirmRestartModal = lazy(() =>
-  import('./components/Modals').then((m) => ({ default: m.ConfirmRestartModal }))
-);
-const HowToPlayModal = lazy(() =>
-  import('./components/Modals').then((m) => ({ default: m.HowToPlayModal }))
-);
-const VictoryModal = lazy(() =>
-  import('./components/Modals').then((m) => ({ default: m.VictoryModal }))
-);
-const GameOverModal = lazy(() =>
-  import('./components/Modals').then((m) => ({ default: m.GameOverModal }))
 );
 
 export const App: React.FC = () => {
@@ -112,7 +78,6 @@ export const App: React.FC = () => {
     loadUnlockedAchievements()
   );
   const [bestReplay, setBestReplay] = useState<BestReplayRecord | null>(() => loadBestReplay());
-  const [selectedWatchReplay, setSelectedWatchReplay] = useState<BestReplayRecord | null>(null);
   const [waitingSwWorker, setWaitingSwWorker] = useState<ServiceWorker | null>(null);
   const {
     achievementToast,
@@ -124,15 +89,9 @@ export const App: React.FC = () => {
   } = useToastTimers();
   const [isModeMenuOpen, setIsModeMenuOpen] = useState(false);
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
-
-  const [isConfirmRestartOpen, setIsConfirmRestartOpen] = useState(false);
-  const [isHowToPlayOpen, setIsHowToPlayOpen] = useState(false);
-  const [isLeaderboardOpen, setIsLeaderboardOpen] = useState(false);
-  const [isStatsOpen, setIsStatsOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [isAchievementsOpen, setIsAchievementsOpen] = useState(false);
-  const [isReplayOpen, setIsReplayOpen] = useState(false);
-  const [isBestReplayOpen, setIsBestReplayOpen] = useState(false);
+  const [activeModal, setActiveModal] = useState<ActiveBaseModal>(null);
+  const [replayModal, setReplayModal] = useState<ActiveReplayModal>(null);
 
   useEffect(() => {
     const onSwUpdate = (e: Event) => {
@@ -197,15 +156,7 @@ export const App: React.FC = () => {
   }, []);
 
   const isAnyOverlayOpen =
-    isLoginOpen ||
-    isSettingsOpen ||
-    isConfirmRestartOpen ||
-    isHowToPlayOpen ||
-    isLeaderboardOpen ||
-    isStatsOpen ||
-    isAchievementsOpen ||
-    isReplayOpen ||
-    isBestReplayOpen;
+    isLoginOpen || isSettingsOpen || activeModal !== null || replayModal !== null;
 
   const {
     gameState,
@@ -423,18 +374,13 @@ export const App: React.FC = () => {
   const dismissAllOverlays = useCallback(() => {
     setIsLoginOpen(false);
     setIsSettingsOpen(false);
-    setIsConfirmRestartOpen(false);
-    setIsHowToPlayOpen(false);
-    setIsLeaderboardOpen(false);
-    setIsStatsOpen(false);
-    setIsAchievementsOpen(false);
-    setIsReplayOpen(false);
-    setIsBestReplayOpen(false);
+    setActiveModal(null);
+    setReplayModal(null);
     setIsMobileRailOpen(false);
   }, []);
 
   const handleOpenReplayModal = useCallback(() => {
-    setIsReplayOpen(true);
+    setReplayModal({ kind: 'current' });
   }, []);
 
   useGameKeyboardShortcuts({
@@ -462,7 +408,7 @@ export const App: React.FC = () => {
 
   const handleNewGameClick = useCallback(() => {
     if (settings.confirmRestart && (gameState.score > 0 || gameState.moves > 0)) {
-      setIsConfirmRestartOpen(true);
+      setActiveModal('restart');
     } else {
       resetGame();
     }
@@ -594,9 +540,9 @@ export const App: React.FC = () => {
             }}
             onAccountUpdated={updateAccountState}
             onAccountDeleted={clearDeletedSession}
-            onOpenStats={() => setIsStatsOpen(true)}
-            onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
-            onOpenHowToPlay={() => setIsHowToPlayOpen(true)}
+            onOpenStats={() => setActiveModal('stats')}
+            onOpenLeaderboard={() => setActiveModal('leaderboard')}
+            onOpenHowToPlay={() => setActiveModal('how-to-play')}
           />
         </Suspense>
       </ChunkErrorBoundary>
@@ -675,108 +621,36 @@ export const App: React.FC = () => {
       />
 
       {/* Sticky Floating Pill Utility Strip (shrinks cleanly on scroll; buttons always on one line) */}
-      <nav
-        aria-label="Workspace utilities"
-        className={`surface-pill sticky top-2 z-30 w-full mx-auto mb-2.5 flex items-center justify-between gap-2 text-xs rounded-full transition-[padding,box-shadow] duration-200 ${
-          isScrolled ? 'px-3 py-1' : 'px-3.5 py-1.5'
-        } ${hasSidebarCards ? 'max-w-[500px] md:max-w-[780px]' : 'max-w-[500px]'}`}
-      >
-        <div className="flex items-center gap-2.5 min-w-0">
-          {user ? (
-            <div className="flex items-center gap-1.5 min-w-0">
-              <UserCheck size={14} strokeWidth={1.6} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
-              <span className="font-medium truncate" style={{ color: 'var(--text-primary)' }}>
-                {user.displayName}
-              </span>
-              <span className="hidden sm:inline truncate" style={{ color: 'var(--text-muted)' }}>
-                {user.email}
-              </span>
-            </div>
-          ) : (
-            <div className="flex items-center gap-1.5 min-w-0" style={{ color: 'var(--text-muted)' }}>
-              <Mail size={13} strokeWidth={1.6} className="shrink-0" />
-              <span className="truncate">Guest mode</span>
-            </div>
-          )}
-
-          <button
-            ref={signInButtonRef}
-            type="button"
-            onClick={user ? handleSignOut : handleOpenLogin}
-            className="icon-btn-group inline-flex items-center gap-1 min-h-10 sm:min-h-0 px-2 -ml-1 sm:px-1.5 sm:ml-0 rounded-full text-xs font-medium whitespace-nowrap hover:bg-[var(--surface-raised)] transition-colors shrink-0 cursor-pointer"
-            style={{ color: 'var(--text-secondary)' }}
-          >
-            {user ? (
-              <>
-                <LogOut size={12} strokeWidth={1.6} className="icon-nudge-left" />
-                <span>Sign out</span>
-              </>
-            ) : (
-              <span>Sign in</span>
-            )}
-          </button>
-        </div>
-
-        <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
-          <button
-            type="button"
-            onClick={() => setIsLeaderboardOpen(true)}
-            className="icon-btn-group inline-flex items-center justify-center w-10 h-10 sm:w-8 sm:h-8 rounded-full hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
-            style={{ color: 'var(--text-secondary)' }}
-            title="Global Highscores"
-            aria-label="Global Highscores"
-          >
-            <Trophy size={16} strokeWidth={1.6} className="icon-pop" />
-          </button>
-
-          <button
-            type="button"
-            onClick={toggleSound}
-            className="icon-btn-group inline-flex items-center justify-center w-10 h-10 sm:w-8 sm:h-8 rounded-full hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
-            style={{ color: settings.soundEnabled ? 'var(--text-secondary)' : '#e5484d' }}
-            title={settings.soundEnabled ? 'Mute sound (M)' : 'Enable sound (M)'}
-            aria-label={settings.soundEnabled ? 'Mute sound' : 'Enable sound'}
-          >
-            {settings.soundEnabled ? (
-              <Volume2 size={16} strokeWidth={1.6} className="icon-pop" />
-            ) : (
-              <VolumeX size={16} strokeWidth={1.6} className="icon-pop" />
-            )}
-          </button>
-
-          <button
-            ref={settingsButtonRef}
-            type="button"
-            onClick={handleOpenSettings}
-            className="icon-btn-group inline-flex items-center justify-center w-10 h-10 sm:w-8 sm:h-8 rounded-full hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
-            style={{ color: 'var(--text-secondary)' }}
-            title="Settings & 18 Themes"
-            aria-label="Open Settings"
-          >
-            <Settings size={16} strokeWidth={1.6} className="icon-spin" />
-          </button>
-
-          <MoreMenu
-            isOpen={isMoreMenuOpen}
-            onOpenChange={(open) => {
-              setIsMoreMenuOpen(open);
-              if (open) setIsModeMenuOpen(false);
-            }}
-            isDarkTheme={activeTheme.isDark}
-            hintsEnabled={settings.hintsEnabled}
-            isAutoPlaying={isAutoPlaying}
-            autoPlayBlocked={autoPlayBlocked}
-            unlockedBadgeCount={unlockedBadgeCount}
-            onOpenReplay={() => setIsReplayOpen(true)}
-            onToggleAutoPlay={toggleAutoPlay}
-            onOpenStats={() => setIsStatsOpen(true)}
-            onOpenAchievements={() => setIsAchievementsOpen(true)}
-            onChallengeFriend={handleChallengeFriend}
-            onToggleLightDark={toggleLightDark}
-            onOpenHowToPlay={() => setIsHowToPlayOpen(true)}
-          />
-        </div>
-      </nav>
+      <TopUtilityNav
+        user={user}
+        hasSidebarCards={hasSidebarCards}
+        isScrolled={isScrolled}
+        soundEnabled={settings.soundEnabled}
+        isMoreMenuOpen={isMoreMenuOpen}
+        isDarkTheme={activeTheme.isDark}
+        hintsEnabled={settings.hintsEnabled}
+        isAutoPlaying={isAutoPlaying}
+        autoPlayBlocked={autoPlayBlocked}
+        unlockedBadgeCount={unlockedBadgeCount}
+        signInButtonRef={signInButtonRef}
+        settingsButtonRef={settingsButtonRef}
+        onSignOut={handleSignOut}
+        onOpenLogin={handleOpenLogin}
+        onOpenLeaderboard={() => setActiveModal('leaderboard')}
+        onToggleSound={toggleSound}
+        onOpenSettings={handleOpenSettings}
+        onMoreMenuOpenChange={(open) => {
+          setIsMoreMenuOpen(open);
+          if (open) setIsModeMenuOpen(false);
+        }}
+        onOpenReplay={() => setReplayModal({ kind: 'current' })}
+        onToggleAutoPlay={toggleAutoPlay}
+        onOpenStats={() => setActiveModal('stats')}
+        onOpenAchievements={() => setActiveModal('achievements')}
+        onChallengeFriend={handleChallengeFriend}
+        onToggleLightDark={toggleLightDark}
+        onOpenHowToPlay={() => setActiveModal('how-to-play')}
+      />
 
       {/* Main Centered Game Board + Optional Side Rail / Push-Over Mobile Drawer */}
       <main
@@ -1030,7 +904,7 @@ export const App: React.FC = () => {
                   activeModeLabel={playMode === 'duel' ? 'Duel' : undefined}
                   onOpenLeaderboard={() => {
                     setIsMobileRailOpen(false);
-                    setIsLeaderboardOpen(true);
+                    setActiveModal('leaderboard');
                   }}
                 />
               )}
@@ -1039,250 +913,50 @@ export const App: React.FC = () => {
         )}
       </main>
 
-      {/* Modals */}
-      {isConfirmRestartOpen && (
-        <ChunkErrorBoundary onReset={() => setIsConfirmRestartOpen(false)}>
-          <Suspense
-            fallback={
-              <ModalSuspenseFallback
-                onClose={() => setIsConfirmRestartOpen(false)}
-                label="Loading Dialog"
-              />
-            }
-          >
-            <ConfirmRestartModal
-              isOpen={isConfirmRestartOpen}
-              onClose={() => setIsConfirmRestartOpen(false)}
-              onConfirm={resetGame}
-            />
-          </Suspense>
-        </ChunkErrorBoundary>
-      )}
-
-      {isHowToPlayOpen && (
-        <ChunkErrorBoundary onReset={() => setIsHowToPlayOpen(false)}>
-          <Suspense
-            fallback={
-              <ModalSuspenseFallback
-                onClose={() => setIsHowToPlayOpen(false)}
-                label="Loading Guide"
-              />
-            }
-          >
-            <HowToPlayModal
-              isOpen={isHowToPlayOpen}
-              onClose={() => setIsHowToPlayOpen(false)}
-            />
-          </Suspense>
-        </ChunkErrorBoundary>
-      )}
-
-      {isStatsOpen && (
-        <ChunkErrorBoundary onReset={() => setIsStatsOpen(false)}>
-          <Suspense
-            fallback={
-              <ModalSuspenseFallback
-                onClose={() => setIsStatsOpen(false)}
-                label="Loading Statistics"
-              />
-            }
-          >
-            <StatsModal
-              isOpen={isStatsOpen}
-              onClose={() => setIsStatsOpen(false)}
-              stats={stats}
-              modeStats={modeStats}
-              initialGridSize={gridSize}
-              bestReplay={bestReplay}
-              onWatchBestReplay={(target) => {
-                setSelectedWatchReplay(target ?? bestReplay);
-                setIsBestReplayOpen(true);
-              }}
-            />
-          </Suspense>
-        </ChunkErrorBoundary>
-      )}
-
-      {isAchievementsOpen && (
-        <ChunkErrorBoundary onReset={() => setIsAchievementsOpen(false)}>
-          <Suspense
-            fallback={
-              <ModalSuspenseFallback
-                onClose={() => setIsAchievementsOpen(false)}
-                label="Loading Achievements"
-              />
-            }
-          >
-            <AchievementsModal
-              isOpen={isAchievementsOpen}
-              onClose={() => setIsAchievementsOpen(false)}
-              unlocked={unlockedAchievements}
-            />
-          </Suspense>
-        </ChunkErrorBoundary>
-      )}
-
-      {isLeaderboardOpen && (
-        <ChunkErrorBoundary onReset={() => setIsLeaderboardOpen(false)}>
-          <Suspense
-            fallback={
-              <ModalSuspenseFallback
-                onClose={() => setIsLeaderboardOpen(false)}
-                label="Loading Global Highscores"
-              />
-            }
-          >
-            <LeaderboardModal
-              isOpen={isLeaderboardOpen}
-              onClose={() => setIsLeaderboardOpen(false)}
-              initialGridSize={leaderboardGridSize}
-              initialMode={activeLeaderboardMode}
-              user={user}
-              onOpenLogin={() => {
-                setIsLeaderboardOpen(false);
-                handleOpenLogin();
-              }}
-            />
-          </Suspense>
-        </ChunkErrorBoundary>
-      )}
-
-      {showVictoryDialog && (
-        <ChunkErrorBoundary onReset={continuePlaying}>
-          <Suspense
-            fallback={
-              <ModalSuspenseFallback
-                onClose={continuePlaying}
-                label="Loading Victory Summary"
-              />
-            }
-          >
-            <VictoryModal
-              isOpen={showVictoryDialog}
-              score={gameState.score}
-              biggestTile={biggestTile}
-              moves={gameState.moves}
-              timer={gameState.elapsedSeconds}
-              gridSize={gridSize}
-              spawnMode={spawnMode}
-              playMode={playMode}
-              isLoggedIn={Boolean(user)}
-              onContinue={continuePlaying}
-              onNewGame={resetGame}
-              onOpenReplay={() => setIsReplayOpen(true)}
-              onChallengeFriend={handleChallengeFriend}
-              onOpenLogin={handleOpenLogin}
-            />
-          </Suspense>
-        </ChunkErrorBoundary>
-      )}
-
-      {gameState.isGameOver && (
-        <ChunkErrorBoundary onReset={resetGame}>
-          <Suspense
-            fallback={
-              <ModalSuspenseFallback
-                onClose={resetGame}
-                label="Loading Game Summary"
-              />
-            }
-          >
-            <GameOverModal
-              isOpen={gameState.isGameOver}
-              timeUp={Boolean(gameState.timeUp)}
-              score={gameState.score}
-              bestScore={bestScore}
-              biggestTile={biggestTile}
-              moves={gameState.moves}
-              timer={gameState.elapsedSeconds}
-              gridSize={gridSize}
-              spawnMode={spawnMode}
-              playMode={playMode}
-              isLoggedIn={Boolean(user)}
-              canUndo={canUndo}
-              onUndo={undoLastMove}
-              onNewGame={resetGame}
-              onOpenReplay={() => setIsReplayOpen(true)}
-              onChallengeFriend={handleChallengeFriend}
-              onOpenLogin={handleOpenLogin}
-            />
-          </Suspense>
-        </ChunkErrorBoundary>
-      )}
-
-      {isReplayOpen && (
-        <ChunkErrorBoundary onReset={() => setIsReplayOpen(false)}>
-          <Suspense
-            fallback={
-              <ModalSuspenseFallback
-                onClose={() => setIsReplayOpen(false)}
-                label="Loading Replay"
-                zIndexClass="z-[60]"
-              />
-            }
-          >
-            <ReplayAndMistakesModal
-              isOpen={isReplayOpen}
-              onClose={() => setIsReplayOpen(false)}
-              initialTiles={gameState.initialTiles}
-              initialScore={gameState.initialScore}
-              truncatedMoves={gameState.truncatedMoves}
-              replayEvents={gameState.replayEvents}
-              gridSize={gridSize}
-              spawnMode={spawnMode}
-              blockedCells={blockedCells}
-              activeTheme={activeTheme}
-              tileShape={settings.tileShape}
-              tileFont={settings.tileFont}
-              tileSkin={settings.tileSkin}
-              highContrast={settings.highContrastTiles}
-            />
-          </Suspense>
-        </ChunkErrorBoundary>
-      )}
-
-      {isBestReplayOpen && (selectedWatchReplay ?? bestReplay) && (
-        <ChunkErrorBoundary
-          onReset={() => {
-            setIsBestReplayOpen(false);
-            setSelectedWatchReplay(null);
-          }}
-        >
-          <Suspense
-            fallback={
-              <ModalSuspenseFallback
-                onClose={() => {
-                  setIsBestReplayOpen(false);
-                  setSelectedWatchReplay(null);
-                }}
-                label="Loading Replay"
-                zIndexClass="z-[60]"
-              />
-            }
-          >
-            <ReplayAndMistakesModal
-              isOpen={isBestReplayOpen}
-              customTitle="Hall of Fame — Best Run Replay"
-              onClose={() => {
-                setIsBestReplayOpen(false);
-                setSelectedWatchReplay(null);
-              }}
-              initialTiles={(selectedWatchReplay ?? bestReplay)!.initialTiles}
-              initialScore={(selectedWatchReplay ?? bestReplay)!.initialScore}
-              truncatedMoves={(selectedWatchReplay ?? bestReplay)!.truncatedMoves}
-              replayEvents={(selectedWatchReplay ?? bestReplay)!.replayEvents}
-              gridSize={(selectedWatchReplay ?? bestReplay)!.gridSize}
-              spawnMode={(selectedWatchReplay ?? bestReplay)!.spawnMode}
-              blockedCells={(selectedWatchReplay ?? bestReplay)!.blockedCells ?? EMPTY_BLOCKED_CELLS}
-              activeTheme={activeTheme}
-              tileShape={settings.tileShape}
-              tileFont={settings.tileFont}
-              tileSkin={settings.tileSkin}
-              highContrast={settings.highContrastTiles}
-            />
-          </Suspense>
-        </ChunkErrorBoundary>
-      )}
+      <OverlayHost
+        activeModal={activeModal}
+        onCloseModal={() => setActiveModal(null)}
+        onConfirmRestart={resetGame}
+        unlockedAchievements={unlockedAchievements}
+        stats={stats}
+        modeStats={modeStats}
+        gridSize={gridSize}
+        bestReplay={bestReplay}
+        onWatchBestReplay={(target) => setReplayModal({ kind: 'best', record: target })}
+        leaderboardGridSize={leaderboardGridSize}
+        activeLeaderboardMode={activeLeaderboardMode}
+        user={user}
+        onOpenLoginFromLeaderboard={() => {
+          setActiveModal(null);
+          handleOpenLogin();
+        }}
+        showVictoryDialog={showVictoryDialog}
+        onContinuePlaying={continuePlaying}
+        onNewGame={resetGame}
+        onOpenReplay={() => setReplayModal({ kind: 'current' })}
+        onChallengeFriend={handleChallengeFriend}
+        onOpenLogin={handleOpenLogin}
+        isGameOver={gameState.isGameOver}
+        timeUp={Boolean(gameState.timeUp)}
+        score={gameState.score}
+        bestScore={bestScore}
+        biggestTile={biggestTile}
+        moves={gameState.moves}
+        elapsedSeconds={gameState.elapsedSeconds}
+        spawnMode={spawnMode}
+        playMode={playMode}
+        canUndo={canUndo}
+        onUndo={undoLastMove}
+        replayModal={replayModal}
+        onCloseReplayModal={() => setReplayModal(null)}
+        initialTiles={gameState.initialTiles}
+        initialScore={gameState.initialScore}
+        truncatedMoves={gameState.truncatedMoves}
+        replayEvents={gameState.replayEvents}
+        blockedCells={blockedCells}
+        activeTheme={activeTheme}
+        settings={settings}
+      />
     </div>
   );
 };

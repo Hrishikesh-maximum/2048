@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect, vi } from 'vitest';
 
 describe('Database Bootstrap & TiDB Serverless Migration Safety', () => {

@@ -3,6 +3,7 @@ const SHELL_ASSETS = [
   '/',
   '/index.html',
   '/theme-init.js',
+  '/favicon.ico',
   '/favicon.svg',
   '/icon-192.png',
   '/icon-512.png',
@@ -36,6 +37,8 @@ self.addEventListener('message', (event) => {
   }
 });
 
+const STATIC_ASSET_SET = new Set(SHELL_ASSETS);
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
@@ -52,13 +55,14 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
+          // Always cache navigation under fixed '/index.html' so ?duel=... query links never bloat cache
           if (response && response.status === 200 && response.type === 'basic') {
             const clone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone)).catch(() => undefined);
+            caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', clone)).catch(() => undefined);
           }
           return response;
         })
-        .catch(() => caches.match(request).then((cached) => cached || caches.match('/index.html')))
+        .catch(() => caches.match('/index.html').then((cached) => cached || caches.match('/')))
     );
     return;
   }
@@ -76,6 +80,10 @@ self.addEventListener('fetch', (event) => {
         });
       })
     );
+    return;
+  }
+
+  if (!STATIC_ASSET_SET.has(url.pathname)) {
     return;
   }
 

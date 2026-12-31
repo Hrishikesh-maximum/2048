@@ -16,19 +16,20 @@ import { usePowerUps } from './usePowerUps';
 import type { AnimationSpeed, AutoPlaySpeed } from '../types/settings';
 import type { AchievementCheckContext } from '../utils/achievements';
 import {
-  INITIAL_BLITZ_SECONDS,
-  canMakeAnyMove,
   getBlitzTimeBonusSec,
   getComboBonusMultiplier,
   getTodayDateKey,
-  hasWinningTile,
+  INITIAL_BLITZ_SECONDS,
   moveBoard,
-  nextSeededRandom,
   serializeTiles,
-  spawnRandomTile,
 } from '../utils/gameLogic';
+import {
+  applyCommittedMoveState,
+  applyUndoStateTransition,
+  buildReplayCandidate,
+  computePostMoveOutcome,
+} from './gameTransitions';
 import { getBestMoveHintAsync } from '../utils/aiWorkerClient';
-import { advanceReplayCheckpoint } from '../utils/replayFrames';
 import { soundManager } from '../utils/audio';
 import { triggerHaptic } from '../utils/haptics';
 import { applyMergedExtraBests } from '../utils/backup';
@@ -358,98 +359,15 @@ export function useGame({
           blitzToastTimerRef.current = setTimeout(() => setBlitzBonusSec(null), 1100);
         }
 
-        let nextRngState = snap.rngState;
-        const rng =
-          snap.playMode === 'daily' || snap.playMode === 'duel'
-            ? () => {
-                const [val, next] = nextSeededRandom(nextRngState);
-                nextRngState = next;
-                return val;
-              }
-            : Math.random;
-
-        const spawnedTile = snap.freezeActive
-          ? null
-          : spawnRandomTile(
-              result.tiles,
-              size,
-              snap.spawnMode,
-              rng,
-              newMoves,
-              snap.blockedCells
-            );
-        const updatedTiles = spawnedTile ? [...result.tiles, spawnedTile] : result.tiles;
-
-        const biggestTile = updatedTiles.reduce((max, t) => Math.max(max, t.value), 1);
-        const won =
-          !snap.hasWon &&
-          !snap.hasContinued &&
-          hasWinningTile(updatedTiles, snap.spawnMode);
-        const gameOver = !canMakeAnyMove(
-          updatedTiles,
-          size,
-          snap.spawnMode,
-          snap.blockedCells
-        );
-
-        let nextPowerUps = snap.powerUps;
-        let nextMilestoneMax = snap.powerUpMilestoneMax;
-        if (
-          snap.spawnMode === 'arcade' &&
-          biggestTile >= 128 &&
-          biggestTile > nextMilestoneMax
-        ) {
-          const updatedCharges = { ...nextPowerUps };
-          let tier = Math.max(128, nextMilestoneMax * 2);
-          while (tier <= biggestTile) {
-            const stepIdx = Math.round(Math.log2(tier)) - 7;
-            if (stepIdx % 3 === 0) updatedCharges.hammer += 1;
-            else if (stepIdx % 3 === 1) updatedCharges.swap += 1;
-            else updatedCharges.freeze += 1;
-            tier *= 2;
-          }
-          nextPowerUps = updatedCharges;
-          nextMilestoneMax = biggestTile;
-        }
-
-        const nextReplayEvent: ReplayEvent = {
-          kind: 'move',
-          dir: direction,
-          ...(spawnedTile
-            ? {
-                spawn: {
-                  v: spawnedTile.value,
-                  r: spawnedTile.row,
-                  c: spawnedTile.col,
-                  ...(spawnedTile.frozen ? { f: 1 as const } : {}),
-                  ...(spawnedTile.multiplier === 2 ? { m: 2 as const } : {}),
-                },
-              }
-            : {}),
-          scoreAfter: newScore,
-        };
-        const maxReplayCap = snap.playMode === 'daily' ? 3500 : 1500;
-        const combinedEvents = [...snap.replayEvents, nextReplayEvent];
-        const replayExcess = Math.max(0, combinedEvents.length - maxReplayCap);
-        const replayWindow =
-          replayExcess > 0
-            ? advanceReplayCheckpoint(
-                snap.initialTiles,
-                combinedEvents,
-                replayExcess,
-                size,
-                snap.spawnMode,
-                snap.blockedCells,
-                snap.initialScore ?? 0,
-                snap.truncatedMoves ?? 0
-              )
-            : {
-                initialTiles: snap.initialTiles,
-                initialScore: snap.initialScore ?? 0,
-                truncatedMoves: snap.truncatedMoves ?? 0,
-                replayEvents: combinedEvents,
-              };
-        const updatedEvents = replayWindow.replayEvents;
+        const outcome = computePostMoveOutcome({
+          snap,
+          movedTiles: result.tiles,
+          direction,
+          newScore,
+          newMoves,
+          autoContinue2048,
+        });
+        const { biggestTile, won, gameOver, replayWindow } = outcome;
 
         if (won) {
           soundManager.playWin();
@@ -458,21 +376,17 @@ export function useGame({
           if (!snap.winRecorded && snap.playMode !== 'duel') {
             onWin2048?.(size, currentElapsed, newScore, biggestTile, snap.spawnMode);
           }
-          onBestReplayCandidate?.({
-            score: newScore,
-            biggestTile,
-            moves: newMoves,
-            timerSeconds: currentElapsed,
-            gridSize: size,
-            spawnMode: snap.spawnMode,
-            blockedCells: snap.blockedCells,
-            initialTiles: replayWindow.initialTiles,
-            ...(replayWindow.initialScore ? { initialScore: replayWindow.initialScore } : {}),
-            ...(replayWindow.truncatedMoves ? { truncatedMoves: replayWindow.truncatedMoves } : {}),
-            replayEvents: updatedEvents,
-            recordedAt: new Date().toISOString(),
-            ...(runOwnerUserId !== undefined ? { ownerUserId: runOwnerUserId } : {}),
-          });
+          onBestReplayCandidate?.(
+            buildReplayCandidate({
+              snap,
+              score: newScore,
+              biggestTile,
+              moves: newMoves,
+              elapsedSeconds: currentElapsed,
+              replayWindow,
+              ownerUserId: runOwnerUserId,
+            })
+          );
           if (!autoContinue2048) {
             setIsAutoPlaying(false);
           }
@@ -483,37 +397,29 @@ export function useGame({
           if (snap.playMode !== 'duel') {
             onGameOverOrReset?.(size, newScore, biggestTile, newMoves, snap.spawnMode);
           }
-          onBestReplayCandidate?.({
-            score: newScore,
-            biggestTile,
-            moves: newMoves,
-            timerSeconds: currentElapsed,
-            gridSize: size,
-            spawnMode: snap.spawnMode,
-            blockedCells: snap.blockedCells,
-            initialTiles: replayWindow.initialTiles,
-            ...(replayWindow.initialScore ? { initialScore: replayWindow.initialScore } : {}),
-            ...(replayWindow.truncatedMoves ? { truncatedMoves: replayWindow.truncatedMoves } : {}),
-            replayEvents: updatedEvents,
-            recordedAt: new Date().toISOString(),
-            ...(runOwnerUserId !== undefined ? { ownerUserId: runOwnerUserId } : {}),
-          });
+          onBestReplayCandidate?.(
+            buildReplayCandidate({
+              snap,
+              score: newScore,
+              biggestTile,
+              moves: newMoves,
+              elapsedSeconds: currentElapsed,
+              replayWindow,
+              ownerUserId: runOwnerUserId,
+            })
+          );
         } else if (newScore > snap.bestScore && newMoves >= 4) {
-          onBestReplayCandidate?.({
-            score: newScore,
-            biggestTile,
-            moves: newMoves,
-            timerSeconds: currentElapsed,
-            gridSize: size,
-            spawnMode: snap.spawnMode,
-            blockedCells: snap.blockedCells,
-            initialTiles: replayWindow.initialTiles,
-            ...(replayWindow.initialScore ? { initialScore: replayWindow.initialScore } : {}),
-            ...(replayWindow.truncatedMoves ? { truncatedMoves: replayWindow.truncatedMoves } : {}),
-            replayEvents: updatedEvents,
-            recordedAt: new Date().toISOString(),
-            ...(runOwnerUserId !== undefined ? { ownerUserId: runOwnerUserId } : {}),
-          });
+          onBestReplayCandidate?.(
+            buildReplayCandidate({
+              snap,
+              score: newScore,
+              biggestTile,
+              moves: newMoves,
+              elapsedSeconds: currentElapsed,
+              replayWindow,
+              ownerUserId: runOwnerUserId,
+            })
+          );
         }
 
         if (snap.playMode !== 'duel') {
@@ -533,42 +439,18 @@ export function useGame({
           isGameOver: gameOver,
         });
 
-        setGameState((prev) => {
-          if (
-            prev.isGameOver ||
-            prev.timeUp ||
-            prev.gridSize !== size ||
-            prev.spawnMode !== snap.spawnMode ||
-            prev.playMode !== snap.playMode
-          ) {
-            return prev;
-          }
-          return {
-            ...prev,
-            rngState: nextRngState,
-            tiles: updatedTiles,
-            score: newScore,
-            bestScore: Math.max(prev.bestScore, newScore),
-            moves: newMoves,
-            timer: prev.spawnMode === 'blitz' ? prev.timer + timeBonusSec : prev.timer,
-            isGameOver: gameOver,
-            hasWon: won ? true : prev.hasWon,
-            hasContinued: won && autoContinue2048 ? true : prev.hasContinued,
-            winRecorded: won ? true : prev.winRecorded,
-            powerUps: nextPowerUps,
-            freezeActive: false,
-            powerUpMilestoneMax: nextMilestoneMax,
-            initialTiles: replayWindow.initialTiles,
-            initialScore: replayWindow.initialScore,
-            truncatedMoves: replayWindow.truncatedMoves,
-            replayEvents: updatedEvents,
-            ownerUserId: prev.ownerUserId ?? runOwnerUserId,
-            history:
-              prev.playMode === 'daily' || prev.playMode === 'duel'
-                ? []
-                : [...prev.history.slice(-4), previousStateSnapshot],
-          };
-        });
+        setGameState((prev) =>
+          applyCommittedMoveState(prev, {
+            snap,
+            outcome,
+            newScore,
+            newMoves,
+            timeBonusSec,
+            autoContinue2048,
+            previousStateSnapshot,
+            ownerUserId: runOwnerUserId,
+          })
+        );
 
         isMovingRef.current = false;
       }, moveDelayMs);
@@ -704,43 +586,10 @@ export function useGame({
     resetPowerUpSelection();
     setBlitzBonusSec(null);
     soundManager.playClick();
-
-    const lastHistory = gameState.history[gameState.history.length - 1];
-    const newHistory = gameState.history.slice(0, -1);
-    const blitzBonusToRevert =
-      gameState.spawnMode === 'blitz' &&
-      typeof lastHistory.blitzBonusSec === 'number' &&
-      lastHistory.blitzBonusSec > 0
-        ? lastHistory.blitzBonusSec
-        : 0;
-
-    setGameState((prev) => {
-      if (prev.timeUp) return prev;
-      const nextTimer =
-        prev.spawnMode === 'blitz'
-          ? Math.max(0, prev.timer - blitzBonusToRevert)
-          : prev.timer;
-      const timedOutByRevert = prev.spawnMode === 'blitz' && nextTimer <= 0;
-      return {
-        ...prev,
-        tiles: lastHistory.tiles,
-        score: lastHistory.score,
-        moves: lastHistory.moves,
-        timer: nextTimer,
-        powerUps: lastHistory.powerUps ?? prev.powerUps,
-        freezeActive: lastHistory.freezeActive ?? false,
-        powerUpMilestoneMax: lastHistory.powerUpMilestoneMax ?? prev.powerUpMilestoneMax,
-        undosUsed: prev.undosUsed + 1,
-        isGameOver: timedOutByRevert,
-        timeUp: timedOutByRevert ? true : prev.timeUp,
-        replayEvents: prev.replayEvents.slice(0, -1),
-        history: newHistory,
-      };
-    });
+    setGameState(applyUndoStateTransition);
   }, [
-    gameState.history,
+    gameState.history.length,
     gameState.playMode,
-    gameState.spawnMode,
     gameState.timeUp,
     clearPendingMove,
     resetPowerUpSelection,

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import type { IncomingMessage } from 'node:http';
 import { describe, it, expect, vi } from 'vitest';
 import { buildSessionCookie } from '../_lib/auth';

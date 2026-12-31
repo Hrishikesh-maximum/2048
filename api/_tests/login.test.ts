@@ -1,3 +1,4 @@
+// @vitest-environment node
 import crypto from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import { describe, it, expect, vi } from 'vitest';

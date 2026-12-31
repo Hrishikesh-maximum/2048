@@ -99,8 +99,10 @@ npm run test:mysql       # Run real MySQL 8 integration checks (sets/requires DB
 │   │   ├── googleOAuth.ts          # Google OAuth 2.0 PKCE token exchange & upsert helper
 │   │   ├── http.ts                 # Same-origin CSRF, JSON limits & prototype stripping
 │   │   ├── httpAndRateLimit.test.ts# CSRF, payload limit & distributed rate-limit tests
+│   │   ├── profileService.ts       # Profile sanitization, chronological pruning & transactional merge
 │   │   ├── rateLimit.ts            # Per-IP memory & Upstash Redis rate limiter
 │   │   ├── replayVerify.ts         # Server-side replay physics, per-turn bounds & spawn verifier
+│   │   ├── scoreValidation.ts      # Anti-cheat move/tile/score ceilings & query parsers
 │   │   ├── scoresService.ts        # Shared leaderboard/best-score queries (all grids & modes)
 │   │   └── testHelpers.ts          # Shared mock Req/Res helpers for API tests
 │   ├── _tests/
@@ -122,10 +124,12 @@ npm run test:mysql       # Run real MySQL 8 integration checks (sets/requires DB
 ├── db/
 │   └── schema.sql                  # MySQL / TiDB schema (incl. mode_scores & duration_seconds)
 ├── public/
+│   ├── favicon.ico                 # Standard 48x48 2048 tile favicon
 │   ├── favicon.svg                 # App SVG icon
 │   ├── icon-192.png                # PWA 192x192 PNG icon & Apple touch icon
 │   ├── icon-512.png                # PWA 512x512 PNG icon
 │   ├── manifest.webmanifest        # PWA manifest
+│   ├── og-image.jpg                # 1200x630 social link preview card
 │   ├── sw.js                       # Offline same-origin shell service worker
 │   └── theme-init.js               # CSP-compliant zero-FOUC theme pre-paint initializer
 ├── rust/
@@ -161,15 +165,18 @@ npm run test:mysql       # Run real MySQL 8 integration checks (sets/requires DB
 │   │   ├── LeaderboardModal.tsx    # Global rankings across 4x4/5x5/6x6 & all modes (lazy)
 │   │   ├── Modals.tsx              # Confirm Restart, How to Play, Victory & Game Over (lazy)
 │   │   ├── MoreMenu.tsx            # Landscape-safe secondary actions dropdown & keyboard nav
-│   │   ├── ReplayAndMistakesModal.tsx # Checkpointed move scrubber & Expectimax blunder review (lazy)
+│   │   ├── OverlayHost.tsx         # Layered modal host (z-50 base dialogs, z-[60] Replay dialogs)
+│   │   ├── ReplayAndMistakesModal.tsx # Checkpointed move scrubber & mistake review (lazy)
 │   │   ├── SettingsPage.test.tsx   # 18 themes, swipe navigation & preferences tests
 │   │   ├── SettingsPage.tsx        # Settings, theme search & JSON backup UI (lazy)
 │   │   ├── Skeleton.tsx            # Theme-tinted shimmer skeleton loader primitives
 │   │   ├── StatsModal.tsx          # Per-grid lifetime stats modal (lazy)
 │   │   ├── SuspenseOverlays.tsx    # Accessible skeleton fallbacks for lazy modals/pages
 │   │   ├── TileView.tsx            # Collapse-merge & GPU-animated tile renderer
-│   │   └── ToastDock.tsx           # Bottom-docked sequential achievement & duel notifications
+│   │   ├── ToastDock.tsx           # Bottom-docked sequential achievement & duel notifications
+│   │   └── TopUtilityNav.tsx       # Sticky floating-pill workspace utilities bar
 │   ├── hooks/
+│   │   ├── gameTransitions.ts      # Pure move-commit, replay-window & Blitz-safe Undo transitions
 │   │   ├── useCloudSync.ts         # Cloud profile hydration, replay ownership & stats sync
 │   │   ├── useGame.test.tsx        # Timer, power-up, undo & replay hook tests
 │   │   ├── useGame.ts              # Game state, worker hints/autoplay, Blitz/Duel & input queue
@@ -224,6 +231,7 @@ npm run test:mysql       # Run real MySQL 8 integration checks (sets/requires DB
 │   ├── index.css                   # Tailwind v4 layers, zero-FOUC dark fallback & merge animations
 │   └── main.tsx                    # Entry point, Wasm preload & SW registration
 ├── .env.example                    # Safe environment variable template
+├── .nvmrc                          # Pinned Node 24 LTS version for contributors
 ├── AGENTS.md                       # AI agent instructions & codebase invariants
 ├── index.html
 ├── package.json

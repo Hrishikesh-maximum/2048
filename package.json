@@ -3,6 +3,9 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "engines": {
+    "node": "^22.22.2 || >=24.15.0"
+  },
   "scripts": {
     "dev": "vite",
     "typecheck:api": "tsc --ignoreConfig --noEmit --module nodenext --moduleResolution nodenext --target es2022 --types node --strict --esModuleInterop --skipLibCheck api/health.ts api/scores.ts api/stats.ts api/profile.ts api/auth/login.ts api/auth/google.ts api/auth/google/callback.ts api/auth/me.ts api/auth/logout.ts",
