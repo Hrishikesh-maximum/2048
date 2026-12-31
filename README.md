@@ -130,6 +130,7 @@ npm run test:mysql       # Run real MySQL 8 integration checks (sets/requires DB
 │   ├── icon-512.png                # PWA 512x512 PNG icon
 │   ├── manifest.webmanifest        # PWA manifest
 │   ├── og-image.jpg                # 1200x630 social link preview card
+│   ├── robots.txt                  # Crawler directives allowing / and blocking /api/
 │   ├── sw.js                       # Offline same-origin shell service worker
 │   └── theme-init.js               # CSP-compliant zero-FOUC theme pre-paint initializer
 ├── rust/

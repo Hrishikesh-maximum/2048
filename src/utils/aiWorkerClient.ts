@@ -61,24 +61,24 @@ function getWorker(): Worker | null {
  * Computes Expectimax move candidates in a background Web Worker when available,
  * transparently falling back to the synchronous engine in headless/SSR/test runtimes.
  */
-export async function getBestMoveHintAsync(
+export async function scoreCandidateMovesAsync(
   tiles: Tile[],
   gridSize: GridSize,
   spawnMode: SpawnMode = 'progressive',
   blockedCells: GridCell[] = [],
-  signal?: AbortSignal
-): Promise<Direction | null> {
-  if (signal?.aborted) return null;
+  signal?: AbortSignal,
+  depthOverride?: number
+): Promise<ScoredMoveCandidate[]> {
+  if (signal?.aborted) return [];
   const worker = getWorker();
   if (!worker) {
     const { scoreCandidateMoves } = await import('./hintAI');
-    const scored = scoreCandidateMoves(tiles, gridSize, spawnMode, undefined, blockedCells);
-    return scored.length > 0 ? scored[0].dir : null;
+    return scoreCandidateMoves(tiles, gridSize, spawnMode, depthOverride, blockedCells);
   }
 
   const id = ++nextRequestId;
   try {
-    const candidates = await new Promise<ScoredMoveCandidate[]>((resolve, reject) => {
+    return await new Promise<ScoredMoveCandidate[]>((resolve, reject) => {
       if (signal?.aborted) {
         reject(new Error('ABORTED'));
         return;
@@ -104,18 +104,37 @@ export async function getBestMoveHintAsync(
         tiles,
         gridSize,
         spawnMode,
+        depthOverride,
         blockedCells,
       });
     });
-    return candidates.length > 0 ? candidates[0].dir : null;
   } catch (err) {
     if (signal?.aborted || (err instanceof Error && err.message === 'ABORTED')) {
-      return null;
+      return [];
     }
     const { scoreCandidateMoves } = await import('./hintAI');
-    const scored = scoreCandidateMoves(tiles, gridSize, spawnMode, undefined, blockedCells);
-    return scored.length > 0 ? scored[0].dir : null;
+    return scoreCandidateMoves(tiles, gridSize, spawnMode, depthOverride, blockedCells);
   }
+}
+
+/**
+ * Computes the top recommended move direction via background Web Worker when available.
+ */
+export async function getBestMoveHintAsync(
+  tiles: Tile[],
+  gridSize: GridSize,
+  spawnMode: SpawnMode = 'progressive',
+  blockedCells: GridCell[] = [],
+  signal?: AbortSignal
+): Promise<Direction | null> {
+  const candidates = await scoreCandidateMovesAsync(
+    tiles,
+    gridSize,
+    spawnMode,
+    blockedCells,
+    signal
+  );
+  return candidates.length > 0 ? candidates[0].dir : null;
 }
 
 /**

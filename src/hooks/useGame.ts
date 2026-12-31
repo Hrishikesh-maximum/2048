@@ -13,6 +13,7 @@ import type {
 } from '../types/game';
 import { useGameTimers } from './useGameTimers';
 import { usePowerUps } from './usePowerUps';
+import type { MoveCommittedContext } from './useBoardCompanion';
 import type { AnimationSpeed, AutoPlaySpeed } from '../types/settings';
 import type { AchievementCheckContext } from '../utils/achievements';
 import {
@@ -118,6 +119,7 @@ interface UseGameOptions {
   ) => void;
   onAchievementCheck?: (ctx: AchievementCheckContext) => void;
   onBestReplayCandidate?: (record: BestReplayRecord) => void;
+  onMoveCommitted?: (ctx: MoveCommittedContext) => void;
 }
 
 export function useGame({
@@ -136,6 +138,7 @@ export function useGame({
   onProgress,
   onAchievementCheck,
   onBestReplayCandidate,
+  onMoveCommitted,
 }: UseGameOptions) {
   useEffect(() => {
     soundManager.setMuted(!soundEnabled);
@@ -439,6 +442,21 @@ export function useGame({
           isGameOver: gameOver,
         });
 
+        onMoveCommitted?.({
+          beforeTiles: snap.tiles,
+          direction,
+          gridSize: size,
+          spawnMode: snap.spawnMode,
+          blockedCells: snap.blockedCells,
+          mergedCount: result.mergedCount,
+          highestMergedTile: result.highestMergedTile,
+          biggestTile,
+          comboStreak: comboStreakRef.current,
+          moveNumber: newMoves,
+          fromAutoPlay,
+          isGameOver: gameOver,
+        });
+
         setGameState((prev) =>
           applyCommittedMoveState(prev, {
             snap,
@@ -468,6 +486,7 @@ export function useGame({
       onProgress,
       onAchievementCheck,
       onBestReplayCandidate,
+      onMoveCommitted,
       resetPowerUpSelection,
     ]
   );

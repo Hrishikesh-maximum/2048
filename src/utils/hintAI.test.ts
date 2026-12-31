@@ -106,4 +106,28 @@ describe('Smart Hint AI', () => {
       vi.resetModules();
     }
   });
+
+  it('prefers keeping corner snake chains intact and avoids dead-end traps on tight boards', () => {
+    const tiles: Tile[] = [
+      { id: 't1', value: 512, row: 0, col: 0 },
+      { id: 't2', value: 256, row: 0, col: 1 },
+      { id: 't3', value: 128, row: 0, col: 2 },
+      { id: 't4', value: 64, row: 0, col: 3 },
+      { id: 't5', value: 4, row: 1, col: 0 },
+      { id: 't6', value: 8, row: 1, col: 1 },
+      { id: 't7', value: 16, row: 1, col: 2 },
+      { id: 't8', value: 32, row: 1, col: 3 },
+      { id: 't9', value: 2, row: 2, col: 0 },
+      { id: 't10', value: 4, row: 2, col: 1 },
+      { id: 't11', value: 8, row: 2, col: 2 },
+      { id: 't12', value: 16, row: 2, col: 3 },
+      { id: 't13', value: 2, row: 3, col: 0 },
+      { id: 't14', value: 4, row: 3, col: 1 },
+      { id: 't15', value: 2, row: 3, col: 2 },
+    ];
+    const scored = scoreCandidateMoves(tiles, 4, 'progressive', 4);
+    expect(scored[0]?.dir).toBe('UP');
+    const downScore = scored.find((c) => c.dir === 'DOWN')?.score ?? -Infinity;
+    expect(scored[0]!.score).toBeGreaterThan(downScore + 15);
+  });
 });

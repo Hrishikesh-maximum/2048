@@ -35,19 +35,31 @@ export class ChunkErrorBoundary extends React.Component<
           <div className="surface-card max-w-xs w-full rounded-2xl p-5 space-y-3">
             <p className="text-sm font-semibold">Couldn&apos;t load this view</p>
             <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-              Check your network connection or return to your active game board.
+              Check your network connection, reload after an app update, or return to your game board.
             </p>
-            <button
-              type="button"
-              onClick={this.handleRetry}
-              className="w-full h-10 rounded-lg text-xs font-medium hover:opacity-90 cursor-pointer"
-              style={{
-                backgroundColor: 'var(--text-primary)',
-                color: 'var(--bg-page)',
-              }}
-            >
-              Back to Game
-            </button>
+            <div className="flex flex-col gap-2">
+              {this.props.onReset && (
+                <button
+                  type="button"
+                  onClick={this.handleRetry}
+                  className="w-full h-10 rounded-lg text-xs font-medium hover:opacity-90 cursor-pointer"
+                  style={{
+                    backgroundColor: 'var(--text-primary)',
+                    color: 'var(--bg-page)',
+                  }}
+                >
+                  Back to Game
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="surface-raised w-full h-10 rounded-lg text-xs font-medium hover:opacity-85 cursor-pointer"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                Reload App
+              </button>
+            </div>
           </div>
         </div>
       );

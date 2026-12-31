@@ -486,17 +486,41 @@ fn fast_log2_u32(val: u32) -> f64 {
 }
 
 #[inline]
+fn snake_weight(ar: usize, ac: usize, grid_size: usize, n2_f: f64) -> f64 {
+    let sc = if (ar & 1) == 0 {
+        ac
+    } else {
+        grid_size - 1 - ac
+    };
+    let pos = ar * grid_size + sc;
+    let d = ((grid_size * grid_size - pos) as f64) / n2_f;
+    d * d
+}
+
+#[inline]
 fn evaluate_board(
     board: &SimBoard,
     grid_size: usize,
     spawn_mode: u32,
+    blocked_mask: u64,
     blocked_count: usize,
 ) -> f64 {
     let mut max_val: u32 = 0;
     let mut max_row: usize = 0;
     let mut max_col: usize = 0;
     let mut total_log_sum: f64 = 0.0;
+    let mut arcade_adj: f64 = 0.0;
 
+    let mut s0: f64 = 0.0;
+    let mut s1: f64 = 0.0;
+    let mut s2: f64 = 0.0;
+    let mut s3: f64 = 0.0;
+    let mut s4: f64 = 0.0;
+    let mut s5: f64 = 0.0;
+    let mut s6: f64 = 0.0;
+    let mut s7: f64 = 0.0;
+
+    let n2_f = (grid_size * grid_size) as f64;
     let mut logs = [0.0f64; MAX_CELLS];
 
     for r in 0..grid_size {
@@ -512,6 +536,25 @@ fn evaluate_board(
                     max_row = r;
                     max_col = c;
                 }
+
+                let flag = board.flags[idx];
+                if (flag & FLAG_FROZEN) != 0 {
+                    arcade_adj -= 0.9;
+                }
+                if (flag & FLAG_MULTIPLIER_2X) != 0 {
+                    arcade_adj += 1.2;
+                }
+
+                let fr = grid_size - 1 - r;
+                let fc = grid_size - 1 - c;
+                s0 += lg * snake_weight(r, c, grid_size, n2_f);
+                s1 += lg * snake_weight(r, fc, grid_size, n2_f);
+                s2 += lg * snake_weight(fr, c, grid_size, n2_f);
+                s3 += lg * snake_weight(fr, fc, grid_size, n2_f);
+                s4 += lg * snake_weight(c, r, grid_size, n2_f);
+                s5 += lg * snake_weight(c, fr, grid_size, n2_f);
+                s6 += lg * snake_weight(fc, r, grid_size, n2_f);
+                s7 += lg * snake_weight(fc, fr, grid_size, n2_f);
             }
         }
     }
@@ -524,6 +567,7 @@ fn evaluate_board(
     let mut mono_ud = 0.0f64;
     let mut mono_du = 0.0f64;
     let mut smoothness = 0.0f64;
+    let mut trap_penalty = 0.0f64;
 
     for r in 0..grid_size {
         for c in 0..grid_size {
@@ -543,7 +587,7 @@ fn evaluate_board(
                 if curr > 0 && right > 0 {
                     smoothness -= (curr_log - right_log).abs();
                     if can_values_merge(curr, right, spawn_mode) {
-                        smoothness += curr_log * 0.6;
+                        smoothness += curr_log * 0.7;
                     }
                 }
             }
@@ -560,8 +604,48 @@ fn evaluate_board(
                 if curr > 0 && down > 0 {
                     smoothness -= (curr_log - down_log).abs();
                     if can_values_merge(curr, down, spawn_mode) {
-                        smoothness += curr_log * 0.6;
+                        smoothness += curr_log * 0.7;
                     }
+                }
+            }
+
+            if curr > 0 {
+                let mut has_empty_adj = false;
+                let mut has_merge_adj = false;
+                let mut has_tile_adj = false;
+                let mut min_adj_log = f64::INFINITY;
+
+                let dirs: [(isize, isize); 4] = [(-1, 0), (1, 0), (0, -1), (0, 1)];
+                for &(dr, dc) in &dirs {
+                    let nr = (r as isize) + dr;
+                    let nc = (c as isize) + dc;
+                    if nr < 0 || nc < 0 || nr >= grid_size as isize || nc >= grid_size as isize {
+                        continue;
+                    }
+                    let nr_u = nr as usize;
+                    let nc_u = nc as usize;
+                    if is_blocked(blocked_mask, nr_u, nc_u, grid_size) {
+                        continue;
+                    }
+                    let n_idx = nr_u * grid_size + nc_u;
+                    let n_val = board.values[n_idx];
+                    if n_val == 0 {
+                        has_empty_adj = true;
+                        break;
+                    }
+                    has_tile_adj = true;
+                    if can_values_merge(curr, n_val, spawn_mode) {
+                        has_merge_adj = true;
+                        break;
+                    }
+                    let n_log = logs[n_idx];
+                    if n_log < min_adj_log {
+                        min_adj_log = n_log;
+                    }
+                }
+
+                if !has_empty_adj && !has_merge_adj && has_tile_adj && curr_log < min_adj_log {
+                    trap_penalty += (min_adj_log - curr_log).min(4.0) * 1.1;
                 }
             }
         }
@@ -575,8 +659,16 @@ fn evaluate_board(
     } else {
         0.0
     };
+    let best_snake = s0.max(s1).max(s2).max(s3).max(s4).max(s5).max(s6).max(s7);
 
-    empty_count * 3.2 + monotonicity * 1.4 + smoothness * 0.35 + corner_bonus + total_log_sum * 0.25
+    empty_count * 3.2
+        + monotonicity * 1.4
+        + smoothness * 0.35
+        + corner_bonus
+        + best_snake * 0.55
+        + total_log_sum * 0.25
+        + arcade_adj
+        - trap_penalty
 }
 
 fn search_best_score(
@@ -588,10 +680,12 @@ fn search_best_score(
     blocked_mask: u64,
     blocked_count: usize,
 ) -> f64 {
-    if depth <= 0
-        || !can_make_any_move_sim(board, grid_size, spawn_mode, blocked_mask, blocked_count)
-    {
-        return evaluate_board(board, grid_size, spawn_mode, blocked_count);
+    if !can_make_any_move_sim(board, grid_size, spawn_mode, blocked_mask, blocked_count) {
+        return evaluate_board(board, grid_size, spawn_mode, blocked_mask, blocked_count)
+            - 10_000.0;
+    }
+    if depth <= 0 {
+        return evaluate_board(board, grid_size, spawn_mode, blocked_mask, blocked_count);
     }
 
     if is_player_turn {
@@ -617,7 +711,8 @@ fn search_best_score(
             }
         }
         if best == f64::NEG_INFINITY {
-            return evaluate_board(board, grid_size, spawn_mode, blocked_count);
+            return evaluate_board(board, grid_size, spawn_mode, blocked_mask, blocked_count)
+                - 10_000.0;
         }
         return best;
     }
@@ -638,19 +733,57 @@ fn search_best_score(
     }
 
     if empty_len == 0 {
-        return evaluate_board(board, grid_size, spawn_mode, blocked_count);
+        return evaluate_board(board, grid_size, spawn_mode, blocked_mask, blocked_count);
     }
 
-    let sample_val = if spawn_mode == MODE_FIBONACCI { 1 } else { 2 };
-    let sample_step = (empty_len / 4).max(1);
+    let low_val = if spawn_mode == MODE_FIBONACCI { 1 } else { 2 };
+    let high_val = if spawn_mode == MODE_FIBONACCI { 2 } else { 4 };
+
+    if empty_len <= 6 {
+        let mut total = 0.0f64;
+        for &idx in empty_indices.iter().take(empty_len) {
+            let mut low_spawned = *board;
+            low_spawned.values[idx] = low_val;
+            low_spawned.flags[idx] = 0;
+            low_spawned.tile_count += 1;
+            let low_score = search_best_score(
+                &low_spawned,
+                grid_size,
+                depth - 1,
+                true,
+                spawn_mode,
+                blocked_mask,
+                blocked_count,
+            );
+
+            let mut high_spawned = *board;
+            high_spawned.values[idx] = high_val;
+            high_spawned.flags[idx] = 0;
+            high_spawned.tile_count += 1;
+            let high_score = search_best_score(
+                &high_spawned,
+                grid_size,
+                depth - 1,
+                true,
+                spawn_mode,
+                blocked_mask,
+                blocked_count,
+            );
+
+            total += 0.9 * low_score + 0.1 * high_score;
+        }
+        return total / (empty_len as f64);
+    }
+
+    let sample_step = (empty_len / 6).max(1);
     let mut total = 0.0f64;
     let mut samples = 0usize;
 
     let mut i = 0usize;
-    while i < empty_len && samples < 4 {
+    while i < empty_len && samples < 6 {
         let mut spawned = *board;
         let idx = empty_indices[i];
-        spawned.values[idx] = sample_val;
+        spawned.values[idx] = low_val;
         spawned.flags[idx] = 0;
         spawned.tile_count += 1;
 
@@ -1149,5 +1282,32 @@ mod tests {
         for i in 1..count as usize {
             assert!(io.cand_scores[i - 1] >= io.cand_scores[i]);
         }
+    }
+
+    #[test]
+    fn prefers_keeping_corner_snake_and_avoiding_trapped_tiles() {
+        let _guard = TEST_IO_LOCK.lock().expect("lock test IO");
+        // Tight board: UP merges (2,0)+(3,0) & (2,1)+(3,1) while keeping row 0 anchored.
+        set_input_tiles(&[
+            (512, 0, 0, 0),
+            (256, 0, 1, 0),
+            (128, 0, 2, 0),
+            (64, 0, 3, 0),
+            (4, 1, 0, 0),
+            (8, 1, 1, 0),
+            (16, 1, 2, 0),
+            (32, 1, 3, 0),
+            (2, 2, 0, 0),
+            (4, 2, 1, 0),
+            (8, 2, 2, 0),
+            (16, 2, 3, 0),
+            (2, 3, 0, 0),
+            (4, 3, 1, 0),
+            (2, 3, 2, 0),
+        ]);
+        let count = wasm_score_candidates(15, 4, 0, 4, 0, 0);
+        assert!(count > 0);
+        let io = unsafe { &*IO.0.get() };
+        assert_eq!(u32::from(io.cand_dirs[0]), DIR_UP);
     }
 }

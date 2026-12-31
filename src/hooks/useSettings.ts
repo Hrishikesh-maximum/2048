@@ -17,6 +17,7 @@ import {
   getThemeById,
   normalizeThemeId,
 } from '../utils/themes';
+import { isValidCompanionId } from '../utils/companions';
 
 const STORAGE_KEY_SETTINGS = '2048_settings';
 const LEGACY_KEY_THEME = '2048_theme';
@@ -49,6 +50,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   tileSkin: 'numbers',
   autoPlaySpeed: 'normal',
   swipeSensitivity: 'medium',
+  companionEnabled: true,
+  companionCharacter: 'barnaby',
 };
 
 function isValidSwipeSensitivity(val: unknown): val is SwipeSensitivity {
@@ -127,6 +130,10 @@ export function sanitizeSettings(raw: unknown, fallback: AppSettings): AppSettin
     swipeSensitivity: isValidSwipeSensitivity(parsed.swipeSensitivity)
       ? parsed.swipeSensitivity
       : fallback.swipeSensitivity,
+    companionEnabled: bool('companionEnabled'),
+    companionCharacter: isValidCompanionId(parsed.companionCharacter)
+      ? parsed.companionCharacter
+      : fallback.companionCharacter,
   };
 }
 

@@ -60,6 +60,7 @@ const SETTINGS_BOOLEAN_KEYS = new Set([
   'showKeyboardHint',
   'showDPad',
   'highContrastTiles',
+  'companionEnabled',
 ]);
 
 const SETTINGS_STRING_ENUMS: Record<string, Set<string>> = {
@@ -69,6 +70,7 @@ const SETTINGS_STRING_ENUMS: Record<string, Set<string>> = {
   tileShape: new Set(['sharp', 'rounded', 'pill']),
   tileFont: new Set(['sans', 'mono', 'serif']),
   tileSkin: new Set(['numbers', 'exponents', 'elements', 'cosmic']),
+  companionCharacter: new Set(['barnaby', 'mochi', 'pebble', 'biscuit', 'olive']),
 };
 
 const MAX_EXTRA_BEST_KEYS = 40;

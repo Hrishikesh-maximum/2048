@@ -7,6 +7,7 @@ import {
   Gamepad2,
   Keyboard,
   Play,
+  Sparkles,
   Square,
   SunMedium,
   Trophy,
@@ -22,6 +23,8 @@ import type {
   TileShape,
   TileSkin,
 } from '../../types/settings';
+import { COMPANIONS } from '../../utils/companions';
+import { AnimalAvatar } from '../AnimalAvatar';
 import { SettingSegmentedRow, SettingToggleRow } from './SettingControls';
 
 interface VisualsTabProps {
@@ -180,6 +183,76 @@ export const VisualsTab: React.FC<VisualsTabProps> = ({
       checked={settings.highContrastTiles}
       onChange={(val) => onUpdateSetting('highContrastTiles', val)}
     />
+
+    <p
+      className="text-[11px] font-semibold uppercase tracking-wide pt-3"
+      style={{ color: 'var(--text-muted)' }}
+    >
+      Board Animal Companion
+    </p>
+
+    <SettingToggleRow
+      icon={<Sparkles size={15} strokeWidth={1.6} />}
+      title="Show Animal Companion"
+      description="Display your animal buddy above the board to celebrate new tiles and flag tough moves (off to close it)."
+      checked={settings.companionEnabled}
+      onChange={(val) => onUpdateSetting('companionEnabled', val)}
+    />
+
+    <div className="surface-subtle p-3.5 rounded-xl space-y-2.5">
+      <div>
+        <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+          Choose Companion Animal
+        </p>
+        <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+          Pick which buddy watches above the board and shares tips.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+        {COMPANIONS.map((companion) => {
+          const isSelected = settings.companionCharacter === companion.id;
+          return (
+            <button
+              key={companion.id}
+              type="button"
+              onClick={() => onUpdateSetting('companionCharacter', companion.id)}
+              aria-pressed={isSelected}
+              className="flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all min-h-[44px]"
+              style={{
+                backgroundColor: isSelected ? 'var(--accent-soft)' : 'var(--surface-card)',
+                borderColor: isSelected ? 'var(--accent)' : 'var(--border-hairline)',
+                boxShadow: isSelected ? 'var(--card-shadow)' : undefined,
+              }}
+            >
+              <span
+                className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 border"
+                style={{
+                  backgroundColor: 'var(--surface-raised)',
+                  borderColor: 'var(--border-hairline)',
+                }}
+              >
+                <AnimalAvatar id={companion.id} size={28} />
+              </span>
+              <span className="min-w-0">
+                <span
+                  className="block text-sm font-semibold leading-tight"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  {companion.name}
+                </span>
+                <span
+                  className="block text-xs truncate mt-0.5"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  {companion.species} · {companion.role}
+                </span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
 
     <p
       className="text-[11px] font-semibold uppercase tracking-wide pt-3"

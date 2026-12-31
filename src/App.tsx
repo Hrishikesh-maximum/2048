@@ -8,6 +8,10 @@ import { useGameKeyboardShortcuts } from './hooks/useGameKeyboardShortcuts';
 import { useToastTimers } from './hooks/useToastTimers';
 import { useScrolledPast, useSwipeBack } from './hooks/useUiGestures';
 import { useHoldShortcut } from './hooks/useHoldShortcut';
+import {
+  useBoardCompanion,
+  type MoveCommittedContext,
+} from './hooks/useBoardCompanion';
 import type {
   BestReplayRecord,
   GridSize,
@@ -137,6 +141,10 @@ export const App: React.FC = () => {
   );
 
   const currentUserIdRef = useRef<number | undefined>(undefined);
+  const moveCommittedHandlerRef = useRef<(ctx: MoveCommittedContext) => void>(() => {});
+  const handleMoveCommitted = useCallback((ctx: MoveCommittedContext) => {
+    moveCommittedHandlerRef.current(ctx);
+  }, []);
   const handleBestReplayCandidate = useCallback((candidate: BestReplayRecord) => {
     const activeUserId = currentUserIdRef.current;
     if (
@@ -211,7 +219,25 @@ export const App: React.FC = () => {
     onProgress: updateLivePeaks,
     onAchievementCheck: handleAchievementCheck,
     onBestReplayCandidate: handleBestReplayCandidate,
+    onMoveCommitted: handleMoveCommitted,
   });
+
+  const { reaction: companionReaction, notifyMoveCommitted } = useBoardCompanion({
+    enabled: settings.companionEnabled,
+    companionId: settings.companionCharacter,
+    gridSize,
+    spawnMode,
+    moves: gameState.moves,
+    tiles: gameState.tiles,
+  });
+
+  useEffect(() => {
+    moveCommittedHandlerRef.current = notifyMoveCommitted;
+  }, [notifyMoveCommitted]);
+
+  const handleCloseCompanion = useCallback(() => {
+    updateSetting('companionEnabled', false);
+  }, [updateSetting]);
 
   const activeLeaderboardMode: LeaderboardMode =
     playMode === 'daily' ? 'daily' : spawnMode;
@@ -754,6 +780,11 @@ export const App: React.FC = () => {
             onTileClick={handleTileClick}
             onCancelPowerUp={cancelPowerUp}
             boardAnnouncement={boardAnnouncement}
+            companionEnabled={settings.companionEnabled}
+            companionCharacter={settings.companionCharacter}
+            companionReaction={companionReaction}
+            moves={gameState.moves}
+            onCloseCompanion={handleCloseCompanion}
           />
 
           {settings.showKeyboardHint && (

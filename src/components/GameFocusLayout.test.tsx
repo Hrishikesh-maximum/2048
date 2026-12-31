@@ -1450,4 +1450,42 @@ describe('Game-Focused Header, Controls & Menu Accessibility', () => {
     expect(railAside.className).toContain('z-40 md:z-10');
     expect(controlsShell.className).toContain('z-20');
   });
+
+  it('displays the selected animal companion above the board and lets the close button dismiss it', async () => {
+    vi.doMock('../utils/api', () => ({
+      fetchSession: vi.fn().mockResolvedValue({ ok: true, user: null }),
+      loginWithGmail: vi.fn(),
+      logoutSession: vi.fn().mockResolvedValue(undefined),
+      fetchLeaderboard: vi.fn().mockResolvedValue({ ok: true, leaderboard: [] }),
+      submitHighscore: vi.fn().mockResolvedValue({ ok: true }),
+      fetchPlayerStats: vi.fn().mockResolvedValue({ ok: false }),
+      syncPlayerStats: vi.fn().mockResolvedValue({ ok: true }),
+      fetchCloudProfile: vi.fn().mockResolvedValue({ ok: false }),
+      syncCloudProfile: vi.fn().mockResolvedValue({ ok: true }),
+    }));
+
+    const { default: App } = await import('../App');
+
+    await act(async () => {
+      root!.render(<App />);
+      await Promise.resolve();
+    });
+
+    const companionEl = container.querySelector('[data-testid="board-companion"]');
+    expect(companionEl).not.toBeNull();
+    expect(companionEl?.textContent).toContain('Barnaby');
+
+    const closeBtn = companionEl?.querySelector<HTMLButtonElement>(
+      'button[aria-label="Close Barnaby companion"]'
+    );
+    expect(closeBtn).toBeTruthy();
+
+    act(() => {
+      closeBtn!.click();
+    });
+
+    expect(container.querySelector('[data-testid="board-companion"]')).toBeNull();
+    const persisted = JSON.parse(localStorage.getItem('2048_settings') || '{}');
+    expect(persisted.companionEnabled).toBe(false);
+  });
 });

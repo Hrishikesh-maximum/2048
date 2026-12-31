@@ -255,10 +255,36 @@ describe('Rust/Wasm Hybrid Engine Parity & Acceleration', () => {
       expect(wasmFibScores[i].score).toBeCloseTo(tsFibScores[i].score, 8);
     }
 
-    // Exercise default deep Wasm Expectimax search (depth 4 on 4x4, depth 3 on 6x6) & mistake review
+    // Exercise default deep Wasm Expectimax search (adaptive depth on tight boards) & mistake review
     setWasmEngineEnabled(true);
     const hint = getBestMoveHint(startTiles, 4, 'progressive');
     expect(['UP', 'LEFT']).toContain(hint);
+
+    // Verify full-cell 2/4 tight-board parity across Arcade flags + Maze walls
+    const tightArcade: Tile[] = [
+      { id: 'a1', value: 512, row: 0, col: 0 },
+      { id: 'a2', value: 256, row: 0, col: 1 },
+      { id: 'a3', value: 128, row: 0, col: 2 },
+      { id: 'a4', value: 64, row: 0, col: 3 },
+      { id: 'a5', value: 32, row: 1, col: 0, frozen: true },
+      { id: 'a6', value: 16, row: 1, col: 1, multiplier: 2 },
+      { id: 'a7', value: 8, row: 1, col: 2 },
+      { id: 'a8', value: 8, row: 1, col: 3 },
+      { id: 'a9', value: 4, row: 2, col: 0 },
+      { id: 'a10', value: 2, row: 2, col: 1 },
+      { id: 'a11', value: 4, row: 2, col: 2 },
+      { id: 'a12', value: 2, row: 2, col: 3 },
+    ];
+    const arcadeWalls = [{ row: 3, col: 0 }, { row: 3, col: 3 }];
+    setWasmEngineEnabled(true);
+    const wasmTight = scoreCandidateMoves(tightArcade, 4, 'arcade', 3, arcadeWalls);
+    setWasmEngineEnabled(false);
+    const tsTight = scoreCandidateMoves(tightArcade, 4, 'arcade', 3, arcadeWalls);
+    expect(wasmTight.length).toBe(tsTight.length);
+    for (let i = 0; i < wasmTight.length; i++) {
+      expect(wasmTight[i].dir).toBe(tsTight[i].dir);
+      expect(wasmTight[i].score).toBeCloseTo(tsTight[i].score, 8);
+    }
 
     const badMove = moveBoard(startTiles, 'DOWN', 4, 'progressive');
     const mistakes = analyzeTopMistakes(

@@ -19,8 +19,17 @@ import type {
   SpawnMode,
   Tile,
 } from '../types/game';
-import type { SwipeSensitivity, ThemeId, TileFont, TileShape, TileSkin } from '../types/settings';
+import type {
+  CompanionId,
+  SwipeSensitivity,
+  ThemeId,
+  TileFont,
+  TileShape,
+  TileSkin,
+} from '../types/settings';
+import type { CompanionReaction } from '../utils/companions';
 import { getBoardShapeClass, getTileShapeClass } from '../utils/tileColors';
+import { BoardCompanion } from './BoardCompanion';
 import { TileView } from './TileView';
 
 interface BoardProps {
@@ -47,6 +56,11 @@ interface BoardProps {
   onTileClick?: (tileId: string) => void;
   onCancelPowerUp?: () => void;
   boardAnnouncement?: string;
+  companionEnabled?: boolean;
+  companionCharacter?: CompanionId;
+  companionReaction?: CompanionReaction | null;
+  moves?: number;
+  onCloseCompanion?: () => void;
 }
 
 const HINT_META: Record<Direction, { label: string; Icon: React.FC<{ size?: number; strokeWidth?: number; className?: string }> }> = {
@@ -86,6 +100,11 @@ export const Board: React.FC<BoardProps> = ({
   onTileClick,
   onCancelPowerUp,
   boardAnnouncement = '',
+  companionEnabled = false,
+  companionCharacter = 'barnaby',
+  companionReaction = null,
+  moves = 0,
+  onCloseCompanion,
 }) => {
   const boardRef = useRef<HTMLDivElement>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
@@ -182,17 +201,28 @@ export const Board: React.FC<BoardProps> = ({
 
   return (
     <div
-      className={
-        showDPad
-          ? 'board-stage board-stage-with-dpad relative select-none'
-          : 'board-stage relative select-none'
-      }
+      className={[
+        'board-stage relative select-none',
+        showDPad ? 'board-stage-with-dpad' : '',
+        companionEnabled ? 'board-stage-with-companion' : '',
+      ]
+        .filter(Boolean)
+        .join(' ')}
     >
       <div className="board-tray-shell w-full min-w-0">
         {boardAnnouncement && (
           <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
             {boardAnnouncement}
           </div>
+        )}
+        {companionEnabled && onCloseCompanion && (
+          <BoardCompanion
+            companionId={companionCharacter}
+            reaction={companionReaction}
+            moves={moves}
+            animationsEnabled={animationsEnabled}
+            onClose={onCloseCompanion}
+          />
         )}
         {/* Dedicated Fixed-Height Status Strip Above Board (zero overlap, zero vertical layout shift) */}
         <div className="min-h-7 mb-1.5 flex items-center justify-between gap-1.5">

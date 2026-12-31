@@ -24,6 +24,7 @@ export type TileShape = 'rounded' | 'sharp' | 'pill';
 export type TileFont = 'sans' | 'mono' | 'serif';
 export type TileSkin = 'numbers' | 'exponents' | 'elements' | 'cosmic';
 export type AutoPlaySpeed = 'normal' | 'fast' | 'turbo';
+export type CompanionId = 'barnaby' | 'mochi' | 'pebble' | 'biscuit' | 'olive';
 
 export interface TileSwatch {
   background: string;
@@ -90,4 +91,6 @@ export interface AppSettings {
   tileSkin: TileSkin;
   autoPlaySpeed: AutoPlaySpeed;
   swipeSensitivity: SwipeSensitivity;
+  companionEnabled: boolean;
+  companionCharacter: CompanionId;
 }

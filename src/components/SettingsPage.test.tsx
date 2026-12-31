@@ -191,9 +191,29 @@ describe('SettingsPage UI & 18 Themes Integration', () => {
       monoBtn!.click();
     });
 
+    const mochiBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')).find(
+      (b) => b.textContent?.includes('Mochi') && b.textContent?.includes('Fox')
+    );
+    expect(mochiBtn).toBeTruthy();
+    act(() => {
+      mochiBtn!.click();
+    });
+    expect(mochiBtn?.getAttribute('aria-pressed')).toBe('true');
+
+    const companionSwitch = switches().find((s) =>
+      s.textContent?.includes('Show Animal Companion')
+    );
+    expect(companionSwitch?.getAttribute('aria-checked')).toBe('true');
+    act(() => {
+      companionSwitch!.click();
+    });
+    expect(companionSwitch?.getAttribute('aria-checked')).toBe('false');
+
     const saved = JSON.parse(memoryStorage.getItem('2048_settings') || '{}');
     expect(saved.autoContinue2048).toBe(true);
     expect(saved.tileFont).toBe('mono');
+    expect(saved.companionCharacter).toBe('mochi');
+    expect(saved.companionEnabled).toBe(false);
 
     const dataTab = Array.from(
       container.querySelectorAll<HTMLButtonElement>('button[role="tab"]')

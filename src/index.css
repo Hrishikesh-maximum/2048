@@ -460,8 +460,16 @@ html {
   max-width: min(100%, 500px, calc(100dvh - 205px));
 }
 
+.board-stage-with-companion {
+  max-width: min(100%, 500px, calc(100dvh - 252px));
+}
+
 .board-stage-with-dpad {
   max-width: min(100%, 500px, calc(100dvh - 285px));
+}
+
+.board-stage-with-dpad.board-stage-with-companion {
+  max-width: min(100%, 500px, calc(100dvh - 332px));
 }
 
 @media (orientation: landscape) and (max-height: 540px) {
@@ -493,13 +501,21 @@ html {
     grid-row: 2;
   }
 
-  .board-stage {
+  .board-stage,
+  .board-stage-with-companion,
+  .board-stage-with-dpad,
+  .board-stage-with-dpad.board-stage-with-companion {
     width: auto;
     max-width: none;
   }
 
   .board-tray-shell {
     width: min(50vw, 500px, calc(100dvh - 108px));
+    flex-shrink: 0;
+  }
+
+  .board-stage-with-companion .board-tray-shell {
+    width: min(46vw, 500px, calc(100dvh - 150px));
   }
 
   .board-stage-with-dpad {
@@ -511,6 +527,10 @@ html {
 
   .board-stage-with-dpad .board-tray-shell {
     width: min(40vw, 500px, calc(100dvh - 108px));
+  }
+
+  .board-stage-with-dpad.board-stage-with-companion .board-tray-shell {
+    width: min(38vw, 500px, calc(100dvh - 150px));
   }
 
   .board-stage-with-dpad .board-dpad {
