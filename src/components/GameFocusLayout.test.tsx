@@ -1480,8 +1480,10 @@ describe('Game-Focused Header, Controls & Menu Accessibility', () => {
       'button[aria-label="Pet Barnaby (Owl)"]'
     );
     expect(petBtn).not.toBeNull();
-    const svg = petBtn?.querySelector('svg');
-    expect(Number(svg?.getAttribute('width'))).toBeGreaterThanOrEqual(80);
+    const spriteHost = petBtn?.querySelector<HTMLElement>('[data-pet-id="barnaby"]');
+    expect(Number.parseInt(spriteHost?.style.width || '0', 10)).toBeGreaterThanOrEqual(80);
+    const spriteSheet = spriteHost?.querySelector<HTMLElement>('.pet-sprite-sheet');
+    expect(spriteSheet?.style.backgroundImage).toContain('/pets/barnaby.png');
     expect(
       companionEl?.querySelector('button[aria-label="Close Barnaby companion"]')
     ).toBeNull();

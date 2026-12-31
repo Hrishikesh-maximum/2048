@@ -11,9 +11,12 @@ import {
   Timer,
   BrickWall,
   Check,
+  Copy,
+  Trophy,
 } from 'lucide-react';
 import type {
   DuelChallenge,
+  DuelRoomSnapshot,
   GridSize,
   PlayMode,
   ScorePopup,
@@ -31,12 +34,18 @@ interface HeaderProps {
   playMode: PlayMode;
   dailyDate: string;
   duel: DuelChallenge | null;
+  duelRoom?: DuelRoomSnapshot | null;
+  duelPlayerId?: string;
+  duelPlayerName?: string;
+  duelMoves?: number;
+  duelBiggestTile?: number;
   showScorePopups?: boolean;
   onModeMenuOpenChange?: (isOpen: boolean) => void;
   onChangeGridSize: (size: GridSize) => void;
   onChangeSpawnMode: (mode: SpawnMode) => void;
   onToggleDaily: () => void;
   onChallengeFriend: () => void;
+  onCopyDuelLink?: () => Promise<boolean> | void;
   onExitDuel?: () => void;
 }
 
@@ -69,15 +78,22 @@ export const Header: React.FC<HeaderProps> = ({
   playMode,
   dailyDate,
   duel,
+  duelRoom = null,
+  duelPlayerId,
+  duelPlayerName,
+  duelMoves = 0,
+  duelBiggestTile = 2,
   showScorePopups = true,
   onModeMenuOpenChange,
   onChangeGridSize,
   onChangeSpawnMode,
   onToggleDaily,
   onChallengeFriend,
+  onCopyDuelLink,
   onExitDuel,
 }) => {
   const [isModeMenuOpen, setIsModeMenuOpen] = useState(false);
+  const [duelCopied, setDuelCopied] = useState(false);
   const modeButtonRef = useRef<HTMLButtonElement>(null);
   const modePanelRef = useRef<HTMLDivElement>(null);
 
@@ -168,11 +184,32 @@ export const Header: React.FC<HeaderProps> = ({
     ? 'Countdown · 64+ merges add seconds'
     : `Join matching tiles to reach ${winTarget}`;
 
-  const duelDelta = duel ? score - duel.targetScore : 0;
-  const duelProgress =
-    duel && duel.targetScore > 0
-      ? Math.min(100, Math.round((score / duel.targetScore) * 100))
-      : 0;
+  const mePlayer =
+    isDuel && duelRoom
+      ? duelRoom.players.find((p) => p.id === duelPlayerId) ?? null
+      : null;
+  const oppPlayer =
+    isDuel && duelRoom
+      ? duelRoom.players.find((p) => p.id !== duelPlayerId) ?? null
+      : null;
+
+  const oppScore = oppPlayer ? oppPlayer.score : duel?.targetScore ?? 0;
+  const duelDelta = duel ? score - oppScore : 0;
+  const totalDuelScore = score + (oppPlayer ? oppPlayer.score : 0);
+  const duelSharePct =
+    oppPlayer && totalDuelScore > 0
+      ? Math.max(8, Math.min(92, Math.round((score / totalDuelScore) * 100)))
+      : 50;
+  const duelFinished = Boolean(
+    duelRoom && duelRoom.players.length >= 2 && duelRoom.status === 'finished'
+  );
+  const handleCopyDuel = async () => {
+    const ok = await onCopyDuelLink?.();
+    if (ok !== false) {
+      setDuelCopied(true);
+      setTimeout(() => setDuelCopied(false), 1800);
+    }
+  };
 
   return (
     <header className="w-full mb-2.5 space-y-2">
@@ -524,38 +561,48 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
       </div>
 
-      {/* Live Friend Ghost Duel Strip (only shown during Duel mode) */}
+      {/* Live 2-Player Duel Scoreboard Card (only shown during Duel mode) */}
       {isDuel && duel && (
-        <div className="surface-soft-gradient px-3 py-2 rounded-xl text-xs">
-          <div className="flex items-center justify-between gap-2 mb-1.5">
+        <div
+          data-testid="duel-scoreboard"
+          className="surface-soft-gradient px-3 py-2.5 rounded-xl text-xs space-y-2"
+        >
+          <div className="flex items-center justify-between gap-2">
             <span
-              className="inline-flex items-center gap-1.5 font-medium"
+              className="inline-flex items-center gap-1.5 font-semibold"
               style={{ color: 'var(--text-primary)' }}
             >
-              <Swords size={14} strokeWidth={1.6} style={{ color: 'var(--text-muted)' }} />
-              Ghost target:{' '}
-              <span className="slashed-zero-nums font-semibold">
-                {duel.targetScore > 0 ? duel.targetScore.toLocaleString() : 'Beat your seed'}
+              <Swords size={14} strokeWidth={1.7} style={{ color: 'var(--accent)' }} />
+              <span>2-Player Duel</span>
+              <span
+                className="font-mono text-[11px] font-medium px-1.5 py-0.5 rounded"
+                style={{
+                  backgroundColor: 'var(--surface-raised)',
+                  color: 'var(--text-muted)',
+                }}
+              >
+                {duel.seed}
               </span>
             </span>
-            <div className="flex items-center gap-2">
-              {duel.targetScore > 0 && (
-                <span
-                  className="font-medium slashed-zero-nums whitespace-nowrap"
-                  style={{
-                    color: duelDelta >= 0 ? '#16a34a' : 'var(--accent)',
-                  }}
+
+            <div className="flex items-center gap-1">
+              {onCopyDuelLink && (
+                <button
+                  type="button"
+                  onClick={() => void handleCopyDuel()}
+                  className="h-7 px-2 inline-flex items-center gap-1 rounded-md text-[11px] font-medium hover:bg-[var(--surface-raised)] cursor-pointer"
+                  style={{ color: 'var(--text-secondary)' }}
+                  title="Copy Duel invite link"
                 >
-                  {duelDelta >= 0
-                    ? `+${duelDelta.toLocaleString()} ahead`
-                    : `${Math.abs(duelDelta).toLocaleString()} to go`}
-                </span>
+                  {duelCopied ? <Check size={12} /> : <Copy size={12} />}
+                  <span>{duelCopied ? 'Copied' : 'Invite'}</span>
+                </button>
               )}
               {onExitDuel && (
                 <button
                   type="button"
                   onClick={onExitDuel}
-                  className="w-9 h-9 sm:w-6 sm:h-6 -my-1.5 inline-flex items-center justify-center rounded hover:bg-[var(--surface-raised)] cursor-pointer"
+                  className="w-8 h-8 sm:w-6 sm:h-6 inline-flex items-center justify-center rounded-md hover:bg-[var(--surface-raised)] cursor-pointer"
                   style={{ color: 'var(--text-muted)' }}
                   title="Exit Duel Mode"
                   aria-label="Exit Duel Mode"
@@ -565,15 +612,148 @@ export const Header: React.FC<HeaderProps> = ({
               )}
             </div>
           </div>
-          {duel.targetScore > 0 && (
+
+          <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-stretch gap-2">
+            {/* Left: You */}
             <div
-              className="w-full h-1.5 rounded-full overflow-hidden"
+              className="surface-card px-2.5 py-2 rounded-lg min-w-0"
+              style={{
+                borderColor:
+                  oppPlayer && duelDelta > 0 ? 'rgba(22, 163, 74, 0.45)' : undefined,
+              }}
+            >
+              <div className="flex items-center justify-between gap-1">
+                <span
+                  className="font-semibold truncate"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  {mePlayer?.name || duelPlayerName || 'You'}
+                </span>
+                {duelFinished && duelDelta > 0 && (
+                  <Trophy size={12} className="shrink-0 text-amber-500" />
+                )}
+              </div>
+              <div
+                className="text-base sm:text-lg font-bold slashed-zero-nums leading-tight mt-0.5"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                {score.toLocaleString()}
+              </div>
+              <div
+                className="text-[11px] slashed-zero-nums truncate mt-0.5"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                Tile {duelBiggestTile} · {duelMoves}m ·{' '}
+                {mePlayer?.finished ? 'Done' : oppPlayer ? 'Live' : 'Ready'}
+              </div>
+            </div>
+
+            {/* Center: VS + Lead / Status */}
+            <div className="flex flex-col items-center justify-center px-1 text-center shrink-0">
+              <span
+                className="text-[10px] font-bold uppercase tracking-wider"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                VS
+              </span>
+              {!oppPlayer ? (
+                <span
+                  className="mt-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-semibold whitespace-nowrap"
+                  style={{
+                    backgroundColor: 'var(--surface-raised)',
+                    color: 'var(--accent)',
+                  }}
+                >
+                  Waiting 1/2
+                </span>
+              ) : duelFinished ? (
+                <span
+                  className="mt-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-semibold whitespace-nowrap"
+                  style={{
+                    backgroundColor:
+                      duelDelta > 0
+                        ? 'rgba(22, 163, 74, 0.14)'
+                        : duelDelta < 0
+                          ? 'var(--accent-soft)'
+                          : 'var(--surface-raised)',
+                    color:
+                      duelDelta > 0
+                        ? '#16a34a'
+                        : duelDelta < 0
+                          ? 'var(--accent)'
+                          : 'var(--text-primary)',
+                  }}
+                >
+                  {duelDelta > 0 ? 'You Won' : duelDelta < 0 ? 'Opp Won' : 'Draw'}
+                </span>
+              ) : (
+                <span
+                  className="mt-0.5 font-semibold slashed-zero-nums whitespace-nowrap text-[11px]"
+                  style={{
+                    color:
+                      duelDelta > 0
+                        ? '#16a34a'
+                        : duelDelta < 0
+                          ? 'var(--accent)'
+                          : 'var(--text-muted)',
+                  }}
+                >
+                  {duelDelta > 0
+                    ? `+${duelDelta.toLocaleString()}`
+                    : duelDelta < 0
+                      ? `-${Math.abs(duelDelta).toLocaleString()}`
+                      : 'Tied'}
+                </span>
+              )}
+            </div>
+
+            {/* Right: Opponent */}
+            <div
+              className="surface-card px-2.5 py-2 rounded-lg min-w-0 text-right"
+              style={{
+                borderColor:
+                  oppPlayer && duelDelta < 0 ? 'var(--accent)' : undefined,
+              }}
+            >
+              <div className="flex items-center justify-end gap-1">
+                {duelFinished && duelDelta < 0 && (
+                  <Trophy size={12} className="shrink-0 text-amber-500" />
+                )}
+                <span
+                  className="font-semibold truncate"
+                  style={{ color: oppPlayer ? 'var(--text-primary)' : 'var(--text-muted)' }}
+                >
+                  {oppPlayer?.name || duel.challengerName || 'Opponent'}
+                </span>
+              </div>
+              <div
+                className="text-base sm:text-lg font-bold slashed-zero-nums leading-tight mt-0.5"
+                style={{ color: oppPlayer ? 'var(--text-primary)' : 'var(--text-muted)' }}
+              >
+                {oppPlayer ? oppPlayer.score.toLocaleString() : '—'}
+              </div>
+              <div
+                className="text-[11px] slashed-zero-nums truncate mt-0.5"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                {oppPlayer
+                  ? `Tile ${oppPlayer.biggestTile} · ${oppPlayer.moves}m · ${
+                      oppPlayer.left ? 'Left' : oppPlayer.finished ? 'Done' : 'Live'
+                    }`
+                  : 'Waiting to join…'}
+              </div>
+            </div>
+          </div>
+
+          {oppPlayer && (
+            <div
+              className="w-full h-1.5 rounded-full overflow-hidden flex"
               style={{ backgroundColor: 'var(--surface-raised)' }}
             >
               <div
-                className="h-full rounded-full transition-[width] duration-300"
+                className="h-full transition-[width] duration-300"
                 style={{
-                  width: `${duelProgress}%`,
+                  width: `${duelSharePct}%`,
                   backgroundColor: duelDelta >= 0 ? '#16a34a' : 'var(--accent)',
                 }}
               />

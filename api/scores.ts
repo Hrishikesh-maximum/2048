@@ -15,6 +15,7 @@ import {
   verifySameOrigin,
 } from './_lib/http.js';
 import { enforceDistributedRateLimit } from './_lib/rateLimit.js';
+import { handleDuelRoomRequest } from './_lib/duelRooms.js';
 import { verifySubmittedReplay } from './_lib/replayVerify.js';
 import { fetchUserBestScores } from './_lib/scoresService.js';
 import {
@@ -42,6 +43,12 @@ export default async function handler(
   req: IncomingMessage,
   res: ServerResponse
 ): Promise<void> {
+  const duelQuery = getQueryParam(req, 'duel');
+  if (duelQuery !== null) {
+    await handleDuelRoomRequest(req, res, duelQuery);
+    return;
+  }
+
   if (req.method === 'GET') {
     if (!(await enforceDistributedRateLimit(req, res, 'scores-get', 120, 60_000))) return;
 

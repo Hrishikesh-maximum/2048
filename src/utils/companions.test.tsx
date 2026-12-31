@@ -5,6 +5,7 @@ import {
   COMPANIONS,
   buildMilestoneReactionMessage,
   evaluateMoveForCompanion,
+  getCompanionBodyType,
   isValidCompanionId,
 } from './companions';
 import { DEFAULT_SETTINGS, sanitizeSettings } from '../hooks/useSettings';
@@ -14,7 +15,7 @@ import type { CompanionId } from '../types/settings';
 import type { Tile } from '../types/game';
 
 describe('Animal Companions & Move Feedback', () => {
-  it('provides 12+ uniquely named animal companions with individual characteristic traits', () => {
+  it('provides 12+ uniquely named animal companions with bird vs sideways 4-legged classification', () => {
     expect(COMPANIONS.length).toBeGreaterThanOrEqual(12);
     expect(COMPANIONS).toHaveLength(14);
     const names = COMPANIONS.map((c) => c.name);
@@ -24,6 +25,12 @@ describe('Animal Companions & Move Feedback', () => {
       expect(isValidCompanionId(c.id)).toBe(true);
       expect(c.trait.length).toBeGreaterThan(2);
     }
+    expect(getCompanionBodyType('barnaby')).toBe('bird-perch');
+    expect(getCompanionBodyType('pebble')).toBe('bird-slide');
+    expect(getCompanionBodyType('sunny')).toBe('bird-waddle');
+    expect(getCompanionBodyType('olive')).toBe('quadruped-walk');
+    expect(getCompanionBodyType('mochi')).toBe('quadruped-walk');
+    expect(getCompanionBodyType('biscuit')).toBe('quadruped-walk');
     expect(isValidCompanionId('unknown-pet')).toBe(false);
     expect(isValidCompanionId('__proto__')).toBe(false);
   });
@@ -222,6 +229,11 @@ describe('Animal Companions & Move Feedback', () => {
       });
       expect(statusEl?.textContent).toContain('Prrrr');
 
+      // Wait out temporary pat highlight before testing idle patrol resume after reset
+      await act(async () => {
+        vi.advanceTimersByTime(3300);
+      });
+
       await act(async () => {
         root!.render(
           <CompanionHookHarness
@@ -250,6 +262,13 @@ describe('Animal Companions & Move Feedback', () => {
 
       expect(latestMood).toBe('milestone');
       expect(latestMessage).toContain('32');
+      expect(
+        container.querySelector('[data-pet-id="olive"].pet-pose-milestone .pet-accent-pop')
+      ).not.toBeNull();
+      const spriteLayer = container.querySelector<HTMLElement>('.pet-sprite-sheet');
+      expect(spriteLayer?.style.backgroundImage).toContain('/pets/olive.png');
+      expect(spriteLayer?.className).toContain('pet-sprite-celebrate');
+      expect(container.querySelector('.pet-patrol-walk')).toBeNull();
 
       // Restart before 6.5s fade timer expires -> reaction clears immediately
       await act(async () => {
@@ -264,6 +283,8 @@ describe('Animal Companions & Move Feedback', () => {
         );
       });
       expect(latestMood).toBe('idle');
+      expect(container.querySelector('.pet-patrol-walk')).not.toBeNull();
+      expect(container.querySelector('.pet-sprite-gait')).not.toBeNull();
 
       // Advancing to move 1 of the new run does NOT resurrect old move 6 reaction
       await act(async () => {

@@ -226,7 +226,7 @@ export const VisualsTab: React.FC<VisualsTabProps> = ({
               }}
             >
               <span
-                className="w-11 h-10 rounded-lg flex items-end justify-center shrink-0 border overflow-visible"
+                className="w-14 h-11 rounded-lg flex items-end justify-center shrink-0 border overflow-visible"
                 style={{
                   backgroundColor: 'var(--surface-raised)',
                   borderColor: 'var(--border-hairline)',
@@ -234,8 +234,8 @@ export const VisualsTab: React.FC<VisualsTabProps> = ({
               >
                 <AnimalAvatar
                   id={companion.id}
-                  width={42}
-                  height={34}
+                  width={48}
+                  height={39}
                   animate={settings.animationsEnabled && isSelected}
                 />
               </span>

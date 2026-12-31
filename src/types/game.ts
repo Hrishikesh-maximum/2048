@@ -84,6 +84,28 @@ export interface DuelChallenge {
   spawnMode: SpawnMode;
 }
 
+export interface DuelRoomPlayer {
+  id: string;
+  name: string;
+  score: number;
+  biggestTile: number;
+  moves: number;
+  finished: boolean;
+  left?: boolean;
+  lastSeen: number;
+}
+
+export interface DuelRoomSnapshot {
+  seed: string;
+  gridSize: GridSize;
+  spawnMode: SpawnMode;
+  status: 'waiting' | 'active' | 'finished';
+  createdAt: number;
+  startedAt?: number;
+  updatedAt: number;
+  players: DuelRoomPlayer[];
+}
+
 export interface MistakeFinding {
   moveNumber: number;
   playedDir: Direction;

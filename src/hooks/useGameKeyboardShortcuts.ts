@@ -3,6 +3,7 @@ import type { ActivePowerUpTool, Direction, SpawnMode } from '../types/game';
 
 interface UseGameKeyboardShortcutsOptions {
   isAnyOverlayOpen: boolean;
+  isBoardLocked?: boolean;
   isModeMenuOpen: boolean;
   isMoreMenuOpen: boolean;
   isAutoPlaying: boolean;
@@ -30,6 +31,7 @@ interface UseGameKeyboardShortcutsOptions {
  */
 export function useGameKeyboardShortcuts({
   isAnyOverlayOpen,
+  isBoardLocked = false,
   isModeMenuOpen,
   isMoreMenuOpen,
   isAutoPlaying,
@@ -59,7 +61,7 @@ export function useGameKeyboardShortcuts({
         return;
       }
 
-      if (isModeMenuOpen || isMoreMenuOpen) {
+      if (isBoardLocked || isModeMenuOpen || isMoreMenuOpen) {
         return;
       }
 
@@ -174,6 +176,7 @@ export function useGameKeyboardShortcuts({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
     isAnyOverlayOpen,
+    isBoardLocked,
     isModeMenuOpen,
     isMoreMenuOpen,
     isAutoPlaying,

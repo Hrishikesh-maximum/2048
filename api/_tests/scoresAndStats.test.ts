@@ -459,4 +459,189 @@ describe('/api/scores & /api/stats Security & Validation', () => {
       vi.resetModules();
     }
   });
+
+  it('manages live 2-player duel rooms via /api/scores?duel=: waiting until 2 join, rejecting 3rd, and syncing both scores', async () => {
+    vi.resetModules();
+    const { default: scoresHandler } = await import('../scores');
+
+    const createDuelPost = (payload: unknown, ip: string): IncomingMessage => {
+      const req = createJsonPostReq(payload, ip);
+      req.url = '/api/scores?duel=1';
+      return req;
+    };
+
+    const createDuelGet = (seed: string, ip: string): IncomingMessage =>
+      ({
+        method: 'GET',
+        url: `/api/scores?duel=${encodeURIComponent(seed)}`,
+        headers: { host: 'localhost:5173' },
+        socket: { remoteAddress: ip },
+      }) as unknown as IncomingMessage;
+
+    // 1. Player 1 joins -> room enters 'waiting' (cannot start active duel yet)
+    const join1Res = createMockResponse();
+    await scoresHandler(
+      createDuelPost(
+        {
+          seed: 'APEX-9191',
+          playerId: 'tab_host_001',
+          playerName: '<Alice>',
+          gridSize: 4,
+          spawnMode: 'progressive',
+          score: 0,
+          biggestTile: 2,
+          moves: 0,
+          finished: false,
+          action: 'join',
+        },
+        '198.51.106.10'
+      ),
+      join1Res.res
+    );
+    expect(join1Res.getStatus()).toBe(200);
+    expect(join1Res.getJson().room.status).toBe('waiting');
+    expect(join1Res.getJson().room.players).toHaveLength(1);
+    expect(join1Res.getJson().room.players[0].name).toBe('Alice');
+
+    // 2. Player 2 joins -> room transitions to 'active' with both players listed
+    const join2Res = createMockResponse();
+    await scoresHandler(
+      createDuelPost(
+        {
+          seed: 'APEX-9191',
+          playerId: 'tab_guest_002',
+          playerName: 'Bob',
+          gridSize: 4,
+          spawnMode: 'progressive',
+          score: 0,
+          biggestTile: 2,
+          moves: 0,
+          finished: false,
+          action: 'join',
+        },
+        '198.51.106.11'
+      ),
+      join2Res.res
+    );
+    expect(join2Res.getStatus()).toBe(200);
+    expect(join2Res.getJson().room.status).toBe('active');
+    expect(join2Res.getJson().room.players).toHaveLength(2);
+
+    // 3. 3rd player is rejected cleanly with 409 Conflict
+    const join3Res = createMockResponse();
+    await scoresHandler(
+      createDuelPost(
+        {
+          seed: 'APEX-9191',
+          playerId: 'tab_intruder_003',
+          playerName: 'Eve',
+          gridSize: 4,
+          spawnMode: 'progressive',
+          score: 0,
+          biggestTile: 2,
+          moves: 0,
+          finished: false,
+          action: 'join',
+        },
+        '198.51.106.12'
+      ),
+      join3Res.res
+    );
+    expect(join3Res.getStatus()).toBe(409);
+    expect(join3Res.getJson().full).toBe(true);
+
+    // 4. Both players push scores & finish -> status becomes 'finished' and GET returns both scores
+    const sync1Res = createMockResponse();
+    await scoresHandler(
+      createDuelPost(
+        {
+          seed: 'APEX-9191',
+          playerId: 'tab_host_001',
+          playerName: 'Alice',
+          gridSize: 4,
+          spawnMode: 'progressive',
+          score: 2480,
+          biggestTile: 256,
+          moves: 112,
+          finished: true,
+          action: 'sync',
+        },
+        '198.51.106.10'
+      ),
+      sync1Res.res
+    );
+    expect(sync1Res.getStatus()).toBe(200);
+    expect(sync1Res.getJson().room.status).toBe('active');
+
+    const sync2Res = createMockResponse();
+    await scoresHandler(
+      createDuelPost(
+        {
+          seed: 'APEX-9191',
+          playerId: 'tab_guest_002',
+          playerName: 'Bob',
+          gridSize: 4,
+          spawnMode: 'progressive',
+          score: 1840,
+          biggestTile: 128,
+          moves: 95,
+          finished: true,
+          action: 'sync',
+        },
+        '198.51.106.11'
+      ),
+      sync2Res.res
+    );
+    expect(sync2Res.getStatus()).toBe(200);
+    expect(sync2Res.getJson().room.status).toBe('finished');
+
+    const getRes = createMockResponse();
+    await scoresHandler(createDuelGet('APEX-9191', '198.51.106.10'), getRes.res);
+    expect(getRes.getStatus()).toBe(200);
+    expect(getRes.getJson().room.players.map((p: { score: number }) => p.score)).toEqual([2480, 1840]);
+
+    // 5. Leaving a waiting room clears the single host slot so room goes back to empty waiting state
+    const waitJoinRes = createMockResponse();
+    await scoresHandler(
+      createDuelPost(
+        {
+          seed: 'SOLO-4444',
+          playerId: 'tab_host_wait',
+          playerName: 'WaitHost',
+          gridSize: 4,
+          spawnMode: 'progressive',
+          score: 0,
+          biggestTile: 2,
+          moves: 0,
+          finished: false,
+          action: 'join',
+        },
+        '198.51.106.13'
+      ),
+      waitJoinRes.res
+    );
+    expect(waitJoinRes.getJson().room.status).toBe('waiting');
+
+    const waitLeaveRes = createMockResponse();
+    await scoresHandler(
+      createDuelPost(
+        {
+          seed: 'SOLO-4444',
+          playerId: 'tab_host_wait',
+          playerName: 'WaitHost',
+          gridSize: 4,
+          spawnMode: 'progressive',
+          score: 0,
+          biggestTile: 2,
+          moves: 0,
+          finished: true,
+          action: 'leave',
+        },
+        '198.51.106.13'
+      ),
+      waitLeaveRes.res
+    );
+    expect(waitLeaveRes.getStatus()).toBe(200);
+    expect(waitLeaveRes.getJson().room.players).toHaveLength(0);
+  });
 });

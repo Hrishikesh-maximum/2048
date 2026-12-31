@@ -1,4 +1,4 @@
-import React, { useRef, useEffect } from 'react';
+import React, { useRef, useEffect, useState } from 'react';
 import {
   ArrowUp,
   ArrowDown,
@@ -10,6 +10,10 @@ import {
   X,
   Flame,
   BrickWall,
+  Swords,
+  Copy,
+  Check,
+  LogOut,
 } from 'lucide-react';
 import type {
   ActivePowerUpTool,
@@ -60,6 +64,17 @@ interface BoardProps {
   companionCharacter?: CompanionId;
   companionReaction?: CompanionReaction | null;
   moves?: number;
+  duelWaiting?: {
+    seed: string;
+    yourName: string;
+    challengerName?: string;
+    gridSize: GridSize;
+    spawnMode: SpawnMode;
+    targetScore?: number;
+    error?: string | null;
+    onCopyLink: () => Promise<boolean> | void;
+    onExitDuel: () => void;
+  } | null;
 }
 
 const HINT_META: Record<Direction, { label: string; Icon: React.FC<{ size?: number; strokeWidth?: number; className?: string }> }> = {
@@ -103,22 +118,32 @@ export const Board: React.FC<BoardProps> = ({
   companionCharacter = 'barnaby',
   companionReaction = null,
   moves = 0,
+  duelWaiting = null,
 }) => {
   const boardRef = useRef<HTMLDivElement>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const pointerStartRef = useRef<{ id: number; x: number; y: number } | null>(null);
   const minSwipeDistance = SWIPE_THRESHOLD_PX[swipeSensitivity];
+  const [duelLinkCopied, setDuelLinkCopied] = useState(false);
+
+  const handleCopyWaitingLink = async () => {
+    const ok = await duelWaiting?.onCopyLink();
+    if (ok !== false) {
+      setDuelLinkCopied(true);
+      setTimeout(() => setDuelLinkCopied(false), 2000);
+    }
+  };
 
   useEffect(() => {
-    if (activePowerUpTool) {
+    if (activePowerUpTool || duelWaiting) {
       touchStartRef.current = null;
       pointerStartRef.current = null;
     }
-  }, [activePowerUpTool]);
+  }, [activePowerUpTool, duelWaiting]);
 
   useEffect(() => {
     const boardEl = boardRef.current;
-    if (!boardEl || activePowerUpTool) return;
+    if (!boardEl || activePowerUpTool || duelWaiting) return;
 
     const commitSwipe = (deltaX: number, deltaY: number) => {
       if (Math.abs(deltaX) > Math.abs(deltaY)) {
@@ -186,7 +211,7 @@ export const Board: React.FC<BoardProps> = ({
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('pointercancel', handlePointerCancel);
     };
-  }, [onMove, minSwipeDistance, activePowerUpTool]);
+  }, [onMove, minSwipeDistance, activePowerUpTool, duelWaiting]);
 
   const gapPercent = gridSize === 6 ? 2 : 2.5;
   const totalCells = gridSize * gridSize;
@@ -379,6 +404,136 @@ export const Board: React.FC<BoardProps> = ({
             />
           ))}
         </div>
+
+        {/* Live 2-Player Duel Lobby Wait Overlay (locks board until both players join) */}
+        {duelWaiting && (
+          <div
+            role="region"
+            aria-label="Duel Lobby"
+            data-testid="duel-waiting-overlay"
+            className="absolute inset-0 z-30 flex items-center justify-center p-3 sm:p-5 backdrop-blur-[6px]"
+            style={{
+              borderRadius: 'inherit',
+              backgroundColor: isDark ? 'rgba(15, 23, 42, 0.84)' : 'rgba(248, 250, 252, 0.88)',
+            }}
+          >
+            <div
+              className="surface-card w-full max-w-[330px] rounded-2xl p-4 sm:p-5 border text-center space-y-3"
+              style={{
+                borderColor: 'var(--border-hairline)',
+                boxShadow: 'var(--card-shadow)',
+              }}
+            >
+              <div className="flex flex-col items-center gap-1.5">
+                <span
+                  className="w-10 h-10 rounded-xl inline-flex items-center justify-center"
+                  style={{
+                    backgroundColor: 'var(--accent-soft)',
+                    color: 'var(--accent)',
+                  }}
+                >
+                  <Swords size={20} strokeWidth={1.75} />
+                </span>
+                <h2
+                  className="text-base sm:text-lg font-bold tracking-tight"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  {duelWaiting.error ? 'Duel Room Full' : 'Waiting for Opponent'}
+                </h2>
+                <p
+                  className="text-xs leading-snug"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  {duelWaiting.error
+                    ? duelWaiting.error
+                    : 'Share the link below. The match starts automatically once both players join.'}
+                </p>
+              </div>
+
+              <div className="space-y-1.5 text-left">
+                <div
+                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs"
+                  style={{
+                    backgroundColor: 'var(--surface-subtle)',
+                    borderColor: 'var(--border-hairline)',
+                  }}
+                >
+                  <span
+                    className="font-semibold truncate"
+                    style={{ color: 'var(--text-primary)' }}
+                  >
+                    {duelWaiting.yourName || 'You'}
+                  </span>
+                  <span className="inline-flex items-center gap-1 font-medium text-emerald-600 dark:text-emerald-400 shrink-0">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                    Joined
+                  </span>
+                </div>
+
+                <div
+                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs"
+                  style={{
+                    backgroundColor: 'var(--surface-subtle)',
+                    borderColor: 'var(--border-hairline)',
+                  }}
+                >
+                  <span
+                    className="truncate"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    {duelWaiting.challengerName
+                      ? `Waiting for ${duelWaiting.challengerName}…`
+                      : 'Waiting for 2nd player…'}
+                  </span>
+                  <span
+                    className="inline-flex items-center gap-1 font-medium shrink-0"
+                    style={{ color: 'var(--accent)' }}
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse" />
+                    Pending
+                  </span>
+                </div>
+              </div>
+
+              <div
+                className="text-[11px] font-medium slashed-zero-nums"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                Seed {duelWaiting.seed} · {duelWaiting.gridSize}×{duelWaiting.gridSize}{' '}
+                {duelWaiting.spawnMode}
+                {duelWaiting.targetScore && duelWaiting.targetScore > 0
+                  ? ` · Target ${duelWaiting.targetScore.toLocaleString()}`
+                  : ''}
+              </div>
+
+              <div className="flex items-center gap-2 pt-0.5">
+                {!duelWaiting.error && (
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyWaitingLink()}
+                    className="flex-1 h-9 px-3 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer hover:opacity-90 active:scale-[0.98]"
+                    style={{
+                      backgroundColor: 'var(--text-primary)',
+                      color: 'var(--bg-page)',
+                    }}
+                  >
+                    {duelLinkCopied ? <Check size={14} /> : <Copy size={14} />}
+                    <span>{duelLinkCopied ? 'Link Copied' : 'Copy Invite Link'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={duelWaiting.onExitDuel}
+                  className="surface-raised h-9 px-3 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer hover:opacity-90"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  <LogOut size={13} />
+                  <span>Cancel</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       </div>
@@ -392,9 +547,10 @@ export const Board: React.FC<BoardProps> = ({
           <div />
           <button
             type="button"
+            disabled={Boolean(duelWaiting)}
             onClick={() => onMove('UP')}
             aria-label="Move Up"
-            className="surface-card h-12 sm:h-10 rounded-xl sm:rounded-lg hover:bg-[var(--surface-raised)] active:scale-[0.97] transition-colors duration-150 flex items-center justify-center cursor-pointer"
+            className="surface-card h-12 sm:h-10 rounded-xl sm:rounded-lg hover:bg-[var(--surface-raised)] active:scale-[0.97] transition-colors duration-150 flex items-center justify-center cursor-pointer disabled:opacity-45"
             style={{ color: 'var(--text-primary)' }}
           >
             <ArrowUp size={20} strokeWidth={1.6} />
@@ -402,27 +558,30 @@ export const Board: React.FC<BoardProps> = ({
           <div />
           <button
             type="button"
+            disabled={Boolean(duelWaiting)}
             onClick={() => onMove('LEFT')}
             aria-label="Move Left"
-            className="surface-card h-12 sm:h-10 rounded-xl sm:rounded-lg hover:bg-[var(--surface-raised)] active:scale-[0.97] transition-colors duration-150 flex items-center justify-center cursor-pointer"
+            className="surface-card h-12 sm:h-10 rounded-xl sm:rounded-lg hover:bg-[var(--surface-raised)] active:scale-[0.97] transition-colors duration-150 flex items-center justify-center cursor-pointer disabled:opacity-45"
             style={{ color: 'var(--text-primary)' }}
           >
             <ArrowLeft size={20} strokeWidth={1.6} />
           </button>
           <button
             type="button"
+            disabled={Boolean(duelWaiting)}
             onClick={() => onMove('DOWN')}
             aria-label="Move Down"
-            className="surface-card h-12 sm:h-10 rounded-xl sm:rounded-lg hover:bg-[var(--surface-raised)] active:scale-[0.97] transition-colors duration-150 flex items-center justify-center cursor-pointer"
+            className="surface-card h-12 sm:h-10 rounded-xl sm:rounded-lg hover:bg-[var(--surface-raised)] active:scale-[0.97] transition-colors duration-150 flex items-center justify-center cursor-pointer disabled:opacity-45"
             style={{ color: 'var(--text-primary)' }}
           >
             <ArrowDown size={20} strokeWidth={1.6} />
           </button>
           <button
             type="button"
+            disabled={Boolean(duelWaiting)}
             onClick={() => onMove('RIGHT')}
             aria-label="Move Right"
-            className="surface-card h-12 sm:h-10 rounded-xl sm:rounded-lg hover:bg-[var(--surface-raised)] active:scale-[0.97] transition-colors duration-150 flex items-center justify-center cursor-pointer"
+            className="surface-card h-12 sm:h-10 rounded-xl sm:rounded-lg hover:bg-[var(--surface-raised)] active:scale-[0.97] transition-colors duration-150 flex items-center justify-center cursor-pointer disabled:opacity-45"
             style={{ color: 'var(--text-primary)' }}
           >
             <ArrowRight size={20} strokeWidth={1.6} />

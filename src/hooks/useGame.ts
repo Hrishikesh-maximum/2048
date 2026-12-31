@@ -96,6 +96,7 @@ interface UseGameOptions {
   confettiEnabled?: boolean;
   autoContinue2048?: boolean;
   isPaused?: boolean;
+  isInteractionLockedRef?: RefObject<boolean>;
   currentUserIdRef?: RefObject<number | undefined>;
   onWin2048?: (
     gridSize: GridSize,
@@ -132,6 +133,7 @@ export function useGame({
   confettiEnabled = true,
   autoContinue2048 = false,
   isPaused = false,
+  isInteractionLockedRef,
   currentUserIdRef,
   onWin2048,
   onGameOverOrReset,
@@ -235,6 +237,7 @@ export function useGame({
 
   const handleMove = useCallback(
     (direction: Direction, fromAutoPlay = false) => {
+      if (isInteractionLockedRef?.current) return;
       const snap = latestSnapshotRef.current;
       const snapContinued = snap.hasContinued || autoContinue2048;
       if (isMovingRef.current) {
@@ -480,6 +483,7 @@ export function useGame({
       autoPlaySpeed,
       confettiEnabled,
       autoContinue2048,
+      isInteractionLockedRef,
       currentUserIdRef,
       onWin2048,
       onGameOverOrReset,
@@ -580,11 +584,12 @@ export function useGame({
   }, []);
 
   const toggleAutoPlay = useCallback(() => {
+    if (isInteractionLockedRef?.current) return;
     if (gameState.playMode === 'daily' || gameState.playMode === 'duel') return;
     if (gameState.isGameOver || (gameState.hasWon && !effectiveHasContinued)) return;
     soundManager.playClick();
     setIsAutoPlaying((prev) => !prev);
-  }, [gameState.playMode, gameState.isGameOver, gameState.hasWon, effectiveHasContinued]);
+  }, [isInteractionLockedRef, gameState.playMode, gameState.isGameOver, gameState.hasWon, effectiveHasContinued]);
 
   const stopAutoPlay = useCallback(() => {
     setIsAutoPlaying(false);
@@ -775,6 +780,7 @@ export function useGame({
   }, []);
 
   const requestHint = useCallback(() => {
+    if (isInteractionLockedRef?.current) return;
     const snap = latestSnapshotRef.current;
     const snapContinued = snap.hasContinued || autoContinue2048;
     if (snap.isGameOver || snap.timeUp || (snap.hasWon && !snapContinued)) return;
@@ -798,7 +804,7 @@ export function useGame({
       ...prev,
       hintsUsed: prev.hintsUsed + 1,
     }));
-  }, [autoContinue2048]);
+  }, [autoContinue2048, isInteractionLockedRef]);
 
   const continuePlaying = useCallback(() => {
     soundManager.playClick();

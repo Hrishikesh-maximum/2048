@@ -2,6 +2,7 @@ import React, { Suspense, lazy } from 'react';
 import type {
   BestReplayRecord,
   CompactTileSnapshot,
+  DuelRoomSnapshot,
   GridCell,
   GridSize,
   ModeStats,
@@ -91,6 +92,9 @@ interface OverlayHostProps {
   elapsedSeconds: number;
   spawnMode: SpawnMode;
   playMode: PlayMode;
+  duelRoom?: DuelRoomSnapshot | null;
+  duelPlayerId?: string;
+  onExitDuel?: () => void;
   canUndo: boolean;
   onUndo: () => void;
 
@@ -142,6 +146,9 @@ export const OverlayHost: React.FC<OverlayHostProps> = ({
   elapsedSeconds,
   spawnMode,
   playMode,
+  duelRoom = null,
+  duelPlayerId,
+  onExitDuel,
   canUndo,
   onUndo,
   replayModal,
@@ -262,6 +269,9 @@ export const OverlayHost: React.FC<OverlayHostProps> = ({
               gridSize={gridSize}
               spawnMode={spawnMode}
               playMode={playMode}
+              duelRoom={duelRoom}
+              duelPlayerId={duelPlayerId}
+              onExitDuel={onExitDuel}
               isLoggedIn={Boolean(user)}
               canUndo={canUndo}
               onUndo={onUndo}

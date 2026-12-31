@@ -4,6 +4,7 @@ import { useGame } from './hooks/useGame';
 import { useStats } from './hooks/useStats';
 import { useSettings } from './hooks/useSettings';
 import { useCloudSync } from './hooks/useCloudSync';
+import { useDuelRoom } from './hooks/useDuelRoom';
 import { useGameKeyboardShortcuts } from './hooks/useGameKeyboardShortcuts';
 import { useToastTimers } from './hooks/useToastTimers';
 import { useScrolledPast, useSwipeBack } from './hooks/useUiGestures';
@@ -93,6 +94,9 @@ export const App: React.FC = () => {
   } = useToastTimers();
   const [isModeMenuOpen, setIsModeMenuOpen] = useState(false);
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
+  const isDuelLockedRef = useRef(
+    typeof window !== 'undefined' && window.location.search.includes('seed=')
+  );
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [activeModal, setActiveModal] = useState<ActiveBaseModal>(null);
   const [replayModal, setReplayModal] = useState<ActiveReplayModal>(null);
@@ -213,6 +217,7 @@ export const App: React.FC = () => {
     confettiEnabled: settings.confettiEnabled,
     autoContinue2048: settings.autoContinue2048,
     isPaused: isAnyOverlayOpen,
+    isInteractionLockedRef: isDuelLockedRef,
     currentUserIdRef,
     onWin2048: recordWin2048,
     onGameOverOrReset: recordGameCompleted,
@@ -307,6 +312,43 @@ export const App: React.FC = () => {
   useEffect(() => {
     currentUserIdRef.current = user?.id;
   }, [user?.id]);
+
+  const duelYourName = user?.displayName || 'Player 1';
+  const liveBiggestTile = gameState.tiles.reduce(
+    (max, t) => Math.max(max, t.value),
+    spawnMode === 'fibonacci' ? 1 : 2
+  );
+
+  const handleOpponentJoined = useCallback(
+    (oppName: string) => {
+      showDuelToast(`${oppName} joined the duel — match started!`);
+    },
+    [showDuelToast]
+  );
+
+  const {
+    duelPlayerId,
+    duelRoom,
+    isDuelWaiting,
+    duelRoomError,
+    leaveActiveDuelRoom,
+  } = useDuelRoom({
+    playMode,
+    duel,
+    playerName: duelYourName,
+    score: gameState.score,
+    biggestTile: liveBiggestTile,
+    moves: gameState.moves,
+    isGameEnded: gameState.isGameOver || Boolean(gameState.timeUp),
+    onOpponentJoined: handleOpponentJoined,
+    onErrorToast: showDuelToast,
+  });
+
+  const isDuelLocked = isDuelWaiting || Boolean(duelRoomError);
+
+  useEffect(() => {
+    isDuelLockedRef.current = isDuelLocked;
+  }, [isDuelLocked]);
 
   const handleLoginSuccess = useCallback(
     async (loggedInUser: AuthUser, remoteBests: UserBestScores) => {
@@ -408,6 +450,7 @@ export const App: React.FC = () => {
 
   useGameKeyboardShortcuts({
     isAnyOverlayOpen,
+    isBoardLocked: isDuelWaiting || Boolean(duelRoomError),
     isModeMenuOpen,
     isMoreMenuOpen,
     isAutoPlaying,
@@ -437,10 +480,31 @@ export const App: React.FC = () => {
     }
   }, [settings.confirmRestart, gameState.score, gameState.moves, resetGame]);
 
+  const handleCopyCurrentDuelLink = useCallback(async (): Promise<boolean> => {
+    if (!duel) return false;
+    const url = buildDuelShareUrl({
+      ...duel,
+      challengerName: user?.displayName || duel.challengerName,
+    });
+    const ok = await copyShareSummary(url);
+    showDuelToast(
+      ok
+        ? `Duel link copied (${duel.seed})! Share it so both players join.`
+        : `Share seed ${duel.seed} with your friend to start the duel!`
+    );
+    return ok;
+  }, [duel, user?.displayName, showDuelToast]);
+
+  const handleExitDuel = useCallback(() => {
+    isDuelLockedRef.current = false;
+    void leaveActiveDuelRoom();
+    exitDuel();
+  }, [leaveActiveDuelRoom, exitDuel]);
+
   const handleChallengeFriend = useCallback(async (): Promise<boolean> => {
     const activeDuel = duel ?? {
       seed: generateDuelSeed(),
-      targetScore: gameState.score,
+      targetScore: 0,
       challengerName: user?.displayName,
       gridSize,
       spawnMode,
@@ -448,22 +512,22 @@ export const App: React.FC = () => {
 
     const url = buildDuelShareUrl({
       ...activeDuel,
-      targetScore: gameState.score > 0 ? gameState.score : activeDuel.targetScore,
       challengerName: user?.displayName || activeDuel.challengerName,
     });
 
     if (!duel) {
+      isDuelLockedRef.current = true;
       startDuel(activeDuel);
     }
 
     const ok = await copyShareSummary(url);
     showDuelToast(
       ok
-        ? `Duel link copied (${activeDuel.seed})! Share it to race this exact seed.`
-        : `Duel started with seed ${activeDuel.seed}!`
+        ? `Duel link copied (${activeDuel.seed})! Waiting for opponent to join.`
+        : `Duel room ready (${activeDuel.seed})! Waiting for opponent to join.`
     );
     return ok;
-  }, [duel, gameState.score, user?.displayName, gridSize, spawnMode, startDuel, showDuelToast]);
+  }, [duel, user?.displayName, gridSize, spawnMode, startDuel, showDuelToast]);
 
   const handleExportBackup = useCallback(() => {
     try {
@@ -700,6 +764,11 @@ export const App: React.FC = () => {
             playMode={playMode}
             dailyDate={dailyDate}
             duel={duel}
+            duelRoom={duelRoom}
+            duelPlayerId={duelPlayerId}
+            duelPlayerName={duelYourName}
+            duelMoves={gameState.moves}
+            duelBiggestTile={biggestTile}
             showScorePopups={settings.showScorePopups}
             onModeMenuOpenChange={(open) => {
               setIsModeMenuOpen(open);
@@ -712,7 +781,8 @@ export const App: React.FC = () => {
             onChangeSpawnMode={changeSpawnMode}
             onToggleDaily={toggleDailyChallenge}
             onChallengeFriend={handleChallengeFriend}
-            onExitDuel={exitDuel}
+            onCopyDuelLink={handleCopyCurrentDuelLink}
+            onExitDuel={handleExitDuel}
           />
 
           <Controls
@@ -781,6 +851,24 @@ export const App: React.FC = () => {
             companionCharacter={settings.companionCharacter}
             companionReaction={companionReaction}
             moves={gameState.moves}
+            duelWaiting={
+              playMode === 'duel' && duel && (isDuelWaiting || duelRoomError)
+                ? {
+                    seed: duel.seed,
+                    yourName: duelYourName,
+                    challengerName:
+                      duel.challengerName && duel.challengerName !== duelYourName
+                        ? duel.challengerName
+                        : undefined,
+                    gridSize,
+                    spawnMode,
+                    targetScore: duel.targetScore,
+                    error: duelRoomError,
+                    onCopyLink: handleCopyCurrentDuelLink,
+                    onExitDuel: handleExitDuel,
+                  }
+                : null
+            }
           />
 
           {settings.showKeyboardHint && (
@@ -972,6 +1060,9 @@ export const App: React.FC = () => {
         elapsedSeconds={gameState.elapsedSeconds}
         spawnMode={spawnMode}
         playMode={playMode}
+        duelRoom={duelRoom}
+        duelPlayerId={duelPlayerId}
+        onExitDuel={handleExitDuel}
         canUndo={canUndo}
         onUndo={undoLastMove}
         replayModal={replayModal}

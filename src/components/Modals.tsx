@@ -13,7 +13,7 @@ import {
   Swords,
   Mail,
 } from 'lucide-react';
-import type { GridSize, PlayMode, SpawnMode } from '../types/game';
+import type { DuelRoomSnapshot, GridSize, PlayMode, SpawnMode } from '../types/game';
 import { getWinTarget } from '../utils/gameLogic';
 import { buildShareSummary, copyShareSummary } from '../utils/share';
 import { useDialogA11y } from '../utils/dialogA11y';
@@ -457,6 +457,9 @@ interface GameOverModalProps {
   gridSize: GridSize;
   spawnMode: SpawnMode;
   playMode: PlayMode;
+  duelRoom?: DuelRoomSnapshot | null;
+  duelPlayerId?: string;
+  onExitDuel?: () => void;
   isLoggedIn?: boolean;
   canUndo: boolean;
   onUndo: () => void;
@@ -477,6 +480,9 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   gridSize,
   spawnMode,
   playMode,
+  duelRoom = null,
+  duelPlayerId,
+  onExitDuel,
   isLoggedIn = true,
   canUndo,
   onUndo,
@@ -519,27 +525,100 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
     }
   };
 
+  const oppPlayer =
+    playMode === 'duel' && duelRoom
+      ? duelRoom.players.find((p) => p.id !== duelPlayerId) ?? null
+      : null;
+  const duelFinished = Boolean(
+    playMode === 'duel' && duelRoom && duelRoom.players.length >= 2 && duelRoom.status === 'finished'
+  );
+  const duelHeadline = (() => {
+    if (playMode !== 'duel') return timeUp ? "Time's up" : 'Game over';
+    if (!oppPlayer) return timeUp ? "Time's up" : 'Duel run complete';
+    if (!duelFinished) return 'Run locked in!';
+    if (score > oppPlayer.score) return 'Duel Victory!';
+    if (score < oppPlayer.score) return 'Duel Defeat';
+    return 'Duel Draw!';
+  })();
+
+  const duelSubtitle = (() => {
+    if (playMode !== 'duel') {
+      return timeUp
+        ? 'The Blitz 2:00 clock expired.'
+        : 'No valid merges or slides remain on the board.';
+    }
+    if (!oppPlayer) {
+      return timeUp
+        ? 'Your Blitz clock finished for this duel.'
+        : 'Your final duel score is recorded.';
+    }
+    if (!duelFinished) {
+      return `Waiting for ${oppPlayer.name} to finish (${oppPlayer.score.toLocaleString()} live)…`;
+    }
+    return `Final score vs ${oppPlayer.name}: ${score.toLocaleString()} to ${oppPlayer.score.toLocaleString()}`;
+  })();
+
   return (
     <ModalWrapper isOpen={isOpen}>
       <div className="text-center">
         <div
-          className="w-12 h-12 mx-auto mb-3 rounded-xl flex items-center justify-center text-red-500"
+          className="w-12 h-12 mx-auto mb-3 rounded-xl flex items-center justify-center"
           style={{
             backgroundColor: 'var(--surface-raised)',
             border: '1px solid var(--border-hairline)',
+            color:
+              playMode === 'duel' && duelFinished && oppPlayer && score > oppPlayer.score
+                ? '#f59e0b'
+                : playMode === 'duel'
+                  ? 'var(--accent)'
+                  : '#ef4444',
           }}
         >
-          <AlertTriangle size={22} strokeWidth={1.6} />
+          {playMode === 'duel' && duelFinished && oppPlayer && score > oppPlayer.score ? (
+            <Trophy size={22} strokeWidth={1.6} />
+          ) : playMode === 'duel' ? (
+            <Swords size={22} strokeWidth={1.6} />
+          ) : (
+            <AlertTriangle size={22} strokeWidth={1.6} />
+          )}
         </div>
 
         <h3 className="text-2xl font-semibold mb-1" style={{ color: 'var(--text-primary)' }}>
-          {timeUp ? "Time's up" : 'Game over'}
+          {duelHeadline}
         </h3>
-        <p className="text-xs sm:text-sm mb-5" style={{ color: 'var(--text-secondary)' }}>
-          {timeUp
-            ? 'The Blitz 2:00 clock expired.'
-            : 'No valid merges or slides remain on the board.'}
+        <p className="text-xs sm:text-sm mb-4" style={{ color: 'var(--text-secondary)' }}>
+          {duelSubtitle}
         </p>
+
+        {playMode === 'duel' && oppPlayer && (
+          <div className="grid grid-cols-2 gap-2 mb-4 text-left">
+            <div className="surface-card p-2.5 rounded-xl">
+              <span className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
+                You
+              </span>
+              <span
+                className="block text-base font-bold slashed-zero-nums mt-0.5"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                {score.toLocaleString()}
+              </span>
+            </div>
+            <div className="surface-card p-2.5 rounded-xl text-right">
+              <span
+                className="block text-[11px] font-medium truncate"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                {oppPlayer.name}
+              </span>
+              <span
+                className="block text-base font-bold slashed-zero-nums mt-0.5"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                {oppPlayer.score.toLocaleString()}
+              </span>
+            </div>
+          </div>
+        )}
 
         <div className="grid grid-cols-2 gap-2 mb-5">
           <div className="surface-subtle p-3 rounded-xl text-left">
@@ -644,6 +723,17 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
             >
               <RotateCcw size={14} strokeWidth={1.6} />
               <span>Undo Last Move &amp; Continue</span>
+            </button>
+          )}
+
+          {playMode === 'duel' && onExitDuel && (
+            <button
+              type="button"
+              onClick={onExitDuel}
+              className="surface-subtle w-full h-9 px-4 rounded-lg font-medium hover:bg-[var(--surface-raised)] transition-colors cursor-pointer flex items-center justify-center gap-2 text-xs"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              <span>Exit Duel &amp; Return Home</span>
             </button>
           )}
 

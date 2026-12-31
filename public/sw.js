@@ -67,7 +67,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  if (url.pathname.startsWith('/assets/')) {
+  if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/pets/')) {
     event.respondWith(
       caches.match(request).then((cached) => {
         if (cached) return cached;

@@ -3,6 +3,28 @@ import type { CompanionId } from '../types/settings';
 import type { ScoredMoveCandidate } from './hintAI';
 
 export type CompanionMood = 'idle' | 'milestone' | 'good' | 'bad' | 'pat';
+export type CompanionBodyType = 'bird-perch' | 'bird-slide' | 'bird-waddle' | 'quadruped-walk';
+
+const BODY_TYPE_MAP: Record<CompanionId, CompanionBodyType> = {
+  barnaby: 'bird-perch',
+  pebble: 'bird-slide',
+  sunny: 'bird-waddle',
+  mochi: 'quadruped-walk',
+  biscuit: 'quadruped-walk',
+  olive: 'quadruped-walk',
+  pippin: 'quadruped-walk',
+  koa: 'quadruped-walk',
+  nori: 'quadruped-walk',
+  clover: 'quadruped-walk',
+  hazel: 'quadruped-walk',
+  maple: 'quadruped-walk',
+  miso: 'quadruped-walk',
+  bramble: 'quadruped-walk',
+};
+
+export function getCompanionBodyType(id: CompanionId): CompanionBodyType {
+  return BODY_TYPE_MAP[id];
+}
 
 export interface CompanionReaction {
   id: number;
