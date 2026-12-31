@@ -545,3 +545,174 @@ html {
     min-height: 44px;
   }
 }
+
+/* Full-body animal companion signature idle animations */
+@keyframes pet-owl-twist {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-16deg); }
+  75% { transform: rotate(16deg); }
+}
+
+@keyframes pet-fox-jump {
+  0%, 56%, 100% { transform: translateY(0) scaleY(1); }
+  68% { transform: translateY(1.5px) scaleY(0.92); }
+  82% { transform: translateY(-6px) scaleY(1.05); }
+}
+
+@keyframes pet-penguin-slide {
+  0%, 100% { transform: translateX(0) rotate(0deg); }
+  30% { transform: translateX(-4px) rotate(-8deg); }
+  70% { transform: translateX(4px) rotate(8deg); }
+}
+
+@keyframes pet-dog-sniff {
+  0%, 45%, 100% { transform: translate(0, 0) rotate(0deg); }
+  56%, 72% { transform: translate(2.2px, -1.5px) rotate(-7deg); }
+  64% { transform: translate(0.6px, 0) rotate(-2deg); }
+}
+
+@keyframes pet-tail-wag {
+  0%, 100% { transform: rotate(-4deg); }
+  50% { transform: rotate(10deg); }
+}
+
+@keyframes pet-cat-yawn {
+  0%, 48%, 100% { transform: scaleY(0.25); opacity: 0.35; }
+  68%, 82% { transform: scaleY(1.25); opacity: 0.95; }
+}
+
+@keyframes pet-cat-zzz {
+  0%, 20% { transform: translate(0, 3px); opacity: 0; }
+  50% { transform: translate(3px, -2px); opacity: 0.95; }
+  90%, 100% { transform: translate(6px, -7px); opacity: 0; }
+}
+
+@keyframes pet-bunny-ear {
+  0%, 60%, 100% { transform: rotate(0deg); }
+  74% { transform: rotate(-14deg); }
+  86% { transform: rotate(6deg); }
+}
+
+@keyframes pet-koala-sway {
+  0%, 100% { transform: rotate(-4deg); }
+  50% { transform: rotate(4deg); }
+}
+
+@keyframes pet-panda-wave {
+  0%, 50%, 100% { transform: rotate(0deg); }
+  65%, 85% { transform: rotate(-22deg); }
+  75% { transform: rotate(8deg); }
+}
+
+@keyframes pet-duck-flap {
+  0%, 50%, 100% { transform: translateY(0) scaleY(1); }
+  62%, 78% { transform: translateY(-2.5px) scaleY(0.92); }
+  70% { transform: translateY(0) scaleY(1.04); }
+}
+
+@keyframes pet-frog-puff {
+  0%, 55%, 100% { transform: scale(1); }
+  75% { transform: scale(1.22, 1.15); }
+}
+
+@keyframes pet-hedgehog-poke {
+  0%, 50%, 100% { transform: translateX(0); }
+  68%, 82% { transform: translateX(-2.5px); }
+}
+
+@keyframes pet-squirrel-flick {
+  0%, 60%, 100% { transform: rotate(0deg); }
+  76% { transform: rotate(12deg); }
+}
+
+@keyframes pet-otter-clap {
+  0%, 55%, 100% { transform: scaleX(1) translateY(0); }
+  68%, 82% { transform: scaleX(0.75) translateY(-1.5px); }
+}
+
+@keyframes pet-bear-nod {
+  0%, 55%, 100% { transform: rotate(0deg) translateY(0); }
+  75% { transform: rotate(8deg) translateY(1.2px); }
+}
+
+.pet-animate .pet-owl-head {
+  transform-origin: 32px 21px;
+  animation: pet-owl-twist 3.8s var(--ease-ui) infinite;
+}
+
+.pet-animate.pet-fox-jump,
+.pet-animate .pet-fox-jump {
+  transform-origin: 30px 46px;
+  animation: pet-fox-jump 2.9s var(--ease-ui) infinite;
+}
+
+.pet-animate.pet-penguin-slide,
+.pet-animate .pet-penguin-slide {
+  transform-origin: 32px 46px;
+  animation: pet-penguin-slide 3.3s var(--ease-ui) infinite;
+}
+
+.pet-animate .pet-dog-sniff {
+  transform-origin: 29px 26px;
+  animation: pet-dog-sniff 3s var(--ease-ui) infinite;
+}
+
+.pet-animate .pet-tail-wag {
+  transform-origin: 40px 40px;
+  animation: pet-tail-wag 0.9s ease-in-out infinite;
+}
+
+.pet-animate .pet-cat-yawn {
+  transform-origin: 29px 26px;
+  animation: pet-cat-yawn 4.5s ease-in-out infinite;
+}
+
+.pet-animate .pet-cat-zzz {
+  animation: pet-cat-zzz 3.6s ease-in-out infinite;
+}
+
+.pet-animate .pet-bunny-ear {
+  transform-origin: 35px 19px;
+  animation: pet-bunny-ear 2.7s var(--ease-ui) infinite;
+}
+
+.pet-animate.pet-koala-sway,
+.pet-animate .pet-koala-sway {
+  transform-origin: 32px 46px;
+  animation: pet-koala-sway 4.2s ease-in-out infinite;
+}
+
+.pet-animate .pet-panda-wave {
+  transform-origin: 20px 35px;
+  animation: pet-panda-wave 2.6s ease-in-out infinite;
+}
+
+.pet-animate .pet-duck-flap {
+  transform-origin: 32px 34px;
+  animation: pet-duck-flap 2.3s ease-in-out infinite;
+}
+
+.pet-animate .pet-frog-puff {
+  transform-origin: 32px 36px;
+  animation: pet-frog-puff 3.1s ease-in-out infinite;
+}
+
+.pet-animate .pet-hedgehog-poke {
+  transform-origin: 25px 28px;
+  animation: pet-hedgehog-poke 3s ease-in-out infinite;
+}
+
+.pet-animate .pet-squirrel-flick {
+  transform-origin: 42px 39px;
+  animation: pet-squirrel-flick 2.8s ease-in-out infinite;
+}
+
+.pet-animate .pet-otter-clap {
+  transform-origin: 31px 35px;
+  animation: pet-otter-clap 2.6s ease-in-out infinite;
+}
+
+.pet-animate .pet-bear-nod {
+  transform-origin: 32px 26px;
+  animation: pet-bear-nod 3.6s ease-in-out infinite;
+}

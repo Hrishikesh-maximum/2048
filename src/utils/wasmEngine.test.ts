@@ -286,6 +286,7 @@ describe('Rust/Wasm Hybrid Engine Parity & Acceleration', () => {
       expect(wasmTight[i].score).toBeCloseTo(tsTight[i].score, 8);
     }
 
+    setWasmEngineEnabled(true);
     const badMove = moveBoard(startTiles, 'DOWN', 4, 'progressive');
     const mistakes = analyzeTopMistakes(
       serializeTiles(startTiles),

@@ -222,11 +222,12 @@ export const App: React.FC = () => {
     onMoveCommitted: handleMoveCommitted,
   });
 
+  const companionGameKey = `${playMode}:${playMode === 'daily' ? dailyDate : ''}:${duel?.seed ?? ''}:${gridSize}:${spawnMode}`;
+
   const { reaction: companionReaction, notifyMoveCommitted } = useBoardCompanion({
     enabled: settings.companionEnabled,
     companionId: settings.companionCharacter,
-    gridSize,
-    spawnMode,
+    gameKey: companionGameKey,
     moves: gameState.moves,
     tiles: gameState.tiles,
   });

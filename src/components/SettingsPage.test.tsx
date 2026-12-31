@@ -191,14 +191,14 @@ describe('SettingsPage UI & 18 Themes Integration', () => {
       monoBtn!.click();
     });
 
-    const mochiBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')).find(
-      (b) => b.textContent?.includes('Mochi') && b.textContent?.includes('Fox')
+    const oliveBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')).find(
+      (b) => b.textContent?.includes('Olive') && b.textContent?.includes('Yawns & naps')
     );
-    expect(mochiBtn).toBeTruthy();
+    expect(oliveBtn).toBeTruthy();
     act(() => {
-      mochiBtn!.click();
+      oliveBtn!.click();
     });
-    expect(mochiBtn?.getAttribute('aria-pressed')).toBe('true');
+    expect(oliveBtn?.getAttribute('aria-pressed')).toBe('true');
 
     const companionSwitch = switches().find((s) =>
       s.textContent?.includes('Show Animal Companion')
@@ -212,7 +212,7 @@ describe('SettingsPage UI & 18 Themes Integration', () => {
     const saved = JSON.parse(memoryStorage.getItem('2048_settings') || '{}');
     expect(saved.autoContinue2048).toBe(true);
     expect(saved.tileFont).toBe('mono');
-    expect(saved.companionCharacter).toBe('mochi');
+    expect(saved.companionCharacter).toBe('olive');
     expect(saved.companionEnabled).toBe(false);
 
     const dataTab = Array.from(

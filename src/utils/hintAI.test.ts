@@ -127,7 +127,8 @@ describe('Smart Hint AI', () => {
     ];
     const scored = scoreCandidateMoves(tiles, 4, 'progressive', 4);
     expect(scored[0]?.dir).toBe('UP');
-    const downScore = scored.find((c) => c.dir === 'DOWN')?.score ?? -Infinity;
-    expect(scored[0]!.score).toBeGreaterThan(downScore + 15);
+    const downCandidate = scored.find((c) => c.dir === 'DOWN');
+    expect(downCandidate).toBeDefined();
+    expect(scored[0]!.score).toBeGreaterThan(downCandidate!.score + 15);
   });
 });

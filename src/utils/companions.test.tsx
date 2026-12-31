@@ -9,16 +9,20 @@ import {
 } from './companions';
 import { DEFAULT_SETTINGS, sanitizeSettings } from '../hooks/useSettings';
 import { useBoardCompanion, type MoveCommittedContext } from '../hooks/useBoardCompanion';
+import { BoardCompanion } from '../components/BoardCompanion';
 import type { CompanionId } from '../types/settings';
 import type { Tile } from '../types/game';
 
 describe('Animal Companions & Move Feedback', () => {
-  it('provides 5 uniquely named animal companions and validates IDs cleanly', () => {
-    expect(COMPANIONS).toHaveLength(5);
+  it('provides 12+ uniquely named animal companions with individual characteristic traits', () => {
+    expect(COMPANIONS.length).toBeGreaterThanOrEqual(12);
+    expect(COMPANIONS).toHaveLength(14);
     const names = COMPANIONS.map((c) => c.name);
-    expect(names).toEqual(['Barnaby', 'Mochi', 'Pebble', 'Biscuit', 'Olive']);
+    expect(new Set(names).size).toBe(14);
+    expect(names.slice(0, 5)).toEqual(['Barnaby', 'Mochi', 'Pebble', 'Biscuit', 'Olive']);
     for (const c of COMPANIONS) {
       expect(isValidCompanionId(c.id)).toBe(true);
+      expect(c.trait.length).toBeGreaterThan(2);
     }
     expect(isValidCompanionId('unknown-pet')).toBe(false);
     expect(isValidCompanionId('__proto__')).toBe(false);
@@ -26,11 +30,11 @@ describe('Animal Companions & Move Feedback', () => {
 
   it('sanitizes companion settings with defaults and rejects invalid animal IDs', () => {
     const valid = sanitizeSettings(
-      { companionEnabled: false, companionCharacter: 'mochi' },
+      { companionEnabled: false, companionCharacter: 'maple' },
       DEFAULT_SETTINGS
     );
     expect(valid.companionEnabled).toBe(false);
-    expect(valid.companionCharacter).toBe('mochi');
+    expect(valid.companionCharacter).toBe('maple');
 
     const invalid = sanitizeSettings(
       { companionEnabled: 'yes', companionCharacter: 'dragon' },
@@ -130,7 +134,7 @@ describe('Animal Companions & Move Feedback', () => {
     expect(bad?.message).toContain('Up');
   });
 
-  describe('useBoardCompanion hook throttling & milestone behavior', () => {
+  describe('useBoardCompanion lifecycle & live region rendering', () => {
     let container: HTMLDivElement;
     let root: ReturnType<typeof createRoot> | null = null;
     let latestNotify: ((ctx: MoveCommittedContext) => void) | null = null;
@@ -140,26 +144,34 @@ describe('Animal Companions & Move Feedback', () => {
     function CompanionHookHarness({
       enabled,
       companionId,
+      gameKey,
       moves,
       tiles,
     }: {
       enabled: boolean;
       companionId: CompanionId;
+      gameKey: string;
       moves: number;
       tiles: Tile[];
     }) {
       const { reaction, notifyMoveCommitted } = useBoardCompanion({
         enabled,
         companionId,
-        gridSize: 4,
-        spawnMode: 'progressive',
+        gameKey,
         moves,
         tiles,
       });
       latestNotify = notifyMoveCommitted;
       latestMood = reaction?.mood ?? 'idle';
       latestMessage = reaction?.message ?? '';
-      return null;
+      return (
+        <BoardCompanion
+          companionId={companionId}
+          reaction={reaction}
+          moves={moves}
+          onClose={() => undefined}
+        />
+      );
     }
 
     beforeEach(() => {
@@ -181,7 +193,7 @@ describe('Animal Companions & Move Feedback', () => {
       vi.useRealTimers();
     });
 
-    it('celebrates a new tile milestone cleanly, suppresses routine moves immediately afterward, and hides on disable', async () => {
+    it('clears stored reaction on reset so stale messages cannot reappear on Move 1', async () => {
       const baseTiles: Tile[] = [
         { id: 'a', value: 16, row: 0, col: 0 },
         { id: 'b', value: 16, row: 0, col: 1 },
@@ -192,19 +204,23 @@ describe('Animal Companions & Move Feedback', () => {
           <CompanionHookHarness
             enabled={true}
             companionId="olive"
+            gameKey="standard::4:progressive"
             moves={5}
             tiles={baseTiles}
           />
         );
       });
 
-      expect(latestMood).toBe('idle');
+      const statusEl = container.querySelector('[role="status"]');
+      expect(statusEl).not.toBeNull();
+      expect(statusEl?.getAttribute('aria-atomic')).toBe('true');
 
       await act(async () => {
         root!.render(
           <CompanionHookHarness
             enabled={true}
             companionId="olive"
+            gameKey="standard::4:progressive"
             moves={6}
             tiles={[{ id: 'c', value: 32, row: 0, col: 0 }]}
           />
@@ -228,16 +244,122 @@ describe('Animal Companions & Move Feedback', () => {
       expect(latestMood).toBe('milestone');
       expect(latestMessage).toContain('32');
 
-      // Disabling hides the active reaction immediately
+      // Restart before 6.5s fade timer expires -> reaction clears immediately
       await act(async () => {
         root!.render(
           <CompanionHookHarness
-            enabled={false}
+            enabled={true}
             companionId="olive"
-            moves={6}
-            tiles={[{ id: 'c', value: 32, row: 0, col: 0 }]}
+            gameKey="standard::4:progressive"
+            moves={0}
+            tiles={[{ id: 'n1', value: 2, row: 0, col: 0 }]}
           />
         );
+      });
+      expect(latestMood).toBe('idle');
+
+      // Advancing to move 1 of the new run does NOT resurrect old move 6 reaction
+      await act(async () => {
+        root!.render(
+          <CompanionHookHarness
+            enabled={true}
+            companionId="olive"
+            gameKey="standard::4:progressive"
+            moves={1}
+            tiles={[{ id: 'n2', value: 4, row: 0, col: 0 }]}
+          />
+        );
+      });
+      expect(latestMood).toBe('idle');
+    });
+
+    it('resets peak floor when switching between Standard and Daily games while preserving Undo floor within the same game', async () => {
+      // Standard game already reached 128
+      await act(async () => {
+        root!.render(
+          <CompanionHookHarness
+            enabled={true}
+            companionId="mochi"
+            gameKey="standard::4:progressive"
+            moves={20}
+            tiles={[{ id: 's1', value: 128, row: 0, col: 0 }]}
+          />
+        );
+      });
+
+      // Switch to Daily game with peak 32 and fewer moves (10 < 20)
+      await act(async () => {
+        root!.render(
+          <CompanionHookHarness
+            enabled={true}
+            companionId="mochi"
+            gameKey="daily:2026-12-31:4:progressive"
+            moves={10}
+            tiles={[{ id: 'd1', value: 32, row: 0, col: 0 }]}
+          />
+        );
+      });
+
+      // Creating 64 in Daily MUST celebrate even though Standard had 128
+      await act(async () => {
+        root!.render(
+          <CompanionHookHarness
+            enabled={true}
+            companionId="mochi"
+            gameKey="daily:2026-12-31:4:progressive"
+            moves={11}
+            tiles={[{ id: 'd2', value: 64, row: 0, col: 0 }]}
+          />
+        );
+        latestNotify?.({
+          beforeTiles: [{ id: 'd1', value: 32, row: 0, col: 0 }],
+          direction: 'LEFT',
+          gridSize: 4,
+          spawnMode: 'progressive',
+          blockedCells: [],
+          mergedCount: 1,
+          highestMergedTile: 64,
+          biggestTile: 64,
+          comboStreak: 1,
+          moveNumber: 11,
+          fromAutoPlay: false,
+          isGameOver: false,
+        });
+      });
+
+      expect(latestMood).toBe('milestone');
+      expect(latestMessage).toContain('64');
+
+      // Undo within same Daily game clears stale banner cleanly while keeping peak 64 floor
+      await act(async () => {
+        root!.render(
+          <CompanionHookHarness
+            enabled={true}
+            companionId="mochi"
+            gameKey="daily:2026-12-31:4:progressive"
+            moves={10}
+            tiles={[{ id: 'd1', value: 32, row: 0, col: 0 }]}
+          />
+        );
+      });
+      expect(latestMood).toBe('idle');
+
+      // Re-reaching 64 via Undo cannot re-celebrate 64
+      await act(async () => {
+        latestNotify?.({
+          beforeTiles: [{ id: 'd1', value: 32, row: 0, col: 0 }],
+          direction: 'LEFT',
+          gridSize: 4,
+          spawnMode: 'progressive',
+          blockedCells: [],
+          mergedCount: 1,
+          highestMergedTile: 64,
+          biggestTile: 64,
+          comboStreak: 1,
+          moveNumber: 11,
+          fromAutoPlay: false,
+          isGameOver: false,
+        });
       });
       expect(latestMood).toBe('idle');
     });

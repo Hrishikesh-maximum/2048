@@ -35,8 +35,7 @@ export interface MoveCommittedContext {
 interface UseBoardCompanionOptions {
   enabled: boolean;
   companionId: CompanionId;
-  gridSize: GridSize;
-  spawnMode: SpawnMode;
+  gameKey: string;
   moves: number;
   tiles: Tile[];
 }
@@ -44,8 +43,7 @@ interface UseBoardCompanionOptions {
 interface ScopedReaction {
   reaction: CompanionReaction;
   companionId: CompanionId;
-  gridSize: GridSize;
-  spawnMode: SpawnMode;
+  gameKey: string;
 }
 
 function getPeakTile(tiles: Tile[]): number {
@@ -61,21 +59,44 @@ const REACTION_TTL_MS = 6500;
 export function useBoardCompanion({
   enabled,
   companionId,
-  gridSize,
-  spawnMode,
+  gameKey,
   moves,
   tiles,
 }: UseBoardCompanionOptions) {
   const [scopedReaction, setScopedReaction] = useState<ScopedReaction | null>(null);
+  const [prevTrack, setPrevTrack] = useState({
+    enabled,
+    companionId,
+    gameKey,
+    moves,
+  });
+
+  // Adjust derived reaction synchronously during render on lifecycle invalidation
+  // (reset, undo, disable, character change, or active game switch) so stale
+  // messages can never reappear after their fade timer is cancelled.
+  if (
+    prevTrack.enabled !== enabled ||
+    prevTrack.companionId !== companionId ||
+    prevTrack.gameKey !== gameKey ||
+    (moves === 0 && prevTrack.moves !== 0) ||
+    moves < prevTrack.moves
+  ) {
+    setPrevTrack({ enabled, companionId, gameKey, moves });
+    if (scopedReaction !== null) {
+      setScopedReaction(null);
+    }
+  } else if (prevTrack.moves !== moves) {
+    setPrevTrack({ enabled, companionId, gameKey, moves });
+  }
 
   const celebratedPeakRef = useRef<number>(getPeakTile(tiles));
   const lastReactionMoveRef = useRef<number>(moves);
   const prevMovesRef = useRef<number>(moves);
+  const prevGameKeyRef = useRef<string>(gameKey);
   const latestMovesRef = useRef<number>(moves);
   const latestEnabledRef = useRef<boolean>(enabled);
   const latestCompanionIdRef = useRef<CompanionId>(companionId);
-  const latestGridSizeRef = useRef<GridSize>(gridSize);
-  const latestSpawnModeRef = useRef<SpawnMode>(spawnMode);
+  const latestGameKeyRef = useRef<string>(gameKey);
   const evalAbortRef = useRef<AbortController | null>(null);
   const clearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reactionIdRef = useRef<number>(0);
@@ -84,9 +105,8 @@ export function useBoardCompanion({
     latestMovesRef.current = moves;
     latestEnabledRef.current = enabled;
     latestCompanionIdRef.current = companionId;
-    latestGridSizeRef.current = gridSize;
-    latestSpawnModeRef.current = spawnMode;
-  }, [moves, enabled, companionId, gridSize, spawnMode]);
+    latestGameKeyRef.current = gameKey;
+  }, [moves, enabled, companionId, gameKey]);
 
   const cancelPendingEvaluation = useCallback(() => {
     if (evalAbortRef.current) {
@@ -108,8 +128,7 @@ export function useBoardCompanion({
       message: string,
       moveNumber: number,
       targetCompanion: CompanionId,
-      targetGridSize: GridSize,
-      targetSpawnMode: SpawnMode
+      targetGameKey: string
     ) => {
       clearScheduledFade();
       reactionIdRef.current += 1;
@@ -121,8 +140,7 @@ export function useBoardCompanion({
           moveNumber,
         },
         companionId: targetCompanion,
-        gridSize: targetGridSize,
-        spawnMode: targetSpawnMode,
+        gameKey: targetGameKey,
       };
       setScopedReaction(next);
       clearTimerRef.current = setTimeout(() => {
@@ -135,16 +153,6 @@ export function useBoardCompanion({
     [clearScheduledFade]
   );
 
-  // Reset per-run peak tracker on board mode/size changes
-  useEffect(() => {
-    cancelPendingEvaluation();
-    clearScheduledFade();
-    celebratedPeakRef.current = getPeakTile(tiles);
-    lastReactionMoveRef.current = moves;
-    prevMovesRef.current = moves;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gridSize, spawnMode]);
-
   useEffect(() => {
     if (!enabled) {
       cancelPendingEvaluation();
@@ -153,23 +161,27 @@ export function useBoardCompanion({
   }, [enabled, cancelPendingEvaluation, clearScheduledFade]);
 
   useEffect(() => {
+    cancelPendingEvaluation();
     clearScheduledFade();
-  }, [companionId, clearScheduledFade]);
+  }, [companionId, cancelPendingEvaluation, clearScheduledFade]);
 
   useEffect(() => {
-    if (moves === 0) {
+    const gameChanged = prevGameKeyRef.current !== gameKey;
+    if (gameChanged || moves === 0) {
       cancelPendingEvaluation();
       clearScheduledFade();
       celebratedPeakRef.current = getPeakTile(tiles);
-      lastReactionMoveRef.current = 0;
+      lastReactionMoveRef.current = gameChanged ? moves : 0;
     } else if (moves < prevMovesRef.current) {
-      // Undo reverted moves; keep peak floor so Undo cannot re-trigger the same tile celebration
+      // Undo reverted moves within the same game; retain peak floor so Undo cannot farm milestones
       cancelPendingEvaluation();
+      clearScheduledFade();
       lastReactionMoveRef.current = Math.min(lastReactionMoveRef.current, moves);
       celebratedPeakRef.current = Math.max(celebratedPeakRef.current, getPeakTile(tiles));
     }
+    prevGameKeyRef.current = gameKey;
     prevMovesRef.current = moves;
-  }, [moves, tiles, cancelPendingEvaluation, clearScheduledFade]);
+  }, [gameKey, moves, tiles, cancelPendingEvaluation, clearScheduledFade]);
 
   useEffect(() => {
     return () => {
@@ -180,6 +192,7 @@ export function useBoardCompanion({
 
   const notifyMoveCommitted = useCallback(
     (ctx: MoveCommittedContext) => {
+      const targetGameKey = latestGameKeyRef.current;
       const milestoneFloor = getMilestoneThreshold(ctx.spawnMode);
       const isNewMilestone =
         ctx.biggestTile >= milestoneFloor && ctx.biggestTile > celebratedPeakRef.current;
@@ -195,8 +208,7 @@ export function useBoardCompanion({
             buildMilestoneReactionMessage(activeId, ctx.biggestTile, ctx.moveNumber),
             ctx.moveNumber,
             activeId,
-            ctx.gridSize,
-            ctx.spawnMode
+            targetGameKey
           );
         }
         return;
@@ -235,12 +247,7 @@ export function useBoardCompanion({
             evalAbortRef.current = null;
           }
           if (ctrl.signal.aborted || !latestEnabledRef.current) return;
-          if (
-            latestGridSizeRef.current !== ctx.gridSize ||
-            latestSpawnModeRef.current !== ctx.spawnMode
-          ) {
-            return;
-          }
+          if (latestGameKeyRef.current !== targetGameKey) return;
           if (latestMovesRef.current - ctx.moveNumber > 1) return;
 
           const latestGap = ctx.moveNumber - lastReactionMoveRef.current;
@@ -265,8 +272,7 @@ export function useBoardCompanion({
             verdict.message,
             ctx.moveNumber,
             activeId,
-            ctx.gridSize,
-            ctx.spawnMode
+            targetGameKey
           );
         })
         .catch(() => {
@@ -283,8 +289,7 @@ export function useBoardCompanion({
     moves > 0 &&
     scopedReaction &&
     scopedReaction.companionId === companionId &&
-    scopedReaction.gridSize === gridSize &&
-    scopedReaction.spawnMode === spawnMode
+    scopedReaction.gameKey === gameKey
       ? scopedReaction.reaction
       : null;
 

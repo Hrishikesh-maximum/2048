@@ -70,7 +70,22 @@ const SETTINGS_STRING_ENUMS: Record<string, Set<string>> = {
   tileShape: new Set(['sharp', 'rounded', 'pill']),
   tileFont: new Set(['sans', 'mono', 'serif']),
   tileSkin: new Set(['numbers', 'exponents', 'elements', 'cosmic']),
-  companionCharacter: new Set(['barnaby', 'mochi', 'pebble', 'biscuit', 'olive']),
+  companionCharacter: new Set([
+    'barnaby',
+    'mochi',
+    'pebble',
+    'biscuit',
+    'olive',
+    'pippin',
+    'koa',
+    'nori',
+    'sunny',
+    'clover',
+    'hazel',
+    'maple',
+    'miso',
+    'bramble',
+  ]),
 };
 
 const MAX_EXTRA_BEST_KEYS = 40;

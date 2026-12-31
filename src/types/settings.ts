@@ -24,7 +24,21 @@ export type TileShape = 'rounded' | 'sharp' | 'pill';
 export type TileFont = 'sans' | 'mono' | 'serif';
 export type TileSkin = 'numbers' | 'exponents' | 'elements' | 'cosmic';
 export type AutoPlaySpeed = 'normal' | 'fast' | 'turbo';
-export type CompanionId = 'barnaby' | 'mochi' | 'pebble' | 'biscuit' | 'olive';
+export type CompanionId =
+  | 'barnaby'
+  | 'mochi'
+  | 'pebble'
+  | 'biscuit'
+  | 'olive'
+  | 'pippin'
+  | 'koa'
+  | 'nori'
+  | 'sunny'
+  | 'clover'
+  | 'hazel'
+  | 'maple'
+  | 'miso'
+  | 'bramble';
 
 export interface TileSwatch {
   background: string;

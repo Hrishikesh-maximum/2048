@@ -202,14 +202,14 @@ export const VisualsTab: React.FC<VisualsTabProps> = ({
     <div className="surface-subtle p-3.5 rounded-xl space-y-2.5">
       <div>
         <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
-          Choose Companion Animal
+          Choose Companion Animal ({COMPANIONS.length} Characters)
         </p>
         <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
-          Pick which buddy watches above the board and shares tips.
+          Each buddy sits on top of the board with its own animated behavior.
         </p>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
         {COMPANIONS.map((companion) => {
           const isSelected = settings.companionCharacter === companion.id;
           return (
@@ -218,7 +218,7 @@ export const VisualsTab: React.FC<VisualsTabProps> = ({
               type="button"
               onClick={() => onUpdateSetting('companionCharacter', companion.id)}
               aria-pressed={isSelected}
-              className="flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all min-h-[44px]"
+              className="flex items-center gap-2.5 p-2 rounded-xl border text-left transition-all min-h-[44px]"
               style={{
                 backgroundColor: isSelected ? 'var(--accent-soft)' : 'var(--surface-card)',
                 borderColor: isSelected ? 'var(--accent)' : 'var(--border-hairline)',
@@ -226,13 +226,18 @@ export const VisualsTab: React.FC<VisualsTabProps> = ({
               }}
             >
               <span
-                className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 border"
+                className="w-11 h-10 rounded-lg flex items-end justify-center shrink-0 border overflow-visible"
                 style={{
                   backgroundColor: 'var(--surface-raised)',
                   borderColor: 'var(--border-hairline)',
                 }}
               >
-                <AnimalAvatar id={companion.id} size={28} />
+                <AnimalAvatar
+                  id={companion.id}
+                  width={42}
+                  height={34}
+                  animate={settings.animationsEnabled && isSelected}
+                />
               </span>
               <span className="min-w-0">
                 <span
@@ -245,7 +250,7 @@ export const VisualsTab: React.FC<VisualsTabProps> = ({
                   className="block text-xs truncate mt-0.5"
                   style={{ color: 'var(--text-muted)' }}
                 >
-                  {companion.species} · {companion.role}
+                  {companion.species} · {companion.trait}
                 </span>
               </span>
             </button>
