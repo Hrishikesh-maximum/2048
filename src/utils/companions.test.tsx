@@ -1,6 +1,7 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import * as aiWorkerClient from './aiWorkerClient';
 import {
   COMPANIONS,
   buildMilestoneReactionMessage,
@@ -454,14 +455,23 @@ describe('Animal Companions & Move Feedback', () => {
       expect(latestMood).toBe('good');
       expect(latestMessage).toContain('Lead flipped');
 
-      // 3. AnimalAvatar renders paw fallback cleanly when sprite sheet probe fails to load
+      // 3. AnimalAvatar renders paw fallback cleanly when sprite sheet probe fails to load,
+      //    clears failedId when a later probe succeeds via onload, and cleans up on unmount
       const origImage = globalThis.Image;
-      let latestProbe: { onerror: (() => void) | null } | null = null;
+      const probes: Array<{
+        onload: (() => void) | null;
+        onerror: (() => void) | null;
+        src: string;
+      }> = [];
       vi.stubGlobal(
         'Image',
         function MockProbeImage() {
-          const probe = { onerror: null as (() => void) | null, src: '' };
-          latestProbe = probe;
+          const probe = {
+            onload: null as (() => void) | null,
+            onerror: null as (() => void) | null,
+            src: '',
+          };
+          probes.push(probe);
           return probe;
         } as unknown as typeof Image
       );
@@ -469,14 +479,192 @@ describe('Animal Companions & Move Feedback', () => {
         await act(async () => {
           root!.render(<AnimalAvatar id="barnaby" />);
         });
-        expect(latestProbe).not.toBeNull();
+        expect(probes).toHaveLength(1);
         await act(async () => {
-          latestProbe?.onerror?.();
+          probes[0]?.onerror?.();
         });
         expect(container.textContent).toContain('🐾');
+
+        // Switch to a different companion whose probe succeeds -> clears failedId
+        await act(async () => {
+          root!.render(<AnimalAvatar id="olive" />);
+        });
+        expect(probes).toHaveLength(2);
+        expect(probes[0]?.onload).toBeNull();
+        expect(probes[0]?.onerror).toBeNull();
+        await act(async () => {
+          probes[1]?.onload?.();
+        });
+        expect(container.textContent).not.toContain('🐾');
+
+        // Switching back to barnaby does not show stale fallback while probing
+        await act(async () => {
+          root!.render(<AnimalAvatar id="barnaby" />);
+        });
+        expect(container.textContent).not.toContain('🐾');
+
+        // Unmount cleans up both onload and onerror handlers
+        await act(async () => {
+          root!.unmount();
+        });
+        root = null;
+        expect(probes[2]?.onload).toBeNull();
+        expect(probes[2]?.onerror).toBeNull();
       } finally {
         vi.stubGlobal('Image', origImage);
       }
+    });
+
+    it('cancels in-flight move evaluation before showing Blitz crunch and Duel lead-flip reactions', async () => {
+      let resolveEval!: (candidates: Array<{ dir: 'LEFT' | 'RIGHT'; score: number }>) => void;
+      let capturedSignal: AbortSignal | undefined;
+      vi.spyOn(aiWorkerClient, 'scoreCandidateMovesAsync').mockImplementation(
+        (_tiles, _size, _mode, _blocked, signal) => {
+          capturedSignal = signal;
+          return new Promise((resolve) => {
+            resolveEval = resolve;
+          });
+        }
+      );
+
+      // 1. Start in Blitz with >15s at move 1, then advance to move 6 so cooldown is satisfied
+      await act(async () => {
+        root!.render(
+          <CompanionHookHarness
+            enabled={true}
+            companionId="sunny"
+            gameKey="standard::4:blitz"
+            moves={1}
+            tiles={[{ id: 't1', value: 16, row: 0, col: 0 }]}
+            isBlitz={true}
+            blitzSeconds={30}
+          />
+        );
+      });
+      await act(async () => {
+        root!.render(
+          <CompanionHookHarness
+            enabled={true}
+            companionId="sunny"
+            gameKey="standard::4:blitz"
+            moves={6}
+            tiles={[{ id: 't1', value: 16, row: 0, col: 0 }]}
+            isBlitz={true}
+            blitzSeconds={30}
+          />
+        );
+      });
+      await act(async () => {
+        latestNotify?.({
+          beforeTiles: [{ id: 't1', value: 16, row: 0, col: 0 }],
+          direction: 'LEFT',
+          gridSize: 4,
+          spawnMode: 'blitz',
+          blockedCells: [],
+          mergedCount: 0,
+          highestMergedTile: 0,
+          biggestTile: 16,
+          comboStreak: 0,
+          moveNumber: 6,
+          fromAutoPlay: false,
+          isGameOver: false,
+        });
+      });
+      expect(capturedSignal?.aborted).toBe(false);
+
+      // Blitz crunch arrives -> aborts in-flight evaluation and shows crunch message
+      await act(async () => {
+        root!.render(
+          <CompanionHookHarness
+            enabled={true}
+            companionId="sunny"
+            gameKey="standard::4:blitz"
+            moves={6}
+            tiles={[{ id: 't1', value: 16, row: 0, col: 0 }]}
+            isBlitz={true}
+            blitzSeconds={12}
+          />
+        );
+      });
+      expect(capturedSignal?.aborted).toBe(true);
+      expect(latestMessage).toContain('12s left in Blitz');
+
+      // Resolving the stale evaluation must not overwrite Blitz crunch
+      await act(async () => {
+        resolveEval([
+          { dir: 'LEFT', score: 10 },
+          { dir: 'RIGHT', score: 90 },
+        ]);
+        await Promise.resolve();
+      });
+      expect(latestMessage).toContain('12s left in Blitz');
+
+      // 2. Duel lead-flip also aborts an in-flight evaluation
+      await act(async () => {
+        root!.render(
+          <CompanionHookHarness
+            enabled={true}
+            companionId="koa"
+            gameKey="duel::DUEL-2:4:progressive"
+            moves={1}
+            tiles={[{ id: 'd1', value: 32, row: 0, col: 0 }]}
+            duelScoreDelta={-50}
+          />
+        );
+      });
+      await act(async () => {
+        root!.render(
+          <CompanionHookHarness
+            enabled={true}
+            companionId="koa"
+            gameKey="duel::DUEL-2:4:progressive"
+            moves={12}
+            tiles={[{ id: 'd1', value: 32, row: 0, col: 0 }]}
+            duelScoreDelta={-50}
+          />
+        );
+      });
+      await act(async () => {
+        latestNotify?.({
+          beforeTiles: [{ id: 'd1', value: 32, row: 0, col: 0 }],
+          direction: 'LEFT',
+          gridSize: 4,
+          spawnMode: 'progressive',
+          blockedCells: [],
+          mergedCount: 0,
+          highestMergedTile: 0,
+          biggestTile: 32,
+          comboStreak: 0,
+          moveNumber: 12,
+          fromAutoPlay: false,
+          isGameOver: false,
+        });
+      });
+      expect(capturedSignal?.aborted).toBe(false);
+
+      await act(async () => {
+        root!.render(
+          <CompanionHookHarness
+            enabled={true}
+            companionId="koa"
+            gameKey="duel::DUEL-2:4:progressive"
+            moves={12}
+            tiles={[{ id: 'd1', value: 32, row: 0, col: 0 }]}
+            duelScoreDelta={150}
+          />
+        );
+      });
+      expect(capturedSignal?.aborted).toBe(true);
+      expect(latestMessage).toContain('Lead flipped');
+
+      await act(async () => {
+        resolveEval([
+          { dir: 'LEFT', score: 10 },
+          { dir: 'RIGHT', score: 90 },
+        ]);
+        await Promise.resolve();
+      });
+      expect(latestMessage).toContain('Lead flipped');
     });
   });
 });

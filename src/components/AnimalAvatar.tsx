@@ -26,12 +26,16 @@ export const AnimalAvatar: React.FC<AnimalAvatarProps> = ({
     if (typeof Image !== 'function') return;
     let active = true;
     const probe = new Image();
+    probe.onload = () => {
+      if (active) setFailedId(null);
+    };
     probe.onerror = () => {
       if (active) setFailedId(id);
     };
     probe.src = `/pets/${id}.png`;
     return () => {
       active = false;
+      probe.onload = null;
       probe.onerror = null;
     };
   }, [id]);

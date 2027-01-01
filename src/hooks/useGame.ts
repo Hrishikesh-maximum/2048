@@ -125,6 +125,16 @@ interface UseGameOptions {
   onMoveCommitted?: (ctx: MoveCommittedContext) => void;
 }
 
+function getActiveDailyStreak(): number {
+  const { streak, lastDate } = loadDailyStreak();
+  if (!lastDate || streak <= 0) return 0;
+  const todayMs = Date.parse(`${getTodayDateKey()}T00:00:00Z`);
+  const lastMs = Date.parse(`${lastDate}T00:00:00Z`);
+  if (!Number.isFinite(todayMs) || !Number.isFinite(lastMs)) return 0;
+  const diffDays = Math.round((todayMs - lastMs) / 86_400_000);
+  return diffDays > 1 ? 0 : streak;
+}
+
 export function useGame({
   soundEnabled,
   soundVolume = 80,
@@ -157,7 +167,7 @@ export function useGame({
   const [comboStreak, setComboStreak] = useState(0);
   const [blitzBonusSec, setBlitzBonusSec] = useState<number | null>(null);
   const [hintState, setHintState] = useState<{ dir: Direction; reason: string } | null>(null);
-  const [dailyStreak, setDailyStreak] = useState<number>(() => loadDailyStreak().streak);
+  const [dailyStreak, setDailyStreak] = useState<number>(() => getActiveDailyStreak());
   const [isAutoPlaying, setIsAutoPlaying] = useState(false);
   const [slidingTiles, setSlidingTiles] = useState<Tile[] | null>(null);
 
@@ -432,8 +442,11 @@ export function useGame({
         }
 
         if (snap.playMode === 'daily') {
-          const updatedStreak = recordDailyParticipation(snap.dailyDate);
-          setDailyStreak(updatedStreak.streak);
+          const currentDaily = loadDailyStreak();
+          if (!currentDaily.lastDate || snap.dailyDate >= currentDaily.lastDate) {
+            recordDailyParticipation(snap.dailyDate);
+            setDailyStreak(getActiveDailyStreak());
+          }
         }
 
         if (snap.playMode !== 'duel') {

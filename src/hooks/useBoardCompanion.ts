@@ -226,6 +226,7 @@ export function useBoardCompanion({
     }
     if (isBlitz && !blitzWarnedRef.current && blitzSeconds > 0 && blitzSeconds <= 15) {
       blitzWarnedRef.current = true;
+      cancelPendingEvaluation();
       const ctxReply = buildContextReaction(companionId, {
         kind: 'blitz-crunch',
         secondsLeft: blitzSeconds,
@@ -255,6 +256,7 @@ export function useBoardCompanion({
     if (duelScoreDelta === 0) return;
     const nowAhead = duelScoreDelta > 0;
     if (prevDuelAheadRef.current !== null && prevDuelAheadRef.current !== nowAhead) {
+      cancelPendingEvaluation();
       const ctxReply = buildContextReaction(companionId, {
         kind: 'duel-overtake',
         ahead: nowAhead,
@@ -262,7 +264,16 @@ export function useBoardCompanion({
       showReaction(ctxReply.mood, ctxReply.message, moves, companionId, gameKey);
     }
     prevDuelAheadRef.current = nowAhead;
-  }, [enabled, moves, duelScoreDelta, isGameOver, companionId, gameKey, showReaction]);
+  }, [
+    enabled,
+    moves,
+    duelScoreDelta,
+    isGameOver,
+    companionId,
+    gameKey,
+    cancelPendingEvaluation,
+    showReaction,
+  ]);
 
   const notifyMoveCommitted = useCallback(
     (ctx: MoveCommittedContext) => {

@@ -786,4 +786,68 @@ describe('useGame Blitz, Undo, Expiry, Elapsed Time & Power-Up Guards', () => {
     expect(h.get().gameState.moves).toBeGreaterThanOrEqual(1);
     expect(h.get().dailyStreak).toBeGreaterThanOrEqual(1);
   });
+
+  it('expires broken Daily streaks older than yesterday UTC and prevents older Daily boards from overwriting newer participation', async () => {
+    vi.setSystemTime(new Date('2027-01-10T12:00:00Z'));
+
+    // 1. Streak from 3 days ago (2027-01-07) is expired on mount -> 0
+    localStorage.setItem(
+      '2048_daily_streak',
+      JSON.stringify({ streak: 5, lastDate: '2027-01-07' })
+    );
+    const expiredHarness = setupHookHarness();
+    cleanups.push(expiredHarness.cleanup);
+    expect(expiredHarness.get().dailyStreak).toBe(0);
+
+    // 2. Streak from yesterday (2027-01-09) is still active -> preserved
+    localStorage.setItem(
+      '2048_daily_streak',
+      JSON.stringify({ streak: 4, lastDate: '2027-01-09' })
+    );
+    const activeHarness = setupHookHarness();
+    cleanups.push(activeHarness.cleanup);
+    expect(activeHarness.get().dailyStreak).toBe(4);
+
+    // 3. Older saved Daily board (2027-01-08) must not overwrite newer participation (2027-01-10)
+    localStorage.setItem('2048_play_mode', 'daily');
+    localStorage.setItem('2048_grid_size', '4');
+    localStorage.setItem('2048_spawn_mode', 'progressive');
+    localStorage.setItem(
+      '2048_daily_streak',
+      JSON.stringify({ streak: 6, lastDate: '2027-01-10' })
+    );
+    localStorage.setItem(
+      '2048_daily_state_4_progressive',
+      JSON.stringify({
+        tiles: [
+          { id: 'd1', value: 2, row: 0, col: 0 },
+          { id: 'd2', value: 2, row: 0, col: 1 },
+        ],
+        score: 0,
+        moves: 0,
+        isGameOver: false,
+        hasWon: false,
+        hasContinued: false,
+        history: [],
+        dailyDate: '2027-01-08',
+      })
+    );
+
+    const staleBoardHarness = setupHookHarness();
+    cleanups.push(staleBoardHarness.cleanup);
+    expect(staleBoardHarness.get().dailyStreak).toBe(6);
+
+    act(() => {
+      staleBoardHarness.get().handleMove('LEFT');
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(150);
+    });
+
+    expect(staleBoardHarness.get().dailyStreak).toBe(6);
+    expect(JSON.parse(localStorage.getItem('2048_daily_streak')!)).toEqual({
+      streak: 6,
+      lastDate: '2027-01-10',
+    });
+  });
 });

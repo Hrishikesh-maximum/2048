@@ -199,11 +199,15 @@ export const Header: React.FC<HeaderProps> = ({
 
   useEffect(() => {
     if (!needsOppHeartbeatTick && !isDaily) return;
+    const immediateId = window.setTimeout(() => setNowMs(Date.now()), 0);
     const id = window.setInterval(
       () => setNowMs(Date.now()),
       needsOppHeartbeatTick ? 5000 : 60_000
     );
-    return () => window.clearInterval(id);
+    return () => {
+      window.clearTimeout(immediateId);
+      window.clearInterval(id);
+    };
   }, [needsOppHeartbeatTick, isDaily]);
 
   const oppIdle = Boolean(
