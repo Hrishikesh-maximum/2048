@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import type { CompanionId } from '../types/settings';
 import { getCompanionBodyType, type CompanionMood } from '../utils/companions';
 
@@ -19,6 +19,23 @@ export const AnimalAvatar: React.FC<AnimalAvatarProps> = ({
   pose = 'idle',
   className = '',
 }) => {
+  const [failedId, setFailedId] = useState<CompanionId | null>(null);
+  const imgFailed = failedId === id;
+
+  useEffect(() => {
+    if (typeof Image !== 'function') return;
+    let active = true;
+    const probe = new Image();
+    probe.onerror = () => {
+      if (active) setFailedId(id);
+    };
+    probe.src = `/pets/${id}.png`;
+    return () => {
+      active = false;
+      probe.onerror = null;
+    };
+  }, [id]);
+
   const bodyType = getCompanionBodyType(id);
 
   let spriteFrameClass = 'pet-sprite-idle-static';
@@ -48,12 +65,26 @@ export const AnimalAvatar: React.FC<AnimalAvatarProps> = ({
       className={wrapperCls}
       style={{ width, height }}
     >
-      <span
-        className={`block w-full h-full pet-sprite-sheet ${spriteFrameClass}`}
-        style={{
-          backgroundImage: `url('/pets/${id}.png')`,
-        }}
-      />
+      {imgFailed ? (
+        <span
+          data-testid={`pet-fallback-${id}`}
+          className="w-full h-full rounded-xl flex items-center justify-center border text-sm font-bold"
+          style={{
+            backgroundColor: 'var(--surface-raised)',
+            borderColor: 'var(--border-hairline)',
+            color: 'var(--accent)',
+          }}
+        >
+          🐾 {id[0]?.toUpperCase()}
+        </span>
+      ) : (
+        <span
+          className={`block w-full h-full pet-sprite-sheet ${spriteFrameClass}`}
+          style={{
+            backgroundImage: `url('/pets/${id}.png')`,
+          }}
+        />
+      )}
       {renderPoseAccent(pose)}
     </span>
   );

@@ -51,7 +51,9 @@ interface SettingsPageProps {
   onResetSettings: () => void;
   onClearLocalScores?: () => void;
   onExportBackup?: () => void;
-  onImportBackup?: (rawJson: string) => { ok: boolean; message: string };
+  onImportBackup?: (
+    rawJson: string
+  ) => Promise<{ ok: boolean; message: string }> | { ok: boolean; message: string };
   onOpenLogin?: () => void;
   onAccountUpdated?: (user: AuthUser, bestScores?: UserBestScores) => void;
   onAccountDeleted?: () => void;
@@ -169,7 +171,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     }
     try {
       const text = await file.text();
-      const result = onImportBackup(text);
+      const result = await onImportBackup(text);
       if (result.ok) {
         setStatusMessage(result.message);
         setTimeout(() => setStatusMessage(null), 3500);

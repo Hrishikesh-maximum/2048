@@ -78,6 +78,8 @@ export interface BestReplayRecord {
 
 export interface DuelChallenge {
   seed: string;
+  round?: number;
+  roundSeed?: string;
   targetScore: number;
   challengerName?: string;
   gridSize: GridSize;
@@ -90,6 +92,7 @@ export interface DuelRoomPlayer {
   score: number;
   biggestTile: number;
   moves: number;
+  wins?: number;
   finished: boolean;
   left?: boolean;
   lastSeen: number;
@@ -97,6 +100,9 @@ export interface DuelRoomPlayer {
 
 export interface DuelRoomSnapshot {
   seed: string;
+  round?: number;
+  roundSeed?: string;
+  lastRoundWinnerId?: string | null;
   gridSize: GridSize;
   spawnMode: SpawnMode;
   status: 'waiting' | 'active' | 'finished';

@@ -691,6 +691,152 @@ describe('/api/scores & /api/stats Security & Validation', () => {
     expect(getRes.getStatus()).toBe(200);
     expect(getRes.getJson().room.players.map((p: { score: number }) => p.score)).toEqual([2480, 1840]);
 
+    // 4b. Even with a higher seq, finished round state cannot regress score or clear finished
+    const regressRes = createMockResponse();
+    await scoresHandler(
+      createDuelPost(
+        {
+          seed: 'APEX-9191',
+          playerId: 'tab_host_001',
+          playerSecret: hostSecret,
+          playerName: 'Alice',
+          gridSize: 4,
+          spawnMode: 'progressive',
+          score: 100,
+          biggestTile: 32,
+          moves: 2,
+          finished: false,
+          seq: 20,
+          action: 'sync',
+        },
+        '198.51.106.10'
+      ),
+      regressRes.res
+    );
+    expect(regressRes.getStatus()).toBe(200);
+    const aliceAfterRegress = regressRes.getJson().room.players.find(
+      (p: { id: string }) => p.id === 'tab_host_001'
+    );
+    expect(aliceAfterRegress.score).toBe(2480);
+    expect(aliceAfterRegress.finished).toBe(true);
+
+    // 4c. Idempotent Rematch awards win to Round 1 leader (Alice), resets boards to Round 2
+    const rematchRes = createMockResponse();
+    await scoresHandler(
+      createDuelPost(
+        {
+          seed: 'APEX-9191',
+          playerId: 'tab_host_001',
+          playerSecret: hostSecret,
+          playerName: 'Alice',
+          gridSize: 4,
+          spawnMode: 'progressive',
+          score: 0,
+          biggestTile: 2,
+          moves: 0,
+          finished: false,
+          seq: 21,
+          action: 'rematch',
+          expectedRound: 1,
+        },
+        '198.51.106.10'
+      ),
+      rematchRes.res
+    );
+    expect(rematchRes.getStatus()).toBe(200);
+    expect(rematchRes.getJson().room.round).toBe(2);
+    expect(rematchRes.getJson().room.roundSeed).toBe('APEX-9191-R2');
+    expect(rematchRes.getJson().room.lastRoundWinnerId).toBe('tab_host_001');
+    expect(rematchRes.getJson().room.status).toBe('active');
+    const aliceR2 = rematchRes.getJson().room.players.find(
+      (p: { id: string }) => p.id === 'tab_host_001'
+    );
+    expect(aliceR2.wins).toBe(1);
+    expect(aliceR2.score).toBe(0);
+    expect(aliceR2.finished).toBe(false);
+
+    // Duplicate rematch click with expectedRound: 1 does not double-increment round or wins
+    const dupRematchRes = createMockResponse();
+    await scoresHandler(
+      createDuelPost(
+        {
+          seed: 'APEX-9191',
+          playerId: 'tab_guest_002',
+          playerSecret: guestSecret,
+          playerName: 'Bob',
+          gridSize: 4,
+          spawnMode: 'progressive',
+          score: 0,
+          biggestTile: 2,
+          moves: 0,
+          finished: false,
+          seq: 3,
+          action: 'rematch',
+          expectedRound: 1,
+        },
+        '198.51.106.11'
+      ),
+      dupRematchRes.res
+    );
+    expect(dupRematchRes.getStatus()).toBe(200);
+    expect(dupRematchRes.getJson().room.round).toBe(2);
+    expect(
+      dupRematchRes.getJson().room.players.find((p: { id: string }) => p.id === 'tab_host_001').wins
+    ).toBe(1);
+
+    // 4d. Quick Match auto-pairs two players looking for matching 5x5 blitz room
+    const qm1Res = createMockResponse();
+    await scoresHandler(
+      createDuelPost(
+        {
+          seed: 'QUICK-MATCH',
+          playerId: 'qm_player_1',
+          playerSecret: 'sec_qm_player_1_abcd',
+          playerName: 'Quick1',
+          gridSize: 5,
+          spawnMode: 'blitz',
+          score: 0,
+          biggestTile: 2,
+          moves: 0,
+          finished: false,
+          seq: 1,
+          action: 'quickmatch',
+        },
+        '198.51.106.14'
+      ),
+      qm1Res.res
+    );
+    expect(qm1Res.getStatus()).toBe(200);
+    const qmSeed = qm1Res.getJson().room.seed;
+    expect(qmSeed).toMatch(/^QM-/);
+    expect(qm1Res.getJson().room.status).toBe('waiting');
+
+    const qm2Res = createMockResponse();
+    await scoresHandler(
+      createDuelPost(
+        {
+          seed: 'QUICK-MATCH',
+          playerId: 'qm_player_2',
+          playerSecret: 'sec_qm_player_2_efgh',
+          playerName: 'Quick2',
+          gridSize: 5,
+          spawnMode: 'blitz',
+          score: 0,
+          biggestTile: 2,
+          moves: 0,
+          finished: false,
+          seq: 1,
+          action: 'quickmatch',
+        },
+        '198.51.106.15'
+      ),
+      qm2Res.res
+    );
+    expect(qm2Res.getStatus()).toBe(200);
+    expect(qm2Res.getJson().room.seed).toBe(qmSeed);
+    expect(qm2Res.getJson().room.status).toBe('active');
+    expect(qm2Res.getJson().room.players).toHaveLength(2);
+
     // 5. Leaving a waiting room clears the single host slot so room goes back to empty waiting state
     const waitJoinRes = createMockResponse();
     await scoresHandler(

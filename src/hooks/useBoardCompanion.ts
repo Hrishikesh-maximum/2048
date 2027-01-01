@@ -9,6 +9,7 @@ import type {
 import type { CompanionId } from '../types/settings';
 import { scoreCandidateMovesAsync } from '../utils/aiWorkerClient';
 import {
+  buildContextReaction,
   buildMilestoneReactionMessage,
   COMPANION_COOLDOWN_MOVES,
   COMPANION_COMBO_COOLDOWN_MOVES,
@@ -38,6 +39,11 @@ interface UseBoardCompanionOptions {
   gameKey: string;
   moves: number;
   tiles: Tile[];
+  isBlitz?: boolean;
+  blitzSeconds?: number;
+  isGameOver?: boolean;
+  duelScoreDelta?: number | null;
+  isDuelWon?: boolean;
 }
 
 interface ScopedReaction {
@@ -62,6 +68,11 @@ export function useBoardCompanion({
   gameKey,
   moves,
   tiles,
+  isBlitz = false,
+  blitzSeconds = 0,
+  isGameOver = false,
+  duelScoreDelta = null,
+  isDuelWon = false,
 }: UseBoardCompanionOptions) {
   const [scopedReaction, setScopedReaction] = useState<ScopedReaction | null>(null);
   const [prevTrack, setPrevTrack] = useState({
@@ -93,6 +104,9 @@ export function useBoardCompanion({
   const lastReactionMoveRef = useRef<number>(moves);
   const prevMovesRef = useRef<number>(moves);
   const prevGameKeyRef = useRef<string>(gameKey);
+  const blitzWarnedRef = useRef<boolean>(false);
+  const gameOverNotifiedRef = useRef<boolean>(false);
+  const prevDuelAheadRef = useRef<boolean | null>(null);
   const latestMovesRef = useRef<number>(moves);
   const latestEnabledRef = useRef<boolean>(enabled);
   const latestCompanionIdRef = useRef<CompanionId>(companionId);
@@ -172,6 +186,9 @@ export function useBoardCompanion({
       clearScheduledFade();
       celebratedPeakRef.current = getPeakTile(tiles);
       lastReactionMoveRef.current = gameChanged ? moves : 0;
+      blitzWarnedRef.current = false;
+      gameOverNotifiedRef.current = false;
+      prevDuelAheadRef.current = null;
     } else if (moves < prevMovesRef.current) {
       // Undo reverted moves within the same game; retain peak floor so Undo cannot farm milestones
       cancelPendingEvaluation();
@@ -189,6 +206,63 @@ export function useBoardCompanion({
       clearScheduledFade();
     };
   }, [cancelPendingEvaluation, clearScheduledFade]);
+
+  useEffect(() => {
+    if (!enabled || moves === 0) return;
+    if (isGameOver && !gameOverNotifiedRef.current) {
+      gameOverNotifiedRef.current = true;
+      cancelPendingEvaluation();
+      const ctxReply = buildContextReaction(
+        companionId,
+        duelScoreDelta !== null
+          ? { kind: 'duel-finish', won: isDuelWon }
+          : { kind: 'game-over', biggestTile: getPeakTile(tiles) }
+      );
+      showReaction(ctxReply.mood, ctxReply.message, moves, companionId, gameKey);
+      return;
+    }
+    if (!isGameOver) {
+      gameOverNotifiedRef.current = false;
+    }
+    if (isBlitz && !blitzWarnedRef.current && blitzSeconds > 0 && blitzSeconds <= 15) {
+      blitzWarnedRef.current = true;
+      const ctxReply = buildContextReaction(companionId, {
+        kind: 'blitz-crunch',
+        secondsLeft: blitzSeconds,
+      });
+      showReaction(ctxReply.mood, ctxReply.message, moves, companionId, gameKey);
+    }
+  }, [
+    enabled,
+    moves,
+    isGameOver,
+    isDuelWon,
+    duelScoreDelta,
+    isBlitz,
+    blitzSeconds,
+    companionId,
+    gameKey,
+    tiles,
+    cancelPendingEvaluation,
+    showReaction,
+  ]);
+
+  useEffect(() => {
+    if (!enabled || moves < 3 || duelScoreDelta === null || isGameOver) {
+      if (duelScoreDelta === null) prevDuelAheadRef.current = null;
+      return;
+    }
+    if (duelScoreDelta === 0) return;
+    const nowAhead = duelScoreDelta > 0;
+    if (prevDuelAheadRef.current !== null && prevDuelAheadRef.current !== nowAhead) {
+      const ctxReply = buildContextReaction(companionId, {
+        kind: 'duel-overtake',
+        ahead: nowAhead,
+      });
+      showReaction(ctxReply.mood, ctxReply.message, moves, companionId, gameKey);
+    }
+    prevDuelAheadRef.current = nowAhead;
+  }, [enabled, moves, duelScoreDelta, isGameOver, companionId, gameKey, showReaction]);
 
   const notifyMoveCommitted = useCallback(
     (ctx: MoveCommittedContext) => {
@@ -215,6 +289,23 @@ export function useBoardCompanion({
       }
 
       if (!latestEnabledRef.current || ctx.fromAutoPlay || ctx.isGameOver) {
+        return;
+      }
+
+      if (ctx.comboStreak >= 4 && ctx.moveNumber - lastReactionMoveRef.current >= 2) {
+        lastReactionMoveRef.current = ctx.moveNumber;
+        const activeId = latestCompanionIdRef.current;
+        const comboReply = buildContextReaction(activeId, {
+          kind: 'combo-fever',
+          comboStreak: ctx.comboStreak,
+        });
+        showReaction(
+          comboReply.mood,
+          comboReply.message,
+          ctx.moveNumber,
+          activeId,
+          targetGameKey
+        );
         return;
       }
 

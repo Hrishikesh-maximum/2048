@@ -730,4 +730,60 @@ describe('useGame Blitz, Undo, Expiry, Elapsed Time & Power-Up Guards', () => {
     });
     expect(arcadeHarness.get().gameState.powerUps.hammer).toBe(2);
   });
+
+  it('locks resetGame and requestHint in Duel mode, provides explainable hintReason, and records Daily streak', async () => {
+    const h = setupHookHarness();
+    cleanups.push(h.cleanup);
+
+    // 1. Standard mode explainable hint sets both direction and tactical reason
+    await act(async () => {
+      h.get().requestHint();
+      await vi.dynamicImportSettled();
+      await vi.advanceTimersByTimeAsync(150);
+    });
+    expect(h.get().hintDirection).not.toBeNull();
+    expect(h.get().hintReason).toBeTruthy();
+
+    // 2. Duel fair-play locks resetGame and requestHint
+    act(() => {
+      h.get().startDuel({
+        seed: 'LOCK-1111',
+        targetScore: 0,
+        gridSize: 4,
+        spawnMode: 'progressive',
+      });
+    });
+    expect(h.get().playMode).toBe('duel');
+    const initialTileIds = h.get().gameState.tiles.map((t) => t.id);
+
+    await act(async () => {
+      h.get().requestHint();
+      await vi.dynamicImportSettled();
+      await vi.advanceTimersByTimeAsync(150);
+    });
+    expect(h.get().hintDirection).toBeNull();
+    expect(h.get().hintReason).toBeNull();
+
+    act(() => {
+      h.get().resetGame();
+    });
+    expect(h.get().gameState.tiles.map((t) => t.id)).toEqual(initialTileIds);
+
+    // 3. Committing a Daily mode move increments dailyStreak on first participation
+    act(() => {
+      h.get().toggleDailyChallenge();
+    });
+    expect(h.get().playMode).toBe('daily');
+    for (const dir of ['LEFT', 'UP', 'RIGHT', 'DOWN'] as const) {
+      act(() => {
+        h.get().handleMove(dir);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(150);
+      });
+      if (h.get().gameState.moves > 0) break;
+    }
+    expect(h.get().gameState.moves).toBeGreaterThanOrEqual(1);
+    expect(h.get().dailyStreak).toBeGreaterThanOrEqual(1);
+  });
 });

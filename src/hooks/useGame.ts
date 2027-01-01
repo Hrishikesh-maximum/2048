@@ -45,6 +45,8 @@ import {
   loadInitialGridSize,
   loadInitialSpawnMode,
   persistGameSnapshot,
+  loadDailyStreak,
+  recordDailyParticipation,
 } from '../utils/gameStorage';
 
 type ConfettiRunner = ((options?: Record<string, unknown>) => unknown) & {
@@ -154,7 +156,8 @@ export function useGame({
   const [scorePopups, setScorePopups] = useState<ScorePopup[]>([]);
   const [comboStreak, setComboStreak] = useState(0);
   const [blitzBonusSec, setBlitzBonusSec] = useState<number | null>(null);
-  const [hintDirection, setHintDirection] = useState<Direction | null>(null);
+  const [hintState, setHintState] = useState<{ dir: Direction; reason: string } | null>(null);
+  const [dailyStreak, setDailyStreak] = useState<number>(() => loadDailyStreak().streak);
   const [isAutoPlaying, setIsAutoPlaying] = useState(false);
   const [slidingTiles, setSlidingTiles] = useState<Tile[] | null>(null);
 
@@ -263,7 +266,7 @@ export function useGame({
         return;
       }
 
-      setHintDirection(null);
+      setHintState(null);
       resetPowerUpSelection();
       isMovingRef.current = true;
       setSlidingTiles(result.tiles);
@@ -426,6 +429,11 @@ export function useGame({
               ownerUserId: runOwnerUserId,
             })
           );
+        }
+
+        if (snap.playMode === 'daily') {
+          const updatedStreak = recordDailyParticipation(snap.dailyDate);
+          setDailyStreak(updatedStreak.streak);
         }
 
         if (snap.playMode !== 'duel') {
@@ -607,7 +615,7 @@ export function useGame({
     }
     clearPendingMove();
     setIsAutoPlaying(false);
-    setHintDirection(null);
+    setHintState(null);
     resetPowerUpSelection();
     setBlitzBonusSec(null);
     soundManager.playClick();
@@ -621,16 +629,19 @@ export function useGame({
   ]);
 
   const resetGame = useCallback(() => {
+    if (gameState.playMode === 'duel') {
+      return;
+    }
     clearPendingMove();
     setIsAutoPlaying(false);
     setComboStreak(0);
     comboStreakRef.current = 0;
-    setHintDirection(null);
+    setHintState(null);
     resetPowerUpSelection();
     setBlitzBonusSec(null);
     soundManager.playClick();
 
-    if (!gameState.isGameOver && gameState.moves > 0 && gameState.playMode !== 'duel') {
+    if (!gameState.isGameOver && gameState.moves > 0) {
       const biggestTile = gameState.tiles.reduce((max, t) => Math.max(max, t.value), 1);
       onGameOverOrReset?.(
         gameState.gridSize,
@@ -702,7 +713,7 @@ export function useGame({
       setIsAutoPlaying(false);
       setComboStreak(0);
       comboStreakRef.current = 0;
-      setHintDirection(null);
+      setHintState(null);
       resetPowerUpSelection();
       soundManager.playClick();
       setGameState(loadGameState(newSize, gameState.spawnMode, 'standard', null));
@@ -718,7 +729,7 @@ export function useGame({
       setIsAutoPlaying(false);
       setComboStreak(0);
       comboStreakRef.current = 0;
-      setHintDirection(null);
+      setHintState(null);
       resetPowerUpSelection();
       soundManager.playClick();
       setGameState(loadGameState(gameState.gridSize, newSpawnMode, 'standard', null));
@@ -732,7 +743,7 @@ export function useGame({
     setIsAutoPlaying(false);
     setComboStreak(0);
     comboStreakRef.current = 0;
-    setHintDirection(null);
+    setHintState(null);
     resetPowerUpSelection();
     soundManager.playClick();
     if (gameState.playMode === 'daily') {
@@ -749,7 +760,7 @@ export function useGame({
       setIsAutoPlaying(false);
       setComboStreak(0);
       comboStreakRef.current = 0;
-      setHintDirection(null);
+      setHintState(null);
       resetPowerUpSelection();
       soundManager.playClick();
       setGameState(loadGameState(duel.gridSize, duel.spawnMode, 'duel', duel));
@@ -763,7 +774,7 @@ export function useGame({
     setIsAutoPlaying(false);
     setComboStreak(0);
     comboStreakRef.current = 0;
-    setHintDirection(null);
+    setHintState(null);
     resetPowerUpSelection();
     soundManager.playClick();
     if (typeof window !== 'undefined' && window.location.search.includes('seed=')) {
@@ -783,6 +794,7 @@ export function useGame({
   const requestHint = useCallback(() => {
     if (isInteractionLockedRef?.current) return;
     const snap = latestSnapshotRef.current;
+    if (snap.playMode === 'duel') return;
     const snapContinued = snap.hasContinued || autoContinue2048;
     if (snap.isGameOver || snap.timeUp || (snap.hasWon && !snapContinued)) return;
     soundManager.playClick();
@@ -798,7 +810,31 @@ export function useGame({
       controller.signal
     ).then((dir) => {
       if (controller.signal.aborted) return;
-      setHintDirection(dir);
+      if (!dir) {
+        setHintState(null);
+        return;
+      }
+      const sim = moveBoard(snap.tiles, dir, snap.gridSize, snap.spawnMode, snap.blockedCells);
+      let reason = 'Clean lane';
+      if (sim.highestMergedTile >= 32) {
+        reason = `Merge ${sim.highestMergedTile}`;
+      } else if (sim.mergedCount >= 2) {
+        reason = `${sim.mergedCount}× merge`;
+      } else {
+        const peakTile = sim.tiles.reduce(
+          (best, t) => (t.value > best.value ? t : best),
+          sim.tiles[0] ?? { value: 0, row: 0, col: 0 }
+        );
+        const atCorner =
+          (peakTile.row === 0 || peakTile.row === snap.gridSize - 1) &&
+          (peakTile.col === 0 || peakTile.col === snap.gridSize - 1);
+        if (atCorner && peakTile.value >= 16) {
+          reason = 'Anchor corner';
+        } else if (sim.tiles.length < snap.tiles.length) {
+          reason = 'Frees space';
+        }
+      }
+      setHintState({ dir, reason });
     });
 
     setGameState((prev) => ({
@@ -881,9 +917,10 @@ export function useGame({
     setIsAutoPlaying(false);
     setComboStreak(0);
     comboStreakRef.current = 0;
-    setHintDirection(null);
+    setHintState(null);
     resetPowerUpSelection();
     clearPersistedGameKeys();
+    setDailyStreak(0);
 
     setGameState((prev) => {
       const dailyDate = getTodayDateKey();
@@ -958,7 +995,9 @@ export function useGame({
     scorePopups,
     comboStreak,
     blitzBonusSec,
-    hintDirection,
+    dailyStreak,
+    hintDirection: hintState?.dir ?? null,
+    hintReason: hintState?.reason ?? null,
     isAutoPlaying,
     activePowerUpTool,
     swapFirstTileId,

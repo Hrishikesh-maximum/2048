@@ -11,6 +11,7 @@ import {
 import { DEFAULT_SETTINGS, sanitizeSettings } from '../hooks/useSettings';
 import { useBoardCompanion, type MoveCommittedContext } from '../hooks/useBoardCompanion';
 import { BoardCompanion } from '../components/BoardCompanion';
+import { AnimalAvatar } from '../components/AnimalAvatar';
 import type { CompanionId } from '../types/settings';
 import type { Tile } from '../types/game';
 
@@ -154,12 +155,22 @@ describe('Animal Companions & Move Feedback', () => {
       gameKey,
       moves,
       tiles,
+      isBlitz = false,
+      blitzSeconds = 0,
+      isGameOver = false,
+      duelScoreDelta = null,
+      isDuelWon = false,
     }: {
       enabled: boolean;
       companionId: CompanionId;
       gameKey: string;
       moves: number;
       tiles: Tile[];
+      isBlitz?: boolean;
+      blitzSeconds?: number;
+      isGameOver?: boolean;
+      duelScoreDelta?: number | null;
+      isDuelWon?: boolean;
     }) {
       const { reaction, notifyMoveCommitted } = useBoardCompanion({
         enabled,
@@ -167,6 +178,11 @@ describe('Animal Companions & Move Feedback', () => {
         gameKey,
         moves,
         tiles,
+        isBlitz,
+        blitzSeconds,
+        isGameOver,
+        duelScoreDelta,
+        isDuelWon,
       });
       latestNotify = notifyMoveCommitted;
       latestMood = reaction?.mood ?? 'idle';
@@ -390,6 +406,77 @@ describe('Animal Companions & Move Feedback', () => {
         });
       });
       expect(latestMood).toBe('idle');
+    });
+
+    it('emits Blitz crunch, Duel lead flip, and Game Over contextual reactions and renders AnimalAvatar offline fallback', async () => {
+      // 1. Blitz <= 15s urgency
+      await act(async () => {
+        root!.render(
+          <CompanionHookHarness
+            enabled={true}
+            companionId="sunny"
+            gameKey="standard::4:blitz"
+            moves={12}
+            tiles={[{ id: 't1', value: 64, row: 0, col: 0 }]}
+            isBlitz={true}
+            blitzSeconds={14}
+          />
+        );
+      });
+      expect(latestMood).toBe('bad');
+      expect(latestMessage).toContain('14s left in Blitz');
+
+      // 2. Duel lead flip from trailing (-100) to leading (+250)
+      await act(async () => {
+        root!.render(
+          <CompanionHookHarness
+            enabled={true}
+            companionId="koa"
+            gameKey="duel::DUEL-1:4:progressive"
+            moves={5}
+            tiles={[{ id: 't2', value: 64, row: 0, col: 0 }]}
+            duelScoreDelta={-100}
+          />
+        );
+      });
+      await act(async () => {
+        root!.render(
+          <CompanionHookHarness
+            enabled={true}
+            companionId="koa"
+            gameKey="duel::DUEL-1:4:progressive"
+            moves={8}
+            tiles={[{ id: 't3', value: 128, row: 0, col: 0 }]}
+            duelScoreDelta={250}
+          />
+        );
+      });
+      expect(latestMood).toBe('good');
+      expect(latestMessage).toContain('Lead flipped');
+
+      // 3. AnimalAvatar renders paw fallback cleanly when sprite sheet probe fails to load
+      const origImage = globalThis.Image;
+      let latestProbe: { onerror: (() => void) | null } | null = null;
+      vi.stubGlobal(
+        'Image',
+        function MockProbeImage() {
+          const probe = { onerror: null as (() => void) | null, src: '' };
+          latestProbe = probe;
+          return probe;
+        } as unknown as typeof Image
+      );
+      try {
+        await act(async () => {
+          root!.render(<AnimalAvatar id="barnaby" />);
+        });
+        expect(latestProbe).not.toBeNull();
+        await act(async () => {
+          latestProbe?.onerror?.();
+        });
+        expect(container.textContent).toContain('🐾');
+      } finally {
+        vi.stubGlobal('Image', origImage);
+      }
     });
   });
 });

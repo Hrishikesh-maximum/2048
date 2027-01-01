@@ -278,12 +278,8 @@ describe('Maze Mode, 5x5 Grid, Blitz & Combo Fever Mechanics', () => {
   });
 
   it('validates backup JSON imports safely and persists Best Run Hall of Fame replays', async () => {
-    const {
-      parseValidatedBackupJson,
-      maybeSaveBestReplay,
-      loadBestReplay,
-      clearBestReplay,
-    } = await import('./backup');
+    const { maybeSaveBestReplay, loadBestReplay, clearBestReplay } = await import('./backup');
+    const { parseValidatedBackupJson } = await import('./backupCodec');
 
     expect(parseValidatedBackupJson('not-valid-json').ok).toBe(false);
     expect(parseValidatedBackupJson('a'.repeat(1_600_000)).ok).toBe(false);
@@ -406,7 +402,7 @@ describe('Maze Mode, 5x5 Grid, Blitz & Combo Fever Mechanics', () => {
   });
 
   it('rejects overly nested backup JSON, invalid replay cells, and strips bidi overrides from duel URLs', async () => {
-    const { parseValidatedBackupJson } = await import('./backup');
+    const { parseValidatedBackupJson } = await import('./backupCodec');
     const { parseDuelFromSearch } = await import('./duel');
 
     // Deep nesting > 8 levels must fail closed instead of leaking raw nested keys
@@ -446,13 +442,15 @@ describe('Maze Mode, 5x5 Grid, Blitz & Combo Fever Mechanics', () => {
   it('bounds saved replays and exported backups under 512 KB serialized limit even with 1500 powerup snapshots', async () => {
     const {
       MAX_BACKUP_SERIALIZED_CHARS,
-      buildBackupPayload,
       clearBestReplay,
       loadBestReplay,
       maybeSaveBestReplay,
+    } = await import('./backup');
+    const {
+      buildBackupPayload,
       parseValidatedBackupJson,
       serializeBackupPayload,
-    } = await import('./backup');
+    } = await import('./backupCodec');
     const { DEFAULT_SETTINGS } = await import('../hooks/useSettings');
 
     const store = new Map<string, string>();
@@ -671,7 +669,7 @@ describe('Maze Mode, 5x5 Grid, Blitz & Combo Fever Mechanics', () => {
   it('roundtrips per-mode stats in backup export/import and parses OAuth query errors safely', async () => {
     const { DEFAULT_SETTINGS } = await import('../hooks/useSettings');
     const { buildBackupPayload, parseValidatedBackupJson, serializeBackupPayload } = await import(
-      './backup'
+      './backupCodec'
     );
     const { parseOAuthQueryError } = await import('./oauthErrors');
 
@@ -705,7 +703,7 @@ describe('Maze Mode, 5x5 Grid, Blitz & Combo Fever Mechanics', () => {
   });
 
   it('sanitizes poisoned backup imports, depth bombs, Duel URL injections, and corrupt localStorage state', async () => {
-    const { parseValidatedBackupJson } = await import('./backup');
+    const { parseValidatedBackupJson } = await import('./backupCodec');
     const { parseDuelFromSearch } = await import('./duel');
     const { loadGameState } = await import('./gameStorage');
 

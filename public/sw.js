@@ -8,6 +8,20 @@ const SHELL_ASSETS = [
   '/icon-192.png',
   '/icon-512.png',
   '/manifest.webmanifest',
+  '/pets/barnaby.png',
+  '/pets/mochi.png',
+  '/pets/pebble.png',
+  '/pets/biscuit.png',
+  '/pets/olive.png',
+  '/pets/pippin.png',
+  '/pets/koa.png',
+  '/pets/nori.png',
+  '/pets/sunny.png',
+  '/pets/clover.png',
+  '/pets/hazel.png',
+  '/pets/maple.png',
+  '/pets/miso.png',
+  '/pets/bramble.png',
 ];
 
 self.addEventListener('install', (event) => {

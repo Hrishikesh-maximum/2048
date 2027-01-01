@@ -33,6 +33,7 @@ interface HeaderProps {
   spawnMode: SpawnMode;
   playMode: PlayMode;
   dailyDate: string;
+  dailyStreak?: number;
   duel: DuelChallenge | null;
   duelRoom?: DuelRoomSnapshot | null;
   duelPlayerId?: string;
@@ -45,8 +46,18 @@ interface HeaderProps {
   onChangeSpawnMode: (mode: SpawnMode) => void;
   onToggleDaily: () => void;
   onChallengeFriend: () => void;
+  onQuickMatch?: () => void;
   onCopyDuelLink?: () => Promise<boolean> | void;
   onExitDuel?: () => void;
+}
+
+function formatUtcResetCountdown(nowMs: number): string {
+  const d = new Date(nowMs);
+  const nextUtcMidnight = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1);
+  const diffMin = Math.max(0, Math.floor((nextUtcMidnight - nowMs) / 60_000));
+  const hrs = Math.floor(diffMin / 60);
+  const mins = diffMin % 60;
+  return `${hrs}h ${String(mins).padStart(2, '0')}m UTC`;
 }
 
 const MODE_OPTIONS: Array<{
@@ -77,6 +88,7 @@ export const Header: React.FC<HeaderProps> = ({
   spawnMode,
   playMode,
   dailyDate,
+  dailyStreak = 0,
   duel,
   duelRoom = null,
   duelPlayerId,
@@ -89,6 +101,7 @@ export const Header: React.FC<HeaderProps> = ({
   onChangeSpawnMode,
   onToggleDaily,
   onChallengeFriend,
+  onQuickMatch,
   onCopyDuelLink,
   onExitDuel,
 }) => {
@@ -170,20 +183,6 @@ export const Header: React.FC<HeaderProps> = ({
   const isDuel = playMode === 'duel' && Boolean(duel);
   const winTarget = getWinTarget(spawnMode);
 
-  const modeLabel = isDaily
-    ? `Daily ${dailyDate.slice(5)}`
-    : isDuel
-    ? 'Duel'
-    : MODE_OPTIONS.find((m) => m.id === spawnMode)?.label ?? 'Modern';
-
-  const activeDescription = isDaily
-    ? `Daily seed ${dailyDate} · Target ${winTarget}`
-    : isDuel && duel
-    ? `Seed ${duel.seed}${duel.challengerName ? ` vs ${duel.challengerName}` : ''}`
-    : spawnMode === 'blitz'
-    ? 'Countdown · 64+ merges add seconds'
-    : `Join matching tiles to reach ${winTarget}`;
-
   const mePlayer =
     isDuel && duelRoom
       ? duelRoom.players.find((p) => p.id === duelPlayerId) ?? null
@@ -192,6 +191,38 @@ export const Header: React.FC<HeaderProps> = ({
     isDuel && duelRoom
       ? duelRoom.players.find((p) => p.id !== duelPlayerId) ?? null
       : null;
+
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const needsOppHeartbeatTick = Boolean(
+    isDuel && oppPlayer && !oppPlayer.finished && !oppPlayer.left
+  );
+
+  useEffect(() => {
+    if (!needsOppHeartbeatTick && !isDaily) return;
+    const id = window.setInterval(
+      () => setNowMs(Date.now()),
+      needsOppHeartbeatTick ? 5000 : 60_000
+    );
+    return () => window.clearInterval(id);
+  }, [needsOppHeartbeatTick, isDaily]);
+
+  const oppIdle = Boolean(
+    oppPlayer && !oppPlayer.finished && !oppPlayer.left && nowMs - oppPlayer.lastSeen > 15_000
+  );
+
+  const modeLabel = isDaily
+    ? `Daily ${dailyDate.slice(5)}`
+    : isDuel
+    ? `Duel R${duelRoom?.round ?? duel?.round ?? 1}`
+    : MODE_OPTIONS.find((m) => m.id === spawnMode)?.label ?? 'Modern';
+
+  const activeDescription = isDaily
+    ? `${dailyStreak && dailyStreak > 0 ? `🔥 ${dailyStreak}d streak · ` : ''}Seed ${dailyDate} · Resets in ${formatUtcResetCountdown(nowMs)}`
+    : isDuel && duel
+    ? `Round ${duelRoom?.round ?? duel.round ?? 1} · Seed ${duel.seed}${duel.challengerName ? ` vs ${duel.challengerName}` : ''}`
+    : spawnMode === 'blitz'
+    ? 'Countdown · 64+ merges add seconds'
+    : `Join matching tiles to reach ${winTarget}`;
 
   const oppScore = oppPlayer ? oppPlayer.score : duel?.targetScore ?? 0;
   const duelDelta = duel ? score - oppScore : 0;
@@ -492,6 +523,44 @@ export const Header: React.FC<HeaderProps> = ({
                         <Check size={13} strokeWidth={2} style={{ color: 'var(--accent)' }} />
                       )}
                     </button>
+
+                    {onQuickMatch && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onQuickMatch();
+                          closeModeMenu(true);
+                        }}
+                        className="mt-2 w-full flex items-center justify-between gap-2 p-2.5 sm:p-2 rounded-xl text-left transition-colors duration-150 cursor-pointer hover:bg-[var(--surface-raised)]"
+                        style={{
+                          backgroundColor: 'var(--surface-subtle)',
+                          border: '1px solid var(--border-hairline)',
+                        }}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Zap
+                            size={15}
+                            strokeWidth={1.6}
+                            className="shrink-0"
+                            style={{ color: 'var(--accent)' }}
+                          />
+                          <div className="min-w-0">
+                            <span
+                              className="text-xs font-semibold block truncate"
+                              style={{ color: 'var(--text-primary)' }}
+                            >
+                              Quick Match
+                            </span>
+                            <p
+                              className="text-[11px] leading-tight truncate"
+                              style={{ color: 'var(--text-muted)' }}
+                            >
+                              Auto-pair into a {gridSize}×{gridSize} Duel room
+                            </p>
+                          </div>
+                        </div>
+                      </button>
+                    )}
                   </div>
               </div>
             </>
@@ -573,7 +642,7 @@ export const Header: React.FC<HeaderProps> = ({
               style={{ color: 'var(--text-primary)' }}
             >
               <Swords size={14} strokeWidth={1.7} style={{ color: 'var(--accent)' }} />
-              <span>2-Player Duel</span>
+              <span>2-Player Duel · R{duelRoom?.round ?? duel.round ?? 1}</span>
               <span
                 className="font-mono text-[11px] font-medium px-1.5 py-0.5 rounded"
                 style={{
@@ -629,9 +698,22 @@ export const Header: React.FC<HeaderProps> = ({
                 >
                   {mePlayer?.name || duelPlayerName || 'You'}
                 </span>
-                {duelFinished && duelDelta > 0 && (
-                  <Trophy size={12} className="shrink-0 text-amber-500" />
-                )}
+                <div className="flex items-center gap-1 shrink-0">
+                  {(mePlayer?.wins ?? 0) > 0 && (
+                    <span
+                      className="px-1 py-0.5 rounded text-[10px] font-bold slashed-zero-nums"
+                      style={{
+                        backgroundColor: 'var(--surface-raised)',
+                        color: 'var(--accent)',
+                      }}
+                    >
+                      W:{mePlayer?.wins}
+                    </span>
+                  )}
+                  {duelFinished && duelDelta > 0 && (
+                    <Trophy size={12} className="shrink-0 text-amber-500" />
+                  )}
+                </div>
               </div>
               <div
                 className="text-base sm:text-lg font-bold slashed-zero-nums leading-tight mt-0.5"
@@ -716,9 +798,22 @@ export const Header: React.FC<HeaderProps> = ({
               }}
             >
               <div className="flex items-center justify-end gap-1">
-                {duelFinished && duelDelta < 0 && (
-                  <Trophy size={12} className="shrink-0 text-amber-500" />
-                )}
+                <div className="flex items-center gap-1 shrink-0">
+                  {duelFinished && duelDelta < 0 && (
+                    <Trophy size={12} className="shrink-0 text-amber-500" />
+                  )}
+                  {(oppPlayer?.wins ?? 0) > 0 && (
+                    <span
+                      className="px-1 py-0.5 rounded text-[10px] font-bold slashed-zero-nums"
+                      style={{
+                        backgroundColor: 'var(--surface-raised)',
+                        color: 'var(--accent)',
+                      }}
+                    >
+                      W:{oppPlayer?.wins}
+                    </span>
+                  )}
+                </div>
                 <span
                   className="font-semibold truncate"
                   style={{ color: oppPlayer ? 'var(--text-primary)' : 'var(--text-muted)' }}
@@ -734,11 +829,17 @@ export const Header: React.FC<HeaderProps> = ({
               </div>
               <div
                 className="text-[11px] slashed-zero-nums truncate mt-0.5"
-                style={{ color: 'var(--text-muted)' }}
+                style={{ color: oppIdle ? 'var(--accent)' : 'var(--text-muted)' }}
               >
                 {oppPlayer
                   ? `Tile ${oppPlayer.biggestTile} · ${oppPlayer.moves}m · ${
-                      oppPlayer.left ? 'Left' : oppPlayer.finished ? 'Done' : 'Live'
+                      oppPlayer.left
+                        ? 'Left'
+                        : oppPlayer.finished
+                          ? 'Done'
+                          : oppIdle
+                            ? 'Idle…'
+                            : 'Live'
                     }`
                   : 'Waiting to join…'}
               </div>

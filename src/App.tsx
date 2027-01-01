@@ -31,12 +31,9 @@ import {
 } from './utils/achievements';
 import {
   applyMergedExtraBests,
-  buildBackupPayload,
   clearBestReplay,
   loadBestReplay,
   maybeSaveBestReplay,
-  parseValidatedBackupJson,
-  serializeBackupPayload,
 } from './utils/backup';
 import { buildDuelShareUrl, generateDuelSeed } from './utils/duel';
 import { parseOAuthQueryError } from './utils/oauthErrors';
@@ -179,6 +176,7 @@ export const App: React.FC = () => {
     spawnMode,
     playMode,
     dailyDate,
+    dailyStreak,
     duel,
     blockedCells,
     bestScore,
@@ -186,6 +184,7 @@ export const App: React.FC = () => {
     comboStreak,
     blitzBonusSec,
     hintDirection,
+    hintReason,
     isAutoPlaying,
     activePowerUpTool,
     swapFirstTileId,
@@ -229,19 +228,7 @@ export const App: React.FC = () => {
     onMoveCommitted: handleMoveCommitted,
   });
 
-  const companionGameKey = `${playMode}:${playMode === 'daily' ? dailyDate : ''}:${duel?.seed ?? ''}:${gridSize}:${spawnMode}`;
-
-  const { reaction: companionReaction, notifyMoveCommitted } = useBoardCompanion({
-    enabled: settings.companionEnabled,
-    companionId: settings.companionCharacter,
-    gameKey: companionGameKey,
-    moves: gameState.moves,
-    tiles: gameState.tiles,
-  });
-
-  useEffect(() => {
-    moveCommittedHandlerRef.current = notifyMoveCommitted;
-  }, [notifyMoveCommitted]);
+  const companionGameKey = `${playMode}:${playMode === 'daily' ? dailyDate : ''}:${duel?.roundSeed || duel?.seed || ''}:${gridSize}:${spawnMode}`;
 
   const activeLeaderboardMode: LeaderboardMode =
     playMode === 'daily' ? 'daily' : spawnMode;
@@ -345,12 +332,32 @@ export const App: React.FC = () => {
     [duel, startDuel]
   );
 
+  const handleDuelRematchStarted = useCallback(
+    (round: number, roundSeed: string) => {
+      if (!duel) return;
+      const nextDuel: DuelChallenge = {
+        ...duel,
+        round,
+        roundSeed,
+      };
+      if (typeof window !== 'undefined') {
+        window.history.replaceState({}, '', buildDuelShareUrl(nextDuel));
+      }
+      isDuelLockedRef.current = false;
+      startDuel(nextDuel);
+      showDuelToast(`Round ${round} started! Seed ${roundSeed}.`);
+    },
+    [duel, startDuel, showDuelToast]
+  );
+
   const {
     duelPlayerId,
     duelRoom,
     isDuelWaiting,
     duelRoomError,
     leaveActiveDuelRoom,
+    triggerDuelRematch,
+    findQuickMatch,
   } = useDuelRoom({
     playMode,
     duel,
@@ -361,8 +368,40 @@ export const App: React.FC = () => {
     isGameEnded: gameState.isGameOver || Boolean(gameState.timeUp),
     onRoomConfigMismatch: handleDuelConfigMismatch,
     onOpponentJoined: handleOpponentJoined,
+    onDuelRematchStarted: handleDuelRematchStarted,
     onErrorToast: showDuelToast,
   });
+
+  const duelOppPlayer =
+    playMode === 'duel' && duelRoom
+      ? duelRoom.players.find((p) => p.id !== duelPlayerId) ?? null
+      : null;
+  const duelScoreDelta =
+    playMode === 'duel' && duelOppPlayer ? gameState.score - duelOppPlayer.score : null;
+  const isDuelWon = Boolean(
+    playMode === 'duel' &&
+      duelRoom &&
+      duelRoom.status === 'finished' &&
+      duelOppPlayer &&
+      gameState.score > duelOppPlayer.score
+  );
+
+  const { reaction: companionReaction, notifyMoveCommitted } = useBoardCompanion({
+    enabled: settings.companionEnabled,
+    companionId: settings.companionCharacter,
+    gameKey: companionGameKey,
+    moves: gameState.moves,
+    tiles: gameState.tiles,
+    isBlitz: spawnMode === 'blitz',
+    blitzSeconds: gameState.timer,
+    isGameOver: gameState.isGameOver,
+    duelScoreDelta,
+    isDuelWon,
+  });
+
+  useEffect(() => {
+    moveCommittedHandlerRef.current = notifyMoveCommitted;
+  }, [notifyMoveCommitted]);
 
   const isDuelLocked = isDuelWaiting || Boolean(duelRoomError);
 
@@ -549,8 +588,32 @@ export const App: React.FC = () => {
     return ok;
   }, [duel, user?.displayName, gridSize, spawnMode, startDuel, showDuelToast]);
 
-  const handleExportBackup = useCallback(() => {
+  const handleQuickMatch = useCallback(async () => {
+    const room = await findQuickMatch(gridSize, spawnMode);
+    if (!room) return;
+    isDuelLockedRef.current = true;
+    const matchedDuel: DuelChallenge = {
+      seed: room.seed,
+      round: room.round ?? 1,
+      roundSeed: room.roundSeed ?? room.seed,
+      targetScore: 0,
+      gridSize: room.gridSize,
+      spawnMode: room.spawnMode,
+    };
+    if (typeof window !== 'undefined') {
+      window.history.replaceState({}, '', buildDuelShareUrl(matchedDuel));
+    }
+    startDuel(matchedDuel);
+    showDuelToast(
+      room.players.length >= 2
+        ? `Matched! Duel room ${room.seed} started.`
+        : `Queued for Quick Match (${room.seed}) — waiting for opponent…`
+    );
+  }, [findQuickMatch, gridSize, spawnMode, startDuel, showDuelToast]);
+
+  const handleExportBackup = useCallback(async () => {
     try {
+      const { buildBackupPayload, serializeBackupPayload } = await import('./utils/backupCodec');
       const payload = buildBackupPayload(
         settings,
         stats,
@@ -574,7 +637,8 @@ export const App: React.FC = () => {
   }, [settings, stats, unlockedAchievements, bestReplay, modeStats]);
 
   const handleImportBackup = useCallback(
-    (rawJson: string): { ok: boolean; message: string } => {
+    async (rawJson: string): Promise<{ ok: boolean; message: string }> => {
+      const { parseValidatedBackupJson } = await import('./utils/backupCodec');
       const parsed = parseValidatedBackupJson(rawJson);
       if ('error' in parsed) {
         return { ok: false, message: parsed.error };
@@ -783,6 +847,7 @@ export const App: React.FC = () => {
             spawnMode={spawnMode}
             playMode={playMode}
             dailyDate={dailyDate}
+            dailyStreak={dailyStreak}
             duel={duel}
             duelRoom={duelRoom}
             duelPlayerId={duelPlayerId}
@@ -801,6 +866,7 @@ export const App: React.FC = () => {
             onChangeSpawnMode={changeSpawnMode}
             onToggleDaily={toggleDailyChallenge}
             onChallengeFriend={handleChallengeFriend}
+            onQuickMatch={handleQuickMatch}
             onCopyDuelLink={handleCopyCurrentDuelLink}
             onExitDuel={handleExitDuel}
           />
@@ -848,6 +914,7 @@ export const App: React.FC = () => {
             blockedCells={blockedCells}
             comboStreak={comboStreak}
             hintDirection={hintDirection}
+            hintReason={hintReason}
             onMove={(dir) => {
               stopAutoPlay();
               handleMove(dir);
@@ -1082,6 +1149,7 @@ export const App: React.FC = () => {
         playMode={playMode}
         duelRoom={duelRoom}
         duelPlayerId={duelPlayerId}
+        onDuelRematch={triggerDuelRematch}
         onExitDuel={handleExitDuel}
         canUndo={canUndo}
         onUndo={undoLastMove}

@@ -115,6 +115,14 @@ export function computeCredentialVersion(
     .slice(0, 22);
 }
 
+/** Keyed SHA-256 HMAC hex digest for ephemeral server slot credentials. */
+export function computeKeyedDigestHex(value: string): string {
+  return crypto
+    .createHmac('sha256', getSessionSecret())
+    .update(value, 'utf8')
+    .digest('hex');
+}
+
 export interface OAuthStatePayload {
   state: string;
   codeVerifier: string;

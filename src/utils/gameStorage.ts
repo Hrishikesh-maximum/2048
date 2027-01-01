@@ -60,7 +60,7 @@ export function getStateKey(
   duel: DuelChallenge | null
 ): string {
   if (playMode === 'daily') return `2048_daily_state_${dailyDate}`;
-  if (playMode === 'duel' && duel) return `2048_duel_state_${duel.seed}`;
+  if (playMode === 'duel' && duel) return `2048_duel_state_${duel.roundSeed || duel.seed}`;
   if (spawnMode === 'progressive') return `2048_game_state_${size}`;
   if (spawnMode === 'fibonacci') return `2048_fib_state_${size}`;
   if (spawnMode === 'arcade') return `2048_arcade_state_${size}`;
@@ -149,7 +149,8 @@ export function createFreshBoard(
 
   if (playMode === 'duel' && duel) {
     const duelWalls = getDefaultBlockedCells(duel.gridSize, duel.spawnMode);
-    let seed = hashStringToSeed(`duel-${duel.seed}-${duel.gridSize}-${duel.spawnMode}`);
+    const activeSeed = duel.roundSeed || duel.seed;
+    let seed = hashStringToSeed(`duel-${activeSeed}-${duel.gridSize}-${duel.spawnMode}`);
     const rng = () => {
       const [val, next] = nextSeededRandom(seed);
       seed = next;
@@ -551,4 +552,55 @@ export function clearPersistedGameKeys(): void {
   } catch {
     // ignore
   }
+}
+
+const STORAGE_KEY_DAILY_STREAK = '2048_daily_streak';
+
+export interface DailyStreakState {
+  streak: number;
+  lastDate: string | null;
+}
+
+export function loadDailyStreak(): DailyStreakState {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_DAILY_STREAK);
+    if (!raw) return { streak: 0, lastDate: null };
+    const parsed = JSON.parse(raw) as Partial<DailyStreakState>;
+    const streak =
+      typeof parsed.streak === 'number' && Number.isInteger(parsed.streak) && parsed.streak >= 0
+        ? parsed.streak
+        : 0;
+    const lastDate =
+      typeof parsed.lastDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.lastDate)
+        ? parsed.lastDate
+        : null;
+    return { streak, lastDate };
+  } catch {
+    return { streak: 0, lastDate: null };
+  }
+}
+
+export function recordDailyParticipation(todayDate: string): DailyStreakState {
+  const prev = loadDailyStreak();
+  if (prev.lastDate === todayDate && prev.streak > 0) {
+    return prev;
+  }
+  let nextStreak = 1;
+  if (prev.lastDate) {
+    const prevMs = Date.parse(`${prev.lastDate}T00:00:00Z`);
+    const todayMs = Date.parse(`${todayDate}T00:00:00Z`);
+    if (Number.isFinite(prevMs) && Number.isFinite(todayMs)) {
+      const diffDays = Math.round((todayMs - prevMs) / 86_400_000);
+      if (diffDays === 1) {
+        nextStreak = Math.max(1, prev.streak) + 1;
+      }
+    }
+  }
+  const next: DailyStreakState = { streak: nextStreak, lastDate: todayDate };
+  try {
+    localStorage.setItem(STORAGE_KEY_DAILY_STREAK, JSON.stringify(next));
+  } catch {
+    // ignore storage quota errors
+  }
+  return next;
 }

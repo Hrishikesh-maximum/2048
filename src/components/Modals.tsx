@@ -459,6 +459,7 @@ interface GameOverModalProps {
   playMode: PlayMode;
   duelRoom?: DuelRoomSnapshot | null;
   duelPlayerId?: string;
+  onDuelRematch?: () => Promise<boolean> | void;
   onExitDuel?: () => void;
   isLoggedIn?: boolean;
   canUndo: boolean;
@@ -482,6 +483,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   playMode,
   duelRoom = null,
   duelPlayerId,
+  onDuelRematch,
   onExitDuel,
   isLoggedIn = true,
   canUndo,
@@ -493,6 +495,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
 }) => {
   const [copied, setCopied] = useState(false);
   const [duelCopied, setDuelCopied] = useState(false);
+  const [rematchBusy, setRematchBusy] = useState(false);
 
   const formatTime = (seconds: number): string => {
     const mins = Math.floor(seconds / 60);
@@ -522,6 +525,16 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
     if (ok !== false) {
       setDuelCopied(true);
       setTimeout(() => setDuelCopied(false), 2000);
+    }
+  };
+
+  const handleRematch = async () => {
+    if (!onDuelRematch || rematchBusy) return;
+    setRematchBusy(true);
+    try {
+      await onDuelRematch();
+    } finally {
+      setRematchBusy(false);
     }
   };
 
@@ -664,19 +677,46 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
         </div>
 
         <div className="flex flex-col gap-2">
-          <button
-            type="button"
-            onClick={onNewGame}
-            className="w-full h-10 px-4 rounded-lg font-medium whitespace-nowrap hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] cursor-pointer flex items-center justify-center gap-2 text-sm"
-            style={{
-              backgroundColor: 'var(--text-primary)',
-              color: 'var(--bg-page)',
-              boxShadow: 'var(--shadow-colored)',
-            }}
-          >
-            <Plus size={15} strokeWidth={1.75} />
-            <span>Try Again</span>
-          </button>
+          {playMode === 'duel' ? (
+            onDuelRematch && (
+              <button
+                type="button"
+                onClick={handleRematch}
+                disabled={!duelFinished || Boolean(oppPlayer?.left) || rematchBusy}
+                className="w-full h-10 px-4 rounded-lg font-medium whitespace-nowrap hover:opacity-90 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed transition-[opacity,transform] cursor-pointer flex items-center justify-center gap-2 text-sm"
+                style={{
+                  backgroundColor: 'var(--text-primary)',
+                  color: 'var(--bg-page)',
+                  boxShadow: 'var(--shadow-colored)',
+                }}
+              >
+                <Swords size={15} strokeWidth={1.75} />
+                <span>
+                  {rematchBusy
+                    ? 'Starting Rematch...'
+                    : oppPlayer?.left
+                      ? 'Opponent Left'
+                      : !duelFinished && oppPlayer
+                        ? `Waiting for ${oppPlayer.name}…`
+                        : `Rematch (Round ${(duelRoom?.round ?? 1) + 1})`}
+                </span>
+              </button>
+            )
+          ) : (
+            <button
+              type="button"
+              onClick={onNewGame}
+              className="w-full h-10 px-4 rounded-lg font-medium whitespace-nowrap hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] cursor-pointer flex items-center justify-center gap-2 text-sm"
+              style={{
+                backgroundColor: 'var(--text-primary)',
+                color: 'var(--bg-page)',
+                boxShadow: 'var(--shadow-colored)',
+              }}
+            >
+              <Plus size={15} strokeWidth={1.75} />
+              <span>Try Again</span>
+            </button>
+          )}
 
           {onOpenReplay && (
             <button
@@ -714,7 +754,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
             )}
           </div>
 
-          {canUndo && (
+          {canUndo && playMode !== 'duel' && (
             <button
               type="button"
               onClick={onUndo}

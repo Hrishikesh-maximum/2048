@@ -353,12 +353,11 @@ export function useCloudSync({
           : {}),
       };
       const candidateReplay =
-        isDaily &&
         gameInitialTiles &&
         gameInitialTiles.length === 2 &&
         gameReplayEvents &&
         gameReplayEvents.length === gameMoves &&
-        gameReplayEvents.length <= 3500
+        gameReplayEvents.length <= (isDaily ? 3500 : 1500)
           ? {
               initialTiles: gameInitialTiles,
               replayEvents: gameReplayEvents,

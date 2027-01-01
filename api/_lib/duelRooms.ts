@@ -1,5 +1,8 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
+import { computeKeyedDigestHex } from './auth.js';
+import { DatabaseNotConfiguredError, getPool } from './db.js';
 import {
   getQueryParam,
   methodNotAllowed,
@@ -25,6 +28,7 @@ export interface DuelRoomPlayer {
   score: number;
   biggestTile: number;
   moves: number;
+  wins?: number;
   finished: boolean;
   left?: boolean;
   lastSeen: number;
@@ -32,6 +36,9 @@ export interface DuelRoomPlayer {
 
 export interface DuelRoomSnapshot {
   seed: string;
+  round?: number;
+  roundSeed?: string;
+  lastRoundWinnerId?: string | null;
   gridSize: 4 | 5 | 6;
   spawnMode: DuelSpawnMode;
   status: 'waiting' | 'active' | 'finished';
@@ -45,10 +52,14 @@ export interface DuelRoomSnapshot {
 interface DuelInternalPlayer extends DuelRoomPlayer {
   secretHash: string;
   lastSeq: number;
+  wins: number;
 }
 
 interface DuelInternalRoom {
   seed: string;
+  round: number;
+  roundSeed: string;
+  lastRoundWinnerId?: string | null;
   gridSize: 4 | 5 | 6;
   spawnMode: DuelSpawnMode;
   status: 'waiting' | 'active' | 'finished';
@@ -57,6 +68,16 @@ interface DuelInternalRoom {
   startedAt?: number;
   updatedAt: number;
   players: DuelInternalPlayer[];
+}
+
+interface QuickMatchQueueRecord {
+  seed: string;
+  playerId: string;
+  updatedAt: number;
+}
+
+interface DuelRoomRow extends RowDataPacket {
+  room_json: string;
 }
 
 interface DuelMutationRequest {
@@ -70,7 +91,8 @@ interface DuelMutationRequest {
   biggestTile: number;
   moves: number;
   finished: boolean;
-  action: 'join' | 'sync' | 'leave';
+  expectedRound?: number;
+  action: 'join' | 'sync' | 'leave' | 'rematch';
   seq: number;
   now: number;
 }
@@ -93,8 +115,10 @@ class DuelPersistenceError extends Error {
 
 const DUEL_ROOM_TTL_SEC = 3600;
 const DUEL_ROOM_TTL_MS = DUEL_ROOM_TTL_SEC * 1000;
+const QUICKMATCH_WAIT_TTL_MS = 35_000;
 const MAX_LOCAL_ROOMS = 500;
 const DUEL_REDIS_PREFIX = 'duel:2048:';
+const QUICKMATCH_KEY_PREFIX = '__QM_';
 
 const VALID_DUEL_MODES = new Set<string>([
   'progressive',
@@ -105,8 +129,21 @@ const VALID_DUEL_MODES = new Set<string>([
   'maze',
 ]);
 
+// Minimal Compare-And-Swap Lua script: all domain logic stays unified in TypeScript applyRoomMutation
+const REDIS_CAS_SET_LUA = `
+local curr = redis.call('GET', KEYS[1])
+if (curr == false and ARGV[1] == '') or curr == ARGV[1] then
+  redis.call('SET', KEYS[1], ARGV[2], 'EX', tonumber(ARGV[3]))
+  return 1
+end
+return 0
+`;
+
+const ensuredDuelPools = new WeakSet<object>();
+
 const globalDuelStore = globalThis as unknown as {
   __game2048DuelRooms?: Map<string, DuelInternalRoom>;
+  __game2048DuelQueues?: Map<string, QuickMatchQueueRecord>;
   __game2048DuelLocks?: Map<string, Promise<void>>;
 };
 
@@ -117,6 +154,13 @@ function getLocalRoomMap(): Map<string, DuelInternalRoom> {
   return globalDuelStore.__game2048DuelRooms;
 }
 
+function getLocalQueueMap(): Map<string, QuickMatchQueueRecord> {
+  if (!globalDuelStore.__game2048DuelQueues) {
+    globalDuelStore.__game2048DuelQueues = new Map();
+  }
+  return globalDuelStore.__game2048DuelQueues;
+}
+
 function getLockMap(): Map<string, Promise<void>> {
   if (!globalDuelStore.__game2048DuelLocks) {
     globalDuelStore.__game2048DuelLocks = new Map();
@@ -124,23 +168,23 @@ function getLockMap(): Map<string, Promise<void>> {
   return globalDuelStore.__game2048DuelLocks;
 }
 
-async function withRoomLock<T>(seed: string, task: () => Promise<T>): Promise<T> {
+async function withRoomLock<T>(key: string, task: () => Promise<T>): Promise<T> {
   const locks = getLockMap();
-  const prev = locks.get(seed) ?? Promise.resolve();
+  const prev = locks.get(key) ?? Promise.resolve();
   let release!: () => void;
   const current = new Promise<void>((resolve) => {
     release = resolve;
   });
   const chained = prev.catch(() => undefined).then(() => current);
-  locks.set(seed, chained);
+  locks.set(key, chained);
 
   await prev.catch(() => undefined);
   try {
     return await task();
   } finally {
     release();
-    if (locks.get(seed) === chained) {
-      locks.delete(seed);
+    if (locks.get(key) === chained) {
+      locks.delete(key);
     }
   }
 }
@@ -164,6 +208,7 @@ function sanitizeDuelSeed(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
   const cleaned = raw.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
   if (cleaned.length < 3 || cleaned.length > 24) return null;
+  if (cleaned.startsWith('__')) return null;
   return cleaned;
 }
 
@@ -177,13 +222,13 @@ function sanitizePlayerId(raw: unknown): string | null {
 function sanitizePlayerSecret(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
   const cleaned = raw.trim();
-  if (cleaned.length < 12 || cleaned.length > 96) return null;
+  if (cleaned.length < 16 || cleaned.length > 96) return null;
   if (!/^[A-Za-z0-9_-]+$/.test(cleaned)) return null;
   return cleaned;
 }
 
 function hashSecret(secret: string): string {
-  return createHash('sha256').update(secret, 'utf8').digest('hex');
+  return computeKeyedDigestHex(secret);
 }
 
 function timingSafeEqualHex(a: string, b: string): boolean {
@@ -230,10 +275,19 @@ function computeStatus(players: DuelRoomPlayer[]): DuelRoomSnapshot['status'] {
   return players.every((p) => p.finished) ? 'finished' : 'active';
 }
 
+function buildRoundSeed(seed: string, round: number): string {
+  return round <= 1 ? seed : `${seed}-R${round}`;
+}
+
 function toPublicSnapshot(room: DuelInternalRoom | null): DuelRoomSnapshot | null {
   if (!room) return null;
   return {
     seed: room.seed,
+    round: room.round,
+    roundSeed: room.roundSeed,
+    ...(room.lastRoundWinnerId !== undefined
+      ? { lastRoundWinnerId: room.lastRoundWinnerId }
+      : {}),
     gridSize: room.gridSize,
     spawnMode: room.spawnMode,
     status: room.status,
@@ -247,6 +301,7 @@ function toPublicSnapshot(room: DuelInternalRoom | null): DuelRoomSnapshot | nul
       score: p.score,
       biggestTile: p.biggestTile,
       moves: p.moves,
+      wins: p.wins,
       finished: p.finished,
       ...(p.left === true ? { left: true } : {}),
       lastSeen: p.lastSeen,
@@ -281,6 +336,7 @@ function normalizeInternalRoom(raw: unknown): DuelInternalRoom | null {
       score: sanitizeBoundedInt(p.score, 100_000_000, 0) ?? 0,
       biggestTile: sanitizeBoundedInt(p.biggestTile, 134_217_728, 0) ?? 0,
       moves: sanitizeBoundedInt(p.moves, 200_000, 0) ?? 0,
+      wins: sanitizeBoundedInt(p.wins, 10_000, 0) ?? 0,
       finished: p.finished === true,
       ...(p.left === true ? { left: true } : {}),
       lastSeen:
@@ -301,9 +357,21 @@ function normalizeInternalRoom(raw: unknown): DuelInternalRoom | null {
       ? obj.startedAt
       : undefined;
   const version = sanitizeBoundedInt(obj.version, 1_000_000_000, 1) ?? 1;
+  const round = sanitizeBoundedInt(obj.round, 10_000, 1) || 1;
+  const roundSeed =
+    typeof obj.roundSeed === 'string' && obj.roundSeed.length >= 3
+      ? obj.roundSeed
+      : buildRoundSeed(seed, round);
+  const lastRoundWinnerId =
+    obj.lastRoundWinnerId === null || typeof obj.lastRoundWinnerId === 'string'
+      ? obj.lastRoundWinnerId
+      : undefined;
 
   return {
     seed,
+    round,
+    roundSeed,
+    ...(lastRoundWinnerId !== undefined ? { lastRoundWinnerId } : {}),
     gridSize,
     spawnMode: mode as DuelSpawnMode,
     status: computeStatus(players),
@@ -320,6 +388,27 @@ function getRedisCredentials(): { url: string; token: string } | null {
   const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
   if (!url || !token || typeof fetch !== 'function') return null;
   return { url, token };
+}
+
+function hasMySqlEnvConfig(): boolean {
+  return Boolean(
+    process.env.DATABASE_URL?.trim() ||
+      process.env.MYSQL_URL?.trim() ||
+      (process.env.DB_HOST?.trim() && process.env.DB_USER?.trim() && process.env.DB_PASSWORD !== undefined)
+  );
+}
+
+async function ensureDuelMysqlTable(pool: Pool): Promise<void> {
+  if (ensuredDuelPools.has(pool)) return;
+  await pool.query(
+    `CREATE TABLE IF NOT EXISTS duel_rooms (
+       seed VARCHAR(36) NOT NULL PRIMARY KEY,
+       room_json MEDIUMTEXT NOT NULL,
+       updated_at BIGINT NOT NULL,
+       INDEX idx_duel_updated (updated_at)
+     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
+  );
+  ensuredDuelPools.add(pool);
 }
 
 function applyRoomMutation(
@@ -370,6 +459,83 @@ function applyRoomMutation(
     return { httpStatus: 200, room: updated };
   }
 
+  if (req.action === 'rematch') {
+    if (!existingRoom) {
+      return {
+        httpStatus: 409,
+        error: 'Duel room no longer exists.',
+        room: null,
+      };
+    }
+    const requester = existingRoom.players.find((p) => p.id === req.playerId);
+    if (!requester || !timingSafeEqualHex(requester.secretHash, req.secretHash)) {
+      return {
+        httpStatus: 403,
+        error: 'Unauthorized player credential for rematch.',
+        room: existingRoom,
+      };
+    }
+    if (existingRoom.players.length < 2 || existingRoom.players.some((p) => p.left)) {
+      return {
+        httpStatus: 409,
+        error: 'Both active players are required for a rematch.',
+        room: existingRoom,
+      };
+    }
+    // Idempotent check: if opponent already triggered rematch to next round, join smoothly without bumping twice
+    if (
+      req.expectedRound !== undefined &&
+      req.expectedRound > 0 &&
+      existingRoom.round > req.expectedRound
+    ) {
+      return { httpStatus: 200, room: existingRoom };
+    }
+    if (existingRoom.status !== 'finished') {
+      return {
+        httpStatus: 409,
+        error: 'Finish the current round before starting a rematch.',
+        room: existingRoom,
+      };
+    }
+
+    const [p1, p2] = existingRoom.players;
+    let roundWinnerId: string | null = 'tie';
+    if (p1.score > p2.score) {
+      roundWinnerId = p1.id;
+    } else if (p2.score > p1.score) {
+      roundWinnerId = p2.id;
+    }
+
+    const nextRound = existingRoom.round + 1;
+    const baseTile = existingRoom.spawnMode === 'fibonacci' ? 1 : 2;
+    const nextPlayers: DuelInternalPlayer[] = existingRoom.players.map((p) => ({
+      ...p,
+      wins: p.wins + (p.id === roundWinnerId ? 1 : 0),
+      score: 0,
+      biggestTile: baseTile,
+      moves: 0,
+      finished: false,
+      left: undefined,
+      lastSeq: 0,
+      lastSeen: req.now,
+    }));
+
+    return {
+      httpStatus: 200,
+      room: {
+        ...existingRoom,
+        round: nextRound,
+        roundSeed: buildRoundSeed(existingRoom.seed, nextRound),
+        lastRoundWinnerId: roundWinnerId,
+        status: 'active',
+        version: existingRoom.version + 1,
+        startedAt: req.now,
+        updatedAt: req.now,
+        players: nextPlayers,
+      },
+    };
+  }
+
   if (
     existingRoom &&
     (existingRoom.gridSize !== req.gridSize || existingRoom.spawnMode !== req.spawnMode)
@@ -389,6 +555,8 @@ function applyRoomMutation(
       }
     : {
         seed: req.seed,
+        round: 1,
+        roundSeed: buildRoundSeed(req.seed, 1),
         gridSize: req.gridSize,
         spawnMode: req.spawnMode,
         status: 'waiting',
@@ -422,6 +590,7 @@ function applyRoomMutation(
       score: req.score,
       biggestTile: req.biggestTile,
       moves: req.moves,
+      wins: 0,
       finished: req.finished,
       lastSeen: req.now,
     });
@@ -437,14 +606,18 @@ function applyRoomMutation(
     if (req.seq > 0 && prev.lastSeq > 0 && req.seq < prev.lastSeq) {
       return { httpStatus: 200, stale: true, room };
     }
+    // Reject same-round mulligans/reverts once a player has finished or scored
+    const lockedFinished = prev.finished || Boolean(prev.left);
     room.players[existingIdx] = {
       ...prev,
       name: playerName,
-      score: req.score,
-      biggestTile: req.biggestTile,
-      moves: req.moves,
-      finished: prev.left ? true : req.finished,
-      left: undefined,
+      score: lockedFinished ? prev.score : Math.max(prev.score, req.score),
+      biggestTile: lockedFinished
+        ? prev.biggestTile
+        : Math.max(prev.biggestTile, req.biggestTile),
+      moves: lockedFinished ? prev.moves : Math.max(prev.moves, req.moves),
+      finished: lockedFinished ? true : req.finished,
+      left: prev.left,
       lastSeen: req.now,
       lastSeq: Math.max(prev.lastSeq, req.seq),
     };
@@ -459,190 +632,61 @@ function applyRoomMutation(
       room.startedAt = req.now;
     }
     room.status = computeStatus(room.players);
+    if (room.status === 'finished') {
+      const [p1, p2] = room.players;
+      room.lastRoundWinnerId =
+        p1.score > p2.score ? p1.id : p2.score > p1.score ? p2.id : 'tie';
+    }
   }
 
   return { httpStatus: 200, room };
 }
 
-// Atomic Redis Lua script performing single-round-trip GET -> validate/update -> SET EX
-const DUEL_MUTATE_LUA = `
-local raw = redis.call('GET', KEYS[1])
-local req = cjson.decode(ARGV[1])
-local ttl = tonumber(ARGV[2])
-local room = nil
-if raw and raw ~= false and #raw > 0 then
-  room = cjson.decode(raw)
-end
-
-local function computeStatus(players)
-  if #players < 2 then return 'waiting' end
-  for i = 1, #players do
-    if not players[i].finished then return 'active' end
-  end
-  return 'finished'
-end
-
-local function findPlayer(players, pid)
-  for i = 1, #players do
-    if players[i].id == pid then return i end
-  end
-  return nil
-end
-
-if req.action == 'leave' then
-  if not room then
-    return cjson.encode({ httpStatus = 200, room = cjson.null })
-  end
-  local idx = findPlayer(room.players, req.playerId)
-  if not idx then
-    return cjson.encode({ httpStatus = 200, room = room })
-  end
-  local prev = room.players[idx]
-  if prev.secretHash ~= req.secretHash then
-    return cjson.encode({ httpStatus = 403, error = 'Unauthorized player credential for this duel slot.', room = room })
-  end
-  if req.seq > 0 and prev.lastSeq and prev.lastSeq > 0 and req.seq < prev.lastSeq then
-    return cjson.encode({ httpStatus = 200, stale = true, room = room })
-  end
-  if room.status == 'waiting' then
-    table.remove(room.players, idx)
-  else
-    prev.left = true
-    prev.finished = true
-    prev.lastSeen = req.now
-    prev.lastSeq = math.max(prev.lastSeq or 0, req.seq)
-  end
-  room.status = computeStatus(room.players)
-  room.version = (room.version or 1) + 1
-  room.updatedAt = req.now
-  local encoded = cjson.encode(room)
-  redis.call('SET', KEYS[1], encoded, 'EX', ttl)
-  return cjson.encode({ httpStatus = 200, room = room })
-end
-
-if room and (room.gridSize ~= req.gridSize or room.spawnMode ~= req.spawnMode) then
-  return cjson.encode({
-    httpStatus = 409,
-    configMismatch = true,
-    error = 'Duel room ' .. room.seed .. ' uses ' .. tostring(room.gridSize) .. 'x' .. tostring(room.gridSize) .. ' ' .. room.spawnMode .. '.',
-    room = room
-  })
-end
-
-if not room then
-  room = {
-    seed = req.seed,
-    gridSize = req.gridSize,
-    spawnMode = req.spawnMode,
-    status = 'waiting',
-    version = 0,
-    createdAt = req.now,
-    updatedAt = req.now,
-    players = {}
+async function redisPipeline(commands: string[][]): Promise<Array<{ result?: unknown; error?: string }>> {
+  const redis = getRedisCredentials();
+  if (!redis) {
+    throw new DuelPersistenceError('Redis not configured.');
   }
-end
-
-local idx = findPlayer(room.players, req.playerId)
-local defaultLabel = 'Player 2'
-if idx == 1 or (not idx and #room.players == 0) then
-  defaultLabel = 'Player 1'
-end
-local playerName = req.playerName or defaultLabel
-
-if not idx then
-  if #room.players >= 2 then
-    return cjson.encode({
-      httpStatus = 409,
-      full = true,
-      error = 'This duel room already has 2 players.',
-      room = room
-    })
-  end
-  table.insert(room.players, {
-    id = req.playerId,
-    secretHash = req.secretHash,
-    lastSeq = req.seq,
-    name = playerName,
-    score = req.score,
-    biggestTile = req.biggestTile,
-    moves = req.moves,
-    finished = req.finished,
-    lastSeen = req.now
-  })
-else
-  local prev = room.players[idx]
-  if prev.secretHash ~= req.secretHash then
-    return cjson.encode({ httpStatus = 403, error = 'Unauthorized player credential for this duel slot.', room = room })
-  end
-  if req.seq > 0 and prev.lastSeq and prev.lastSeq > 0 and req.seq < prev.lastSeq then
-    return cjson.encode({ httpStatus = 200, stale = true, room = room })
-  end
-  prev.name = playerName
-  prev.score = req.score
-  prev.biggestTile = req.biggestTile
-  prev.moves = req.moves
-  if prev.left then
-    prev.finished = true
-  else
-    prev.finished = req.finished
-  end
-  prev.left = nil
-  prev.lastSeen = req.now
-  prev.lastSeq = math.max(prev.lastSeq or 0, req.seq)
-end
-
-room.version = (room.version or 0) + 1
-room.updatedAt = req.now
-if #room.players < 2 then
-  room.status = 'waiting'
-else
-  if not room.startedAt then
-    room.startedAt = req.now
-  end
-  room.status = computeStatus(room.players)
-end
-
-local encoded = cjson.encode(room)
-redis.call('SET', KEYS[1], encoded, 'EX', ttl)
-return cjson.encode({ httpStatus = 200, room = room })
-`;
+  let res: Response;
+  try {
+    res = await fetch(`${redis.url}/pipeline`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${redis.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(commands),
+      signal: AbortSignal.timeout(1500),
+    });
+  } catch (err) {
+    throw new DuelPersistenceError(
+      err instanceof Error ? err.message : 'Redis request failed.'
+    );
+  }
+  if (!res.ok) {
+    throw new DuelPersistenceError(`Redis returned HTTP ${res.status}.`);
+  }
+  const results = (await res.json()) as Array<{ result?: unknown; error?: string }>;
+  if (!Array.isArray(results)) {
+    throw new DuelPersistenceError('Malformed Redis pipeline response.');
+  }
+  for (const item of results) {
+    if (item?.error) {
+      throw new DuelPersistenceError(item.error);
+    }
+  }
+  return results;
+}
 
 async function readRoom(seed: string): Promise<DuelInternalRoom | null> {
   const now = Date.now();
-  const redis = getRedisCredentials();
-  if (redis) {
-    let res: Response;
-    try {
-      res = await fetch(`${redis.url}/pipeline`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${redis.token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify([['GET', `${DUEL_REDIS_PREFIX}${seed}`]]),
-        signal: AbortSignal.timeout(1500),
-      });
-    } catch (err) {
-      throw new DuelPersistenceError(
-        err instanceof Error ? err.message : 'Redis read failed.'
-      );
-    }
-
-    if (!res.ok) {
-      throw new DuelPersistenceError(`Redis GET returned HTTP ${res.status}.`);
-    }
-
-    const results = (await res.json()) as Array<{ result?: unknown; error?: string }>;
-    if (!Array.isArray(results) || results[0]?.error) {
-      throw new DuelPersistenceError(results?.[0]?.error || 'Redis GET pipeline error.');
-    }
-
+  if (getRedisCredentials()) {
+    const results = await redisPipeline([['GET', `${DUEL_REDIS_PREFIX}${seed}`]]);
     const raw = results[0]?.result;
     if (typeof raw !== 'string' || raw.length === 0) {
       getLocalRoomMap().delete(seed);
       return null;
     }
-
     const parsed = normalizeInternalRoom(JSON.parse(raw));
     if (!parsed || now - parsed.updatedAt > DUEL_ROOM_TTL_MS) {
       getLocalRoomMap().delete(seed);
@@ -650,6 +694,30 @@ async function readRoom(seed: string): Promise<DuelInternalRoom | null> {
     }
     getLocalRoomMap().set(seed, parsed);
     return parsed;
+  }
+
+  if (hasMySqlEnvConfig()) {
+    try {
+      const pool = await getPool();
+      await ensureDuelMysqlTable(pool);
+      const [rows] = await pool.execute<DuelRoomRow[]>(
+        'SELECT room_json FROM duel_rooms WHERE seed = ? LIMIT 1',
+        [seed]
+      );
+      const raw = rows[0]?.room_json;
+      if (!raw) return null;
+      const parsed = normalizeInternalRoom(JSON.parse(raw));
+      if (!parsed || now - parsed.updatedAt > DUEL_ROOM_TTL_MS) {
+        return null;
+      }
+      return parsed;
+    } catch (err) {
+      if (!(err instanceof DatabaseNotConfiguredError)) {
+        throw new DuelPersistenceError(
+          err instanceof Error ? err.message : 'Database read failed.'
+        );
+      }
+    }
   }
 
   const local = getLocalRoomMap().get(seed) ?? null;
@@ -662,61 +730,78 @@ async function readRoom(seed: string): Promise<DuelInternalRoom | null> {
 }
 
 async function mutateRoomAtomically(req: DuelMutationRequest): Promise<DuelMutationOutcome> {
-  const redis = getRedisCredentials();
-  if (redis) {
-    let res: Response;
+  if (getRedisCredentials()) {
+    const key = `${DUEL_REDIS_PREFIX}${req.seed}`;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const getResults = await redisPipeline([['GET', key]]);
+      const prevRaw = typeof getResults[0]?.result === 'string' ? getResults[0].result : '';
+      const rawParsed = prevRaw.length > 0 ? normalizeInternalRoom(JSON.parse(prevRaw)) : null;
+      const validExisting =
+        rawParsed && req.now - rawParsed.updatedAt <= DUEL_ROOM_TTL_MS ? rawParsed : null;
+
+      const outcome = applyRoomMutation(validExisting, req);
+      if (outcome.httpStatus !== 200 || outcome.stale || !outcome.room) {
+        return outcome;
+      }
+
+      const nextRaw = JSON.stringify(outcome.room);
+      const casResults = await redisPipeline([
+        ['EVAL', REDIS_CAS_SET_LUA, '1', key, prevRaw, nextRaw, String(DUEL_ROOM_TTL_SEC)],
+      ]);
+      if (Number(casResults[0]?.result) === 1) {
+        pruneLocalRooms(req.now);
+        getLocalRoomMap().set(req.seed, outcome.room);
+        return outcome;
+      }
+    }
+    throw new DuelPersistenceError('Concurrent update contention on duel room.');
+  }
+
+  if (hasMySqlEnvConfig()) {
+    let conn: PoolConnection | null = null;
     try {
-      res = await fetch(`${redis.url}/pipeline`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${redis.token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify([
-          [
-            'EVAL',
-            DUEL_MUTATE_LUA,
-            '1',
-            `${DUEL_REDIS_PREFIX}${req.seed}`,
-            JSON.stringify(req),
-            String(DUEL_ROOM_TTL_SEC),
-          ],
-        ]),
-        signal: AbortSignal.timeout(1500),
-      });
-    } catch (err) {
-      throw new DuelPersistenceError(
-        err instanceof Error ? err.message : 'Redis atomic update failed.'
+      const pool = await getPool();
+      await ensureDuelMysqlTable(pool);
+      conn = await pool.getConnection();
+      await conn.beginTransaction();
+
+      const [rows] = await conn.execute<DuelRoomRow[]>(
+        'SELECT room_json FROM duel_rooms WHERE seed = ? LIMIT 1 FOR UPDATE',
+        [req.seed]
       );
-    }
+      const raw = rows[0]?.room_json;
+      const parsed = raw ? normalizeInternalRoom(JSON.parse(raw)) : null;
+      const validExisting =
+        parsed && req.now - parsed.updatedAt <= DUEL_ROOM_TTL_MS ? parsed : null;
 
-    if (!res.ok) {
-      throw new DuelPersistenceError(`Redis EVAL returned HTTP ${res.status}.`);
-    }
+      const outcome = applyRoomMutation(validExisting, req);
+      if (outcome.httpStatus !== 200 || outcome.stale || !outcome.room) {
+        await conn.rollback();
+        return outcome;
+      }
 
-    const results = (await res.json()) as Array<{ result?: unknown; error?: string }>;
-    if (!Array.isArray(results) || results[0]?.error || typeof results[0]?.result !== 'string') {
-      throw new DuelPersistenceError(results?.[0]?.error || 'Redis EVAL pipeline failed.');
-    }
-
-    const rawOutcome = JSON.parse(results[0].result) as Record<string, unknown>;
-    const normalizedRoom = normalizeInternalRoom(rawOutcome.room);
-    if (normalizedRoom) {
+      await conn.execute(
+        `INSERT INTO duel_rooms (seed, room_json, updated_at)
+         VALUES (?, ?, ?)
+         ON DUPLICATE KEY UPDATE room_json = VALUES(room_json), updated_at = VALUES(updated_at)`,
+        [req.seed, JSON.stringify(outcome.room), req.now]
+      );
+      await conn.commit();
       pruneLocalRooms(req.now);
-      getLocalRoomMap().set(req.seed, normalizedRoom);
+      getLocalRoomMap().set(req.seed, outcome.room);
+      return outcome;
+    } catch (err) {
+      if (conn) {
+        await conn.rollback().catch(() => undefined);
+      }
+      if (!(err instanceof DatabaseNotConfiguredError)) {
+        throw new DuelPersistenceError(
+          err instanceof Error ? err.message : 'Database duel write failed.'
+        );
+      }
+    } finally {
+      conn?.release();
     }
-    const httpStatus =
-      rawOutcome.httpStatus === 403 || rawOutcome.httpStatus === 409
-        ? rawOutcome.httpStatus
-        : 200;
-    return {
-      httpStatus,
-      full: rawOutcome.full === true,
-      configMismatch: rawOutcome.configMismatch === true,
-      stale: rawOutcome.stale === true,
-      error: typeof rawOutcome.error === 'string' ? rawOutcome.error : undefined,
-      room: normalizedRoom,
-    };
   }
 
   return withRoomLock(req.seed, async () => {
@@ -729,6 +814,165 @@ async function mutateRoomAtomically(req: DuelMutationRequest): Promise<DuelMutat
       getLocalRoomMap().set(req.seed, outcome.room);
     }
     return outcome;
+  });
+}
+
+function generateQuickMatchSeed(): string {
+  const bytes = randomBytes(3);
+  const token = bytes.toString('hex').toUpperCase().slice(0, 5);
+  return `QM-${token}`;
+}
+
+async function readQueueEntry(queueKey: string, now: number): Promise<QuickMatchQueueRecord | null> {
+  if (getRedisCredentials()) {
+    const res = await redisPipeline([['GET', `${DUEL_REDIS_PREFIX}q:${queueKey}`]]);
+    const raw = typeof res[0]?.result === 'string' ? res[0].result : '';
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<QuickMatchQueueRecord>;
+    if (
+      parsed &&
+      typeof parsed.seed === 'string' &&
+      typeof parsed.playerId === 'string' &&
+      typeof parsed.updatedAt === 'number' &&
+      now - parsed.updatedAt <= QUICKMATCH_WAIT_TTL_MS
+    ) {
+      return parsed as QuickMatchQueueRecord;
+    }
+    return null;
+  }
+
+  if (hasMySqlEnvConfig()) {
+    const pool = await getPool();
+    await ensureDuelMysqlTable(pool);
+    const [rows] = await pool.execute<DuelRoomRow[]>(
+      'SELECT room_json FROM duel_rooms WHERE seed = ? LIMIT 1',
+      [queueKey]
+    );
+    const raw = rows[0]?.room_json;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<QuickMatchQueueRecord>;
+    if (
+      parsed &&
+      typeof parsed.seed === 'string' &&
+      typeof parsed.playerId === 'string' &&
+      typeof parsed.updatedAt === 'number' &&
+      now - parsed.updatedAt <= QUICKMATCH_WAIT_TTL_MS
+    ) {
+      return parsed as QuickMatchQueueRecord;
+    }
+    return null;
+  }
+
+  const local = getLocalQueueMap().get(queueKey) ?? null;
+  if (!local || now - local.updatedAt > QUICKMATCH_WAIT_TTL_MS) {
+    getLocalQueueMap().delete(queueKey);
+    return null;
+  }
+  return local;
+}
+
+async function writeQueueEntry(queueKey: string, entry: QuickMatchQueueRecord | null): Promise<void> {
+  if (getRedisCredentials()) {
+    const redisKey = `${DUEL_REDIS_PREFIX}q:${queueKey}`;
+    if (!entry) {
+      await redisPipeline([['DEL', redisKey]]);
+    } else {
+      await redisPipeline([['SET', redisKey, JSON.stringify(entry), 'EX', '40']]);
+    }
+    return;
+  }
+
+  if (hasMySqlEnvConfig()) {
+    const pool = await getPool();
+    await ensureDuelMysqlTable(pool);
+    if (!entry) {
+      await pool.execute('DELETE FROM duel_rooms WHERE seed = ?', [queueKey]);
+    } else {
+      await pool.execute(
+        `INSERT INTO duel_rooms (seed, room_json, updated_at)
+         VALUES (?, ?, ?)
+         ON DUPLICATE KEY UPDATE room_json = VALUES(room_json), updated_at = VALUES(updated_at)`,
+        [queueKey, JSON.stringify(entry), entry.updatedAt]
+      );
+    }
+    return;
+  }
+
+  if (!entry) {
+    getLocalQueueMap().delete(queueKey);
+  } else {
+    getLocalQueueMap().set(queueKey, entry);
+  }
+}
+
+async function performQuickMatch(params: {
+  playerId: string;
+  secretHash: string;
+  playerName: string | null;
+  gridSize: 4 | 5 | 6;
+  spawnMode: DuelSpawnMode;
+  now: number;
+}): Promise<DuelMutationOutcome> {
+  const queueKey = `${QUICKMATCH_KEY_PREFIX}${params.gridSize}_${params.spawnMode}`;
+  return withRoomLock(queueKey, async () => {
+    const candidate = await readQueueEntry(queueKey, params.now);
+    if (candidate && candidate.playerId !== params.playerId) {
+      const existing = await readRoom(candidate.seed);
+      if (
+        existing &&
+        existing.status === 'waiting' &&
+        existing.players.length === 1 &&
+        params.now - existing.players[0].lastSeen <= QUICKMATCH_WAIT_TTL_MS
+      ) {
+        const joined = await mutateRoomAtomically({
+          seed: candidate.seed,
+          playerId: params.playerId,
+          secretHash: params.secretHash,
+          playerName: params.playerName,
+          gridSize: params.gridSize,
+          spawnMode: params.spawnMode,
+          score: 0,
+          biggestTile: params.spawnMode === 'fibonacci' ? 1 : 2,
+          moves: 0,
+          finished: false,
+          action: 'join',
+          seq: 1,
+          now: params.now,
+        });
+        if (joined.httpStatus === 200) {
+          await writeQueueEntry(queueKey, null);
+          return joined;
+        }
+      }
+      await writeQueueEntry(queueKey, null);
+    }
+
+    const freshSeed = candidate && candidate.playerId === params.playerId
+      ? candidate.seed
+      : generateQuickMatchSeed();
+    const created = await mutateRoomAtomically({
+      seed: freshSeed,
+      playerId: params.playerId,
+      secretHash: params.secretHash,
+      playerName: params.playerName,
+      gridSize: params.gridSize,
+      spawnMode: params.spawnMode,
+      score: 0,
+      biggestTile: params.spawnMode === 'fibonacci' ? 1 : 2,
+      moves: 0,
+      finished: false,
+      action: 'join',
+      seq: 1,
+      now: params.now,
+    });
+    if (created.httpStatus === 200 && created.room?.status === 'waiting') {
+      await writeQueueEntry(queueKey, {
+        seed: freshSeed,
+        playerId: params.playerId,
+        updatedAt: params.now,
+      });
+    }
+    return created;
   });
 }
 
@@ -777,6 +1021,7 @@ export async function handleDuelRoomRequest(
       biggestTile?: unknown;
       moves?: unknown;
       finished?: unknown;
+      expectedRound?: unknown;
       action?: unknown;
       seq?: unknown;
     };
@@ -792,16 +1037,19 @@ export async function handleDuelRoomRequest(
       return;
     }
 
-    const seed = sanitizeDuelSeed(body.seed ?? (rawDuelParam !== '1' ? rawDuelParam : null));
-    const playerId = sanitizePlayerId(body.playerId ?? getQueryParam(req, 'playerId'));
-    const playerSecret = sanitizePlayerSecret(body.playerSecret);
     const action =
-      body.action === 'join' || body.action === 'leave' || body.action === 'sync'
+      body.action === 'join' ||
+      body.action === 'leave' ||
+      body.action === 'sync' ||
+      body.action === 'rematch' ||
+      body.action === 'quickmatch'
         ? body.action
         : 'sync';
 
-    if (!seed || !playerId || !playerSecret) {
-      sendJson(res, 400, { ok: false, error: 'Missing valid duel seed or player credentials.' });
+    const playerId = sanitizePlayerId(body.playerId ?? getQueryParam(req, 'playerId'));
+    const playerSecret = sanitizePlayerSecret(body.playerSecret);
+    if (!playerId || !playerSecret) {
+      sendJson(res, 400, { ok: false, error: 'Missing valid player credentials.' });
       return;
     }
 
@@ -812,16 +1060,55 @@ export async function handleDuelRoomRequest(
       return;
     }
 
-    const score = sanitizeBoundedInt(body.score, 100_000_000, 0);
-    const biggestTile = sanitizeBoundedInt(body.biggestTile, 134_217_728, 0);
-    const moves = sanitizeBoundedInt(body.moves, 200_000, 0);
-    const seq = sanitizeBoundedInt(body.seq, 1_000_000_000, 0);
-    if (score === null || biggestTile === null || moves === null || seq === null) {
-      sendJson(res, 400, { ok: false, error: 'Invalid duel score telemetry.' });
-      return;
-    }
-
     try {
+      if (action === 'quickmatch') {
+        const outcome = await performQuickMatch({
+          playerId,
+          secretHash: hashSecret(playerSecret),
+          playerName: sanitizePlayerName(body.playerName),
+          gridSize,
+          spawnMode: parsedMode as DuelSpawnMode,
+          now: Date.now(),
+        });
+        const publicRoom = toPublicSnapshot(outcome.room);
+        if (outcome.httpStatus !== 200) {
+          sendJson(res, outcome.httpStatus, {
+            ok: false,
+            error: outcome.error || 'Unable to match right now.',
+            room: publicRoom,
+          });
+          return;
+        }
+        sendJson(res, 200, { ok: true, room: publicRoom });
+        return;
+      }
+
+      const seed = sanitizeDuelSeed(body.seed ?? (rawDuelParam !== '1' ? rawDuelParam : null));
+      if (!seed) {
+        sendJson(res, 400, { ok: false, error: 'Missing valid duel seed.' });
+        return;
+      }
+
+      const score = sanitizeBoundedInt(body.score, 100_000_000, 0);
+      const biggestTile = sanitizeBoundedInt(body.biggestTile, 134_217_728, 0);
+      const moves = sanitizeBoundedInt(body.moves, 200_000, 0);
+      const seq = sanitizeBoundedInt(body.seq, 1_000_000_000, 0);
+      const expectedRound =
+        body.expectedRound === undefined || body.expectedRound === null
+          ? undefined
+          : sanitizeBoundedInt(body.expectedRound, 10_000, 1);
+
+      if (
+        score === null ||
+        biggestTile === null ||
+        moves === null ||
+        seq === null ||
+        expectedRound === null
+      ) {
+        sendJson(res, 400, { ok: false, error: 'Invalid duel score telemetry.' });
+        return;
+      }
+
       const outcome = await mutateRoomAtomically({
         seed,
         playerId,
@@ -833,10 +1120,21 @@ export async function handleDuelRoomRequest(
         biggestTile,
         moves,
         finished: body.finished === true,
+        ...(expectedRound !== undefined ? { expectedRound } : {}),
         action,
         seq,
         now: Date.now(),
       });
+
+      if (action === 'leave' && outcome.httpStatus === 200 && (!outcome.room || outcome.room.players.length === 0)) {
+        const queueKey = `${QUICKMATCH_KEY_PREFIX}${gridSize}_${parsedMode}`;
+        await withRoomLock(queueKey, async () => {
+          const entry = await readQueueEntry(queueKey, Date.now());
+          if (entry && entry.seed === seed) {
+            await writeQueueEntry(queueKey, null);
+          }
+        }).catch(() => undefined);
+      }
 
       const publicRoom = toPublicSnapshot(outcome.room);
       if (outcome.httpStatus !== 200) {

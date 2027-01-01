@@ -187,6 +187,11 @@ export function isRoomNewerOrEqual(
 ): boolean {
   if (!current) return true;
   if (candidate.seed !== current.seed) return true;
+  const candRound = candidate.round ?? 1;
+  const currRound = current.round ?? 1;
+  if (candRound !== currRound) {
+    return candRound > currRound;
+  }
   const candVer = typeof candidate.version === 'number' ? candidate.version : 0;
   const currVer = typeof current.version === 'number' ? current.version : 0;
   if (candVer > 0 && currVer > 0 && candVer !== currVer) {
@@ -361,7 +366,8 @@ export interface DuelSyncPayload {
   biggestTile: number;
   moves: number;
   finished: boolean;
-  action: 'join' | 'sync' | 'leave';
+  expectedRound?: number;
+  action: 'join' | 'sync' | 'leave' | 'rematch' | 'quickmatch';
   seq?: number;
 }
 
@@ -418,6 +424,49 @@ function applyLocalTransition(
     return { ok: true, room: committed.snapshot };
   }
 
+  if (payload.action === 'rematch') {
+    if (!existing || existing.players.length < 2) {
+      return { ok: false, room: existing, error: 'Both active players are required for a rematch.' };
+    }
+    const currRound = existing.round ?? 1;
+    if (payload.expectedRound !== undefined && currRound > payload.expectedRound) {
+      return { ok: true, room: existing };
+    }
+    if (existing.status !== 'finished') {
+      return { ok: false, room: existing, error: 'Finish the current round before starting a rematch.' };
+    }
+    const [p1, p2] = existing.players;
+    const winnerId = p1.score > p2.score ? p1.id : p2.score > p1.score ? p2.id : 'tie';
+    const nextRound = currRound + 1;
+    const baseTile = existing.spawnMode === 'fibonacci' ? 1 : 2;
+    const nextPlayers: DuelRoomPlayer[] = existing.players.map((p) => ({
+      ...p,
+      wins: (p.wins ?? 0) + (p.id === winnerId ? 1 : 0),
+      score: 0,
+      biggestTile: baseTile,
+      moves: 0,
+      finished: false,
+      left: undefined,
+      lastSeen: now,
+    }));
+    const rematched: DuelRoomSnapshot = {
+      ...existing,
+      round: nextRound,
+      roundSeed: `${seed}-R${nextRound}`,
+      lastRoundWinnerId: winnerId,
+      status: 'active',
+      version: (existing.version ?? 0) + 1,
+      startedAt: now,
+      updatedAt: now,
+      players: nextPlayers,
+    };
+    const committed = commitLatestRoom(seed, rematched);
+    if (committed.accepted) {
+      broadcastDuelRoomUpdate(committed.snapshot);
+    }
+    return { ok: true, room: committed.snapshot };
+  }
+
   if (
     existing &&
     (existing.gridSize !== payload.gridSize || existing.spawnMode !== payload.spawnMode)
@@ -434,6 +483,8 @@ function applyLocalTransition(
     ? { ...existing, players: existing.players.map((p) => ({ ...p })) }
     : {
         seed,
+        round: 1,
+        roundSeed: seed,
         gridSize: payload.gridSize,
         spawnMode: payload.spawnMode,
         status: 'waiting',
@@ -459,18 +510,21 @@ function applyLocalTransition(
       score: payload.score,
       biggestTile: payload.biggestTile,
       moves: payload.moves,
+      wins: 0,
       finished: payload.finished,
       lastSeen: now,
     });
   } else {
+    const prev = base.players[idx];
+    const lockedFinished = prev.finished || Boolean(prev.left);
     base.players[idx] = {
-      ...base.players[idx],
-      name: payload.playerName || base.players[idx].name,
-      score: payload.score,
-      biggestTile: payload.biggestTile,
-      moves: payload.moves,
-      finished: payload.finished,
-      left: undefined,
+      ...prev,
+      name: payload.playerName || prev.name,
+      score: lockedFinished ? prev.score : Math.max(prev.score, payload.score),
+      biggestTile: lockedFinished ? prev.biggestTile : Math.max(prev.biggestTile, payload.biggestTile),
+      moves: lockedFinished ? prev.moves : Math.max(prev.moves, payload.moves),
+      finished: lockedFinished ? true : payload.finished,
+      left: prev.left,
       lastSeen: now,
     };
   }
@@ -627,4 +681,57 @@ export async function fetchDuelRoomSnapshot(seed: string): Promise<DuelRoomSnaps
     // Offline fallback
   }
   return bestLocal;
+}
+
+export async function requestQuickMatchRoom(params: {
+  playerId: string;
+  playerSecret: string;
+  playerName: string;
+  gridSize: GridSize;
+  spawnMode: SpawnMode;
+}): Promise<DuelSyncResult> {
+  if (typeof fetch === 'function') {
+    try {
+      const res = await fetch('/api/scores?duel=1', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...params,
+          action: 'quickmatch',
+        }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        room?: DuelRoomSnapshot | null;
+      };
+      if (res.ok && data?.ok && data.room) {
+        const committed = commitLatestRoom(data.room.seed, data.room, { fromServer: true });
+        if (committed.accepted) {
+          broadcastDuelRoomUpdate(committed.snapshot);
+        }
+        return { ok: true, remoteAck: true, room: committed.snapshot };
+      }
+      if (!res.ok) {
+        return { ok: false, remoteAck: false, room: null, error: data?.error };
+      }
+    } catch {
+      // Offline / static preview fallback below
+    }
+  }
+
+  const fallbackSeed = `QM-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+  return syncDuelRoom({
+    seed: fallbackSeed,
+    playerId: params.playerId,
+    playerSecret: params.playerSecret,
+    playerName: params.playerName,
+    gridSize: params.gridSize,
+    spawnMode: params.spawnMode,
+    score: 0,
+    biggestTile: params.spawnMode === 'fibonacci' ? 1 : 2,
+    moves: 0,
+    finished: false,
+    action: 'join',
+  });
 }

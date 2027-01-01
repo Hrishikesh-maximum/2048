@@ -78,9 +78,10 @@ export const Controls: React.FC<ControlsProps> = ({
     onHoldShortcutPreview
   );
   const hintHold = useHoldActionButton(
-    { keys: 'H', label: 'Suggest best move' },
+    { keys: isDuel ? 'Locked' : 'H', label: isDuel ? 'AI Hints disabled in Duel' : 'Suggest best move' },
     onHint,
-    onHoldShortcutPreview
+    onHoldShortcutPreview,
+    isDuel
   );
   const undoHold = useHoldActionButton(
     { keys: 'Ctrl+Z', label: isDaily || isDuel ? 'Disabled in challenge' : 'Undo last move' },
@@ -89,9 +90,10 @@ export const Controls: React.FC<ControlsProps> = ({
     !canUndo
   );
   const newGameHold = useHoldActionButton(
-    { keys: 'Esc / N', label: 'Start a fresh board' },
+    { keys: isDuel ? 'Duel' : 'Esc / N', label: isDuel ? 'Restarts blocked in fair Duel' : 'Start a fresh board' },
     onNewGame,
-    onHoldShortcutPreview
+    onHoldShortcutPreview,
+    isDuel
   );
   const hammerHold = useHoldActionButton(
     { keys: '1', label: 'Hammer tile or thaw ice' },
@@ -181,13 +183,22 @@ export const Controls: React.FC<ControlsProps> = ({
             <button
               type="button"
               {...hintHold}
-              className="surface-card icon-btn-group inline-flex items-center justify-center gap-1 min-w-10 h-10 sm:min-w-8 sm:h-8 px-2 rounded-lg hover:bg-[var(--surface-raised)] active:scale-[0.98] transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer"
+              disabled={isDuel}
+              className={`surface-card icon-btn-group inline-flex items-center justify-center gap-1 min-w-10 h-10 sm:min-w-8 sm:h-8 px-2 rounded-lg text-xs whitespace-nowrap shrink-0 transition-colors duration-150 ${
+                isDuel
+                  ? 'opacity-45 cursor-not-allowed'
+                  : 'hover:bg-[var(--surface-raised)] active:scale-[0.98] cursor-pointer'
+              }`}
               style={{ color: 'var(--text-secondary)' }}
-              title="Hint (H · hold to peek shortcut)"
+              title={
+                isDuel
+                  ? 'AI Hints are disabled in Duel matches'
+                  : 'Hint (H · hold to peek shortcut)'
+              }
               aria-label="Hint"
             >
               <Lightbulb size={16} strokeWidth={1.6} className="icon-pop" />
-              {showShortcutBadges && <kbd className="keycap">H</kbd>}
+              {showShortcutBadges && !isDuel && <kbd className="keycap">H</kbd>}
             </button>
           )}
 
@@ -222,13 +233,22 @@ export const Controls: React.FC<ControlsProps> = ({
           <button
             type="button"
             {...newGameHold}
-            className="icon-btn-group inline-flex items-center gap-1 h-10 sm:h-8 px-3.5 sm:px-3 rounded-lg font-medium text-xs whitespace-nowrap shrink-0 hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] duration-150 cursor-pointer"
+            disabled={isDuel}
+            className={`icon-btn-group inline-flex items-center gap-1 h-10 sm:h-8 px-3.5 sm:px-3 rounded-lg font-medium text-xs whitespace-nowrap shrink-0 transition-[opacity,transform] duration-150 ${
+              isDuel
+                ? 'opacity-45 cursor-not-allowed'
+                : 'hover:opacity-90 active:scale-[0.98] cursor-pointer'
+            }`}
             style={{
               backgroundColor: 'var(--text-primary)',
               color: 'var(--bg-page)',
               boxShadow: 'var(--shadow-colored)',
             }}
-            title="Start a new game"
+            title={
+              isDuel
+                ? 'Restarts disabled during fair Duel matches'
+                : 'Start a new game'
+            }
           >
             <Plus size={14} strokeWidth={1.8} className="icon-spin" />
             <span>New</span>

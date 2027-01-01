@@ -5,6 +5,7 @@ import {
   fetchDuelRoomSnapshot,
   getDuelPlayerId,
   readLocalDuelRoom,
+  requestQuickMatchRoom,
   syncDuelRoom,
 } from './duelSync';
 
@@ -57,6 +58,7 @@ describe('Live 2-Player Duel Lobby Wait, Hardening & Dual Scoreboard', () => {
 
     await act(async () => {
       root!.render(<App />);
+      await vi.dynamicImportSettled();
       await Promise.resolve();
       await Promise.resolve();
     });
@@ -119,7 +121,19 @@ describe('Live 2-Player Duel Lobby Wait, Hardening & Dual Scoreboard', () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
       await new Promise((r) => setTimeout(r, 150));
     });
-    expect(container.querySelector('[data-testid="duel-scoreboard"]')?.textContent).toContain('1m');
+    const postMoveScoreboard =
+      container.querySelector('[data-testid="duel-scoreboard"]')?.textContent ?? '';
+    expect(postMoveScoreboard).toMatch(/[12]m · Live/);
+
+    // Fair-play guard: Hint and New Game buttons remain locked during active Duel matches
+    const hintBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.getAttribute('aria-label')?.includes('Hint') || b.textContent?.trim() === 'Hint'
+    );
+    const newBtn = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'New'
+    );
+    expect(hintBtn?.disabled).toBe(true);
+    expect(newBtn?.disabled).toBe(true);
   });
 
   it('rotates copied sessionStorage playerId when claimed by another live tab and survives restricted localStorage getters', async () => {
@@ -279,6 +293,7 @@ describe('Live 2-Player Duel Lobby Wait, Hardening & Dual Scoreboard', () => {
         root!.render(<App />);
         await Promise.resolve();
       });
+      await vi.dynamicImportSettled();
 
       expect(container.querySelector('[data-testid="duel-waiting-overlay"]')).not.toBeNull();
       expect(container.textContent).toContain('2:00');
@@ -289,6 +304,101 @@ describe('Live 2-Player Duel Lobby Wait, Hardening & Dual Scoreboard', () => {
       expect(container.textContent).toContain('2:00');
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it('supports idempotent local/remote Duel rematch rounds and Quick Match pairing', async () => {
+    await syncDuelRoom({
+      seed: 'REM-2026',
+      playerId: 'p1_rem',
+      playerSecret: 'sec_p1_rematch_12345',
+      playerName: 'P1',
+      gridSize: 4,
+      spawnMode: 'progressive',
+      score: 1200,
+      biggestTile: 128,
+      moves: 40,
+      finished: true,
+      seq: 10,
+      action: 'sync',
+    });
+    await syncDuelRoom({
+      seed: 'REM-2026',
+      playerId: 'p2_rem',
+      playerSecret: 'sec_p2_rematch_67890',
+      playerName: 'P2',
+      gridSize: 4,
+      spawnMode: 'progressive',
+      score: 800,
+      biggestTile: 64,
+      moves: 35,
+      finished: true,
+      seq: 10,
+      action: 'sync',
+    });
+
+    // Request rematch via local fallback -> advances to Round 2, grants P1 1 win, resets scores
+    const fetchFail = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'));
+    try {
+      const rem1 = await syncDuelRoom({
+        seed: 'REM-2026',
+        playerId: 'p1_rem',
+        playerSecret: 'sec_p1_rematch_12345',
+        playerName: 'P1',
+        gridSize: 4,
+        spawnMode: 'progressive',
+        score: 0,
+        biggestTile: 2,
+        moves: 0,
+        finished: false,
+        action: 'rematch',
+        expectedRound: 1,
+      });
+      expect(rem1.ok).toBe(true);
+      expect(rem1.room?.round).toBe(2);
+      expect(rem1.room?.roundSeed).toBe('REM-2026-R2');
+      expect(rem1.room?.players.find((p: { id: string; wins?: number }) => p.id === 'p1_rem')?.wins).toBe(1);
+      expect(
+        rem1.room?.players.every((p: { score: number; finished: boolean }) => p.score === 0 && !p.finished)
+      ).toBe(true);
+
+      // Quick Match returns the paired server room cleanly when online
+      fetchFail.mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            room: {
+              seed: 'QM-8822',
+              round: 1,
+              roundSeed: 'QM-8822',
+              gridSize: 4,
+              spawnMode: 'progressive',
+              status: 'active',
+              version: 2,
+              createdAt: 1000,
+              updatedAt: 1001,
+              players: [
+                { id: 'host_qm', name: 'Host', score: 0, biggestTile: 2, moves: 0, finished: false, lastSeen: 1000 },
+                { id: 'me_qm', name: 'Me', score: 0, biggestTile: 2, moves: 0, finished: false, lastSeen: 1001 },
+              ],
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      );
+
+      const qmRes = await requestQuickMatchRoom({
+        playerId: 'me_qm',
+        playerSecret: 'sec_me_qm_123456',
+        playerName: 'Me',
+        gridSize: 4,
+        spawnMode: 'progressive',
+      });
+      expect(qmRes.ok).toBe(true);
+      expect(qmRes.room?.seed).toBe('QM-8822');
+      expect(qmRes.room?.status).toBe('active');
+    } finally {
+      fetchFail.mockRestore();
     }
   });
 });

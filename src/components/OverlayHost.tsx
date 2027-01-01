@@ -94,6 +94,7 @@ interface OverlayHostProps {
   playMode: PlayMode;
   duelRoom?: DuelRoomSnapshot | null;
   duelPlayerId?: string;
+  onDuelRematch?: () => Promise<boolean> | void;
   onExitDuel?: () => void;
   canUndo: boolean;
   onUndo: () => void;
@@ -148,6 +149,7 @@ export const OverlayHost: React.FC<OverlayHostProps> = ({
   playMode,
   duelRoom = null,
   duelPlayerId,
+  onDuelRematch,
   onExitDuel,
   canUndo,
   onUndo,
@@ -271,6 +273,7 @@ export const OverlayHost: React.FC<OverlayHostProps> = ({
               playMode={playMode}
               duelRoom={duelRoom}
               duelPlayerId={duelPlayerId}
+              onDuelRematch={onDuelRematch}
               onExitDuel={onExitDuel}
               isLoggedIn={Boolean(user)}
               canUndo={canUndo}

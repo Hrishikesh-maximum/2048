@@ -552,3 +552,49 @@ export function evaluateMoveForCompanion(
 
   return null;
 }
+
+export type ContextReactionEvent =
+  | { kind: 'blitz-crunch'; secondsLeft: number }
+  | { kind: 'combo-fever'; comboStreak: number }
+  | { kind: 'duel-overtake'; ahead: boolean }
+  | { kind: 'duel-finish'; won: boolean }
+  | { kind: 'game-over'; biggestTile: number };
+
+/**
+ * Generates contextual companion reactions outside static move scoring —
+ * Blitz time crunch, high-combo momentum, Duel lead flips, and run wrap-ups.
+ */
+export function buildContextReaction(
+  companionId: CompanionId,
+  event: ContextReactionEvent
+): { mood: 'milestone' | 'good' | 'bad'; message: string } {
+  const companion = getCompanionById(companionId);
+  switch (event.kind) {
+    case 'blitz-crunch':
+      return {
+        mood: 'bad',
+        message: `${event.secondsLeft}s left in Blitz — keep chaining merges!`,
+      };
+    case 'combo-fever':
+      return {
+        mood: 'good',
+        message: `${event.comboStreak}× combo streak! ${companion.name} loves the tempo.`,
+      };
+    case 'duel-overtake':
+      return event.ahead
+        ? { mood: 'good', message: `Lead flipped! Ahead now — hold your corner.` }
+        : { mood: 'bad', message: `Rival just surged ahead — chase a big merge!` };
+    case 'duel-finish':
+      return event.won
+        ? { mood: 'milestone', message: `Duel victory locked in! Ready for the next round.` }
+        : { mood: 'good', message: `Tough Duel! Hit Rematch to run back a fresh seed.` };
+    case 'game-over':
+      return {
+        mood: 'good',
+        message:
+          event.biggestTile >= 512
+            ? `Strong ${event.biggestTile} run — inspect mistakes or run it back!`
+            : `Clean effort! Watch the corner line next round.`,
+      };
+  }
+}

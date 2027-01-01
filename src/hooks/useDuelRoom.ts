@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   DuelChallenge,
   DuelRoomPlayer,
@@ -7,17 +7,21 @@ import type {
   PlayMode,
   SpawnMode,
 } from '../types/game';
-import {
-  fetchDuelRoomSnapshot,
-  getDuelPlayerId,
-  getDuelPlayerSecret,
-  isRoomNewerOrEqual,
-  nextDuelRoomSeq,
-  sanitizeRoomSeed,
-  subscribeToLocalDuelUpdates,
-  syncDuelRoom,
-  type DuelSyncPayload,
-} from '../utils/duelSync';
+import type { DuelSyncPayload } from '../utils/duelSync';
+
+type DuelSyncModule = typeof import('../utils/duelSync');
+
+let duelSyncModulePromise: Promise<DuelSyncModule> | null = null;
+function loadDuelSync(): Promise<DuelSyncModule> {
+  if (!duelSyncModulePromise) {
+    duelSyncModulePromise = import('../utils/duelSync');
+  }
+  return duelSyncModulePromise;
+}
+
+function fallbackSanitizeSeed(seed: string): string {
+  return seed.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+}
 
 interface UseDuelRoomOptions {
   playMode: PlayMode;
@@ -28,6 +32,7 @@ interface UseDuelRoomOptions {
   moves: number;
   isGameEnded: boolean;
   onRoomConfigMismatch?: (gridSize: GridSize, spawnMode: SpawnMode) => void;
+  onDuelRematchStarted?: (round: number, roundSeed: string) => void;
   onOpponentJoined?: (opponentName: string) => void;
   onErrorToast?: (message: string) => void;
 }
@@ -40,6 +45,8 @@ export interface UseDuelRoomResult {
   mePlayer: DuelRoomPlayer | null;
   opponentPlayer: DuelRoomPlayer | null;
   leaveActiveDuelRoom: () => Promise<void>;
+  triggerDuelRematch: () => Promise<boolean>;
+  findQuickMatch: (gridSize: GridSize, spawnMode: SpawnMode) => Promise<DuelRoomSnapshot | null>;
 }
 
 interface ScopedDuelRoomState {
@@ -59,11 +66,11 @@ export function useDuelRoom({
   moves,
   isGameEnded,
   onRoomConfigMismatch,
+  onDuelRematchStarted,
   onOpponentJoined,
   onErrorToast,
 }: UseDuelRoomOptions): UseDuelRoomResult {
-  const playerId = useMemo(() => getDuelPlayerId(), []);
-  const playerSecret = useMemo(() => getDuelPlayerSecret(), []);
+  const [identity, setIdentity] = useState<{ playerId: string; playerSecret: string } | null>(null);
   const [scopedState, setScopedState] = useState<ScopedDuelRoomState | null>(null);
   const sessionGenRef = useRef(0);
   const latestRoomRef = useRef<{ seed: string; room: DuelRoomSnapshot | null }>({
@@ -71,6 +78,7 @@ export function useDuelRoom({
     room: null,
   });
   const joinedNotifiedRef = useRef<string | null>(null);
+  const rematchNotifiedRoundRef = useRef<number>(duel?.round ?? 1);
   const explicitLeftSeedsRef = useRef<Set<string>>(new Set());
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingRetryRef = useRef<{
@@ -100,9 +108,33 @@ export function useDuelRoom({
     };
   }, [score, biggestTile, moves, isGameEnded, playerName, duel?.gridSize, duel?.spawnMode]);
 
-  const activeSeed = playMode === 'duel' && duel ? sanitizeRoomSeed(duel.seed) : null;
+  const activeSeed = playMode === 'duel' && duel ? fallbackSanitizeSeed(duel.seed) : null;
   const activeGrid = duel?.gridSize ?? 4;
   const activeMode = duel?.spawnMode ?? 'progressive';
+  const activeDuelRound = duel?.round ?? 1;
+
+  useEffect(() => {
+    rematchNotifiedRoundRef.current = activeDuelRound;
+  }, [activeDuelRound, activeSeed]);
+
+  // Lazy-load identity & sync helpers only when entering Duel mode
+  useEffect(() => {
+    if (!activeSeed || identity) return;
+    let cancelled = false;
+    void loadDuelSync().then((mod) => {
+      if (cancelled) return;
+      setIdentity({
+        playerId: mod.getDuelPlayerId(),
+        playerSecret: mod.getDuelPlayerSecret(),
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeSeed, identity]);
+
+  const playerId = identity?.playerId ?? '';
+  const playerSecret = identity?.playerSecret ?? '';
 
   const clearPendingRetry = useCallback(() => {
     pendingRetryRef.current = null;
@@ -113,12 +145,17 @@ export function useDuelRoom({
   }, []);
 
   const applyRoomUpdate = useCallback(
-    (seed: string, incoming: DuelRoomSnapshot | null, clearErrorIfMember = true) => {
-      if (!incoming) return;
+    (
+      seed: string,
+      incoming: DuelRoomSnapshot | null,
+      mod: DuelSyncModule,
+      clearErrorIfMember = true
+    ) => {
+      if (!incoming || !playerId) return;
 
       const latestForSeed =
         latestRoomRef.current.seed === seed ? latestRoomRef.current.room : null;
-      if (latestForSeed && !isRoomNewerOrEqual(incoming, latestForSeed)) {
+      if (latestForSeed && !mod.isRoomNewerOrEqual(incoming, latestForSeed)) {
         return;
       }
       latestRoomRef.current = { seed, room: incoming };
@@ -126,7 +163,7 @@ export function useDuelRoom({
       const isMember = incoming.players.some((p) => p.id === playerId);
       setScopedState((prev) => {
         const sameSeed = prev?.seed === seed;
-        if (sameSeed && prev.room && !isRoomNewerOrEqual(incoming, prev.room)) {
+        if (sameSeed && prev.room && !mod.isRoomNewerOrEqual(incoming, prev.room)) {
           return prev;
         }
         const nextError =
@@ -144,9 +181,17 @@ export function useDuelRoom({
           joinedNotifiedRef.current = incoming.seed;
           onOpponentJoined?.(opp.name);
         }
+        const incomingRound = incoming.round ?? 1;
+        if (incomingRound > rematchNotifiedRoundRef.current) {
+          rematchNotifiedRoundRef.current = incomingRound;
+          onDuelRematchStarted?.(
+            incomingRound,
+            incoming.roundSeed || `${incoming.seed}-R${incomingRound}`
+          );
+        }
       }
     },
-    [playerId, onOpponentJoined]
+    [playerId, onOpponentJoined, onDuelRematchStarted]
   );
 
   const duelRoom = activeSeed && scopedState?.seed === activeSeed ? scopedState.room : null;
@@ -168,21 +213,23 @@ export function useDuelRoom({
           const pending = pendingRetryRef.current;
           if (!pending || sessionGenRef.current !== pending.sessionGen) return;
 
-          void syncDuelRoom(pending.payload).then((res) => {
-            if (sessionGenRef.current !== pending.sessionGen) return;
-            if (res.remoteAck) {
-              pendingRetryRef.current = null;
-              if (res.room) {
-                applyRoomUpdate(pending.payload.seed, res.room);
+          void loadDuelSync().then((mod) =>
+            mod.syncDuelRoom(pending.payload).then((res) => {
+              if (sessionGenRef.current !== pending.sessionGen) return;
+              if (res.remoteAck) {
+                pendingRetryRef.current = null;
+                if (res.room) {
+                  applyRoomUpdate(pending.payload.seed, res.room, mod);
+                }
+                return;
               }
-              return;
-            }
-            if (!res.ok && (res.full || res.configMismatch || res.unauthorized)) {
-              pendingRetryRef.current = null;
-              return;
-            }
-            scheduleNext(pending.attempt + 1);
-          });
+              if (!res.ok && (res.full || res.configMismatch || res.unauthorized)) {
+                pendingRetryRef.current = null;
+                return;
+              }
+              scheduleNext(pending.attempt + 1);
+            })
+          );
         }, delayMs);
       };
 
@@ -193,11 +240,13 @@ export function useDuelRoom({
 
   // Scope room session lifecycle strictly to activeSeed + player identity (so mode changes release slot)
   useEffect(() => {
-    if (!activeSeed) {
-      sessionGenRef.current += 1;
-      latestRoomRef.current = { seed: '', room: null };
-      joinedNotifiedRef.current = null;
-      clearPendingRetry();
+    if (!activeSeed || !playerId || !playerSecret) {
+      if (!activeSeed) {
+        sessionGenRef.current += 1;
+        latestRoomRef.current = { seed: '', room: null };
+        joinedNotifiedRef.current = null;
+        clearPendingRetry();
+      }
       return;
     }
 
@@ -215,98 +264,105 @@ export function useDuelRoom({
       }
       explicitLeftSeeds.add(leaveKey);
       const t = latestTelemetryRef.current;
-      void syncDuelRoom({
-        seed: activeSeed,
-        playerId,
-        playerSecret,
-        playerName: t.playerName,
-        gridSize: t.gridSize,
-        spawnMode: t.spawnMode,
-        score: t.score,
-        biggestTile: t.biggestTile,
-        moves: t.moves,
-        finished: true,
-        action: 'leave',
-        seq: nextDuelRoomSeq(activeSeed),
-      });
+      void loadDuelSync().then((mod) =>
+        mod.syncDuelRoom({
+          seed: activeSeed,
+          playerId,
+          playerSecret,
+          playerName: t.playerName,
+          gridSize: t.gridSize,
+          spawnMode: t.spawnMode,
+          score: t.score,
+          biggestTile: t.biggestTile,
+          moves: t.moves,
+          finished: true,
+          action: 'leave',
+          seq: mod.nextDuelRoomSeq(activeSeed),
+        })
+      );
     };
   }, [activeSeed, playerId, playerSecret, clearPendingRetry]);
 
   // Join, subscribe & poll while in an active duel room
   useEffect(() => {
-    if (!activeSeed) return;
+    if (!activeSeed || !playerId || !playerSecret) return;
 
     let cancelled = false;
+    let pollInterval: ReturnType<typeof setInterval> | null = null;
+    let unsubscribeLocal: (() => void) | null = null;
     const sessionGen = sessionGenRef.current;
 
-    const handleRoomResult = (room: DuelRoomSnapshot | null, fromPoll = false) => {
-      if (cancelled || !room) return;
-      if (room.gridSize !== activeGrid || room.spawnMode !== activeMode) {
-        applyRoomUpdate(activeSeed, room, false);
-        onRoomConfigMismatch?.(room.gridSize, room.spawnMode);
-        return;
-      }
-      // Read-only polls must preserve admission failures until join actually succeeds
-      applyRoomUpdate(activeSeed, room, !fromPoll);
-    };
+    void loadDuelSync().then((mod) => {
+      if (cancelled) return;
 
-    const unsubscribeLocal = subscribeToLocalDuelUpdates(activeSeed, (incoming) => {
-      handleRoomResult(incoming, true);
-    });
-
-    const performJoin = async () => {
-      const t = latestTelemetryRef.current;
-      const joinPayload: DuelSyncPayload = {
-        seed: activeSeed,
-        playerId,
-        playerSecret,
-        playerName: t.playerName,
-        gridSize: activeGrid,
-        spawnMode: activeMode,
-        score: t.score,
-        biggestTile: t.biggestTile,
-        moves: t.moves,
-        finished: t.isGameEnded,
-        action: 'join',
-        seq: nextDuelRoomSeq(activeSeed),
+      const handleRoomResult = (room: DuelRoomSnapshot | null, fromPoll = false) => {
+        if (cancelled || !room) return;
+        if (room.gridSize !== activeGrid || room.spawnMode !== activeMode) {
+          applyRoomUpdate(activeSeed, room, mod, false);
+          onRoomConfigMismatch?.(room.gridSize, room.spawnMode);
+          return;
+        }
+        applyRoomUpdate(activeSeed, room, mod, !fromPoll);
       };
-      const result = await syncDuelRoom(joinPayload);
-      if (cancelled) return;
-      if (!result.ok && result.configMismatch && result.room) {
-        handleRoomResult(result.room, true);
-        return;
-      }
-      if (!result.ok && (result.full || result.unauthorized)) {
-        const msg = result.error || 'This duel room already has 2 players.';
-        latestRoomRef.current = { seed: activeSeed, room: result.room };
-        setScopedState({ seed: activeSeed, room: result.room, error: msg });
-        onErrorToast?.(msg);
-        return;
-      }
-      if (result.room) {
-        handleRoomResult(result.room, false);
-      }
-      if (!result.remoteAck && result.ok) {
-        scheduleTelemetryRetry(sessionGen, joinPayload, 0);
-      }
-    };
 
-    void performJoin();
-
-    const pollInterval = setInterval(() => {
-      if (cancelled) return;
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
-        return;
-      }
-      void fetchDuelRoomSnapshot(activeSeed).then((room) => {
-        handleRoomResult(room, true);
+      unsubscribeLocal = mod.subscribeToLocalDuelUpdates(activeSeed, (incoming) => {
+        handleRoomResult(incoming, true);
       });
-    }, POLL_INTERVAL_MS);
+
+      const performJoin = async () => {
+        const t = latestTelemetryRef.current;
+        const joinPayload: DuelSyncPayload = {
+          seed: activeSeed,
+          playerId,
+          playerSecret,
+          playerName: t.playerName,
+          gridSize: activeGrid,
+          spawnMode: activeMode,
+          score: t.score,
+          biggestTile: t.biggestTile,
+          moves: t.moves,
+          finished: t.isGameEnded,
+          action: 'join',
+          seq: mod.nextDuelRoomSeq(activeSeed),
+        };
+        const result = await mod.syncDuelRoom(joinPayload);
+        if (cancelled) return;
+        if (!result.ok && result.configMismatch && result.room) {
+          handleRoomResult(result.room, true);
+          return;
+        }
+        if (!result.ok && (result.full || result.unauthorized)) {
+          const msg = result.error || 'This duel room already has 2 players.';
+          latestRoomRef.current = { seed: activeSeed, room: result.room };
+          setScopedState({ seed: activeSeed, room: result.room, error: msg });
+          onErrorToast?.(msg);
+          return;
+        }
+        if (result.room) {
+          handleRoomResult(result.room, false);
+        }
+        if (!result.remoteAck && result.ok) {
+          scheduleTelemetryRetry(sessionGen, joinPayload, 0);
+        }
+      };
+
+      void performJoin();
+
+      pollInterval = setInterval(() => {
+        if (cancelled) return;
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+          return;
+        }
+        void mod.fetchDuelRoomSnapshot(activeSeed).then((room) => {
+          handleRoomResult(room, true);
+        });
+      }, POLL_INTERVAL_MS);
+    });
 
     return () => {
       cancelled = true;
-      clearInterval(pollInterval);
-      unsubscribeLocal();
+      if (pollInterval !== null) clearInterval(pollInterval);
+      unsubscribeLocal?.();
     };
   }, [
     activeSeed,
@@ -320,49 +376,53 @@ export function useDuelRoom({
     scheduleTelemetryRetry,
   ]);
 
-  const isMember = Boolean(duelRoom?.players.some((p) => p.id === playerId));
+  const isMember = Boolean(playerId && duelRoom?.players.some((p) => p.id === playerId));
   const joinedCount = duelRoom?.players.length ?? 0;
 
   // Push live score/move/end-state updates immediately during an active duel, retrying if final delivery fails
   useEffect(() => {
-    if (!activeSeed || duelRoomError || !isMember) return;
+    if (!activeSeed || !playerId || !playerSecret || duelRoomError || !isMember) return;
     if (joinedCount < 2 && moves === 0 && score === 0 && !isGameEnded) {
       return;
     }
 
     let cancelled = false;
     const sessionGen = sessionGenRef.current;
-    const payload: DuelSyncPayload = {
-      seed: activeSeed,
-      playerId,
-      playerSecret,
-      playerName,
-      gridSize: activeGrid,
-      spawnMode: activeMode,
-      score,
-      biggestTile,
-      moves,
-      finished: isGameEnded,
-      action: 'sync',
-      seq: nextDuelRoomSeq(activeSeed),
-    };
 
-    void syncDuelRoom(payload).then((res) => {
+    void loadDuelSync().then((mod) => {
       if (cancelled) return;
-      if (!res.ok && res.configMismatch && res.room) {
-        applyRoomUpdate(activeSeed, res.room, false);
-        onRoomConfigMismatch?.(res.room.gridSize, res.room.spawnMode);
-        return;
-      }
-      if (!res.ok) return;
-      if (res.room) {
-        applyRoomUpdate(activeSeed, res.room, true);
-      }
-      if (res.remoteAck) {
-        clearPendingRetry();
-      } else if (isGameEnded) {
-        scheduleTelemetryRetry(sessionGen, payload, 0);
-      }
+      const payload: DuelSyncPayload = {
+        seed: activeSeed,
+        playerId,
+        playerSecret,
+        playerName,
+        gridSize: activeGrid,
+        spawnMode: activeMode,
+        score,
+        biggestTile,
+        moves,
+        finished: isGameEnded,
+        action: 'sync',
+        seq: mod.nextDuelRoomSeq(activeSeed),
+      };
+
+      void mod.syncDuelRoom(payload).then((res) => {
+        if (cancelled) return;
+        if (!res.ok && res.configMismatch && res.room) {
+          applyRoomUpdate(activeSeed, res.room, mod, false);
+          onRoomConfigMismatch?.(res.room.gridSize, res.room.spawnMode);
+          return;
+        }
+        if (!res.ok) return;
+        if (res.room) {
+          applyRoomUpdate(activeSeed, res.room, mod, true);
+        }
+        if (res.remoteAck) {
+          clearPendingRetry();
+        } else if (isGameEnded) {
+          scheduleTelemetryRetry(sessionGen, payload, 0);
+        }
+      });
     });
 
     return () => {
@@ -389,14 +449,15 @@ export function useDuelRoom({
   ]);
 
   const leaveActiveDuelRoom = useCallback(async () => {
-    if (!activeSeed) return;
+    if (!activeSeed || !playerId || !playerSecret) return;
     const currentGen = sessionGenRef.current;
     const exitGen = ++sessionGenRef.current;
     explicitLeftSeedsRef.current.add(`${currentGen}:${activeSeed}`);
     clearPendingRetry();
 
     const t = latestTelemetryRef.current;
-    await syncDuelRoom({
+    const mod = await loadDuelSync();
+    await mod.syncDuelRoom({
       seed: activeSeed,
       playerId,
       playerSecret,
@@ -408,7 +469,7 @@ export function useDuelRoom({
       moves: t.moves,
       finished: true,
       action: 'leave',
-      seq: nextDuelRoomSeq(activeSeed),
+      seq: mod.nextDuelRoomSeq(activeSeed),
     });
 
     if (sessionGenRef.current === exitGen) {
@@ -417,32 +478,92 @@ export function useDuelRoom({
     }
   }, [activeSeed, activeGrid, activeMode, playerId, playerSecret, clearPendingRetry]);
 
+  const triggerDuelRematch = useCallback(async (): Promise<boolean> => {
+    if (!activeSeed || !playerId || !playerSecret) return false;
+    const mod = await loadDuelSync();
+    const res = await mod.syncDuelRoom({
+      seed: activeSeed,
+      playerId,
+      playerSecret,
+      playerName: latestTelemetryRef.current.playerName,
+      gridSize: activeGrid,
+      spawnMode: activeMode,
+      score: latestTelemetryRef.current.score,
+      biggestTile: latestTelemetryRef.current.biggestTile,
+      moves: latestTelemetryRef.current.moves,
+      finished: true,
+      expectedRound: duelRoom?.round ?? 1,
+      action: 'rematch',
+      seq: mod.nextDuelRoomSeq(activeSeed),
+    });
+    if (res.ok && res.room) {
+      applyRoomUpdate(activeSeed, res.room, mod, true);
+      return true;
+    }
+    if (res.error) {
+      onErrorToast?.(res.error);
+    }
+    return false;
+  }, [activeSeed, activeGrid, activeMode, playerId, playerSecret, duelRoom?.round, applyRoomUpdate, onErrorToast]);
+
+  const findQuickMatch = useCallback(
+    async (gridSize: GridSize, spawnMode: SpawnMode): Promise<DuelRoomSnapshot | null> => {
+      const mod = await loadDuelSync();
+      const creds = identity ?? {
+        playerId: mod.getDuelPlayerId(),
+        playerSecret: mod.getDuelPlayerSecret(),
+      };
+      if (!identity) {
+        setIdentity(creds);
+      }
+      const res = await mod.requestQuickMatchRoom({
+        playerId: creds.playerId,
+        playerSecret: creds.playerSecret,
+        playerName: latestTelemetryRef.current.playerName,
+        gridSize,
+        spawnMode,
+      });
+      if (res.ok && res.room) {
+        return res.room;
+      }
+      if (res.error) {
+        onErrorToast?.(res.error);
+      }
+      return null;
+    },
+    [identity, onErrorToast]
+  );
+
   // Clean up waiting-room slot if user closes the tab before opponent joins
   useEffect(() => {
-    if (!activeSeed || joinedCount >= 2 || typeof window === 'undefined') return;
+    if (!activeSeed || !playerId || !playerSecret || joinedCount >= 2 || typeof window === 'undefined') {
+      return;
+    }
     const onPageHide = () => {
       const t = latestTelemetryRef.current;
-      void syncDuelRoom({
-        seed: activeSeed,
-        playerId,
-        playerSecret,
-        playerName: t.playerName,
-        gridSize: activeGrid,
-        spawnMode: activeMode,
-        score: t.score,
-        biggestTile: t.biggestTile,
-        moves: t.moves,
-        finished: true,
-        action: 'leave',
-        seq: nextDuelRoomSeq(activeSeed),
-      });
+      void loadDuelSync().then((mod) =>
+        mod.syncDuelRoom({
+          seed: activeSeed,
+          playerId,
+          playerSecret,
+          playerName: t.playerName,
+          gridSize: activeGrid,
+          spawnMode: activeMode,
+          score: t.score,
+          biggestTile: t.biggestTile,
+          moves: t.moves,
+          finished: true,
+          action: 'leave',
+          seq: mod.nextDuelRoomSeq(activeSeed),
+        })
+      );
     };
     window.addEventListener('pagehide', onPageHide);
     return () => window.removeEventListener('pagehide', onPageHide);
   }, [activeSeed, activeGrid, activeMode, playerId, playerSecret, joinedCount]);
 
-  const mePlayer = duelRoom?.players.find((p) => p.id === playerId) ?? null;
-  const opponentPlayer = duelRoom?.players.find((p) => p.id !== playerId) ?? null;
+  const mePlayer = playerId ? duelRoom?.players.find((p) => p.id === playerId) ?? null : null;
+  const opponentPlayer = playerId ? duelRoom?.players.find((p) => p.id !== playerId) ?? null : null;
   const hasConfigMismatch = Boolean(
     duelRoom &&
       activeSeed &&
@@ -462,5 +583,7 @@ export function useDuelRoom({
     mePlayer,
     opponentPlayer,
     leaveActiveDuelRoom,
+    triggerDuelRematch,
+    findQuickMatch,
   };
 }
