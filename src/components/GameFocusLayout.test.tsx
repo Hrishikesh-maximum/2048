@@ -68,6 +68,9 @@ describe('Game-Focused Header, Controls & Menu Accessibility', () => {
     vi.doUnmock('../utils/replayAndAnalysis');
     vi.doUnmock('../hooks/useGame');
     vi.doUnmock('../hooks/useDuelRoom');
+    vi.doUnmock('../utils/oauthErrors');
+    vi.doUnmock('../utils/share');
+    vi.doUnmock('canvas-confetti');
     vi.unstubAllGlobals();
     vi.resetModules();
   });
@@ -1757,6 +1760,15 @@ describe('Game-Focused Header, Controls & Menu Accessibility', () => {
       });
       expect(container.textContent).toContain('Rival just forged 128!');
 
+      const dismissDuelBtn = Array.from(
+        container.querySelectorAll<HTMLButtonElement>('button[aria-label="Dismiss notification"]')
+      ).find((btn) => btn.parentElement?.textContent?.includes('Rival just forged 128!'));
+      expect(dismissDuelBtn).toBeDefined();
+      act(() => {
+        dismissDuelBtn!.click();
+      });
+      expect(container.textContent).not.toContain('Rival just forged 128!');
+
       // Round 2 resets tracking so 128 triggers again cleanly
       mockRound = 2;
       mockOppTile = 2;
@@ -1768,6 +1780,280 @@ describe('Game-Focused Header, Controls & Menu Accessibility', () => {
         root!.render(<App />);
       });
       expect(container.textContent).toContain('Rival just forged 128!');
+    } finally {
+      window.history.replaceState({}, '', '/');
+    }
+  });
+
+  it('excludes isPractice from cloud leaderboard uploads when winning corner-1024 drill (2048)', async () => {
+    vi.useFakeTimers();
+    try {
+      const submitHighscore = vi.fn().mockResolvedValue({ ok: true });
+
+      vi.doMock('canvas-confetti', () => ({
+        default: Object.assign(vi.fn(), { create: () => vi.fn() }),
+      }));
+
+      vi.doMock('../utils/api', () => ({
+        fetchSession: vi.fn().mockResolvedValue({
+          ok: true,
+          user: { id: 7, email: 'pro@example.com', displayName: 'Pro', authProvider: 'local' },
+          oauthProviders: { google: false },
+        }),
+        loginWithGmail: vi.fn(),
+        logoutSession: vi.fn().mockResolvedValue(undefined),
+        fetchLeaderboard: vi.fn().mockResolvedValue({ ok: true, leaderboard: [] }),
+        submitHighscore,
+        fetchPlayerStats: vi.fn().mockResolvedValue({ ok: true, stats: {} }),
+        syncPlayerStats: vi.fn().mockResolvedValue({ ok: true }),
+        fetchCloudProfile: vi.fn().mockResolvedValue({ ok: true, profile: null }),
+        syncCloudProfile: vi.fn().mockResolvedValue({ ok: true }),
+      }));
+
+      const { default: App } = await import('../App');
+      await act(async () => {
+        root!.render(<App />);
+        await vi.dynamicImportSettled();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      const modeTrigger = container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Choose board size and game mode"]'
+      )!;
+      act(() => {
+        modeTrigger.click();
+      });
+
+      const cornerBtn = Array.from(
+        container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')
+      ).find((b) => b.textContent?.includes('Corner 1024'))!;
+      expect(cornerBtn).toBeDefined();
+
+      await act(async () => {
+        cornerBtn.click();
+        await vi.dynamicImportSettled();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(container.textContent).toContain('Practice drill');
+      expect(container.textContent).not.toContain('Reached 2048');
+
+      // corner-1024 deterministic win sequence: UP (128+128->256), LEFT, LEFT, LEFT (1024+1024->2048)
+      for (const key of ['ArrowUp', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft']) {
+        act(() => {
+          window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+        });
+        await act(async () => {
+          vi.advanceTimersByTime(150);
+          await Promise.resolve();
+        });
+      }
+
+      await act(async () => {
+        await vi.dynamicImportSettled();
+        await Promise.resolve();
+      });
+
+      expect(container.textContent).toContain('Reached 2048');
+
+      await act(async () => {
+        vi.advanceTimersByTime(3000);
+        await Promise.resolve();
+      });
+
+      expect(submitHighscore).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('falls back on OAuth error dynamic import rejection and prevents slow import from restoring error after dismissal', async () => {
+    vi.doMock('../utils/api', () => ({
+      fetchSession: vi.fn().mockResolvedValue({ ok: true, user: null, oauthProviders: { google: false } }),
+      loginWithGmail: vi.fn(),
+      logoutSession: vi.fn().mockResolvedValue(undefined),
+      fetchLeaderboard: vi.fn().mockResolvedValue({ ok: true, leaderboard: [] }),
+      submitHighscore: vi.fn().mockResolvedValue({ ok: true }),
+      fetchPlayerStats: vi.fn().mockResolvedValue({ ok: false }),
+      syncPlayerStats: vi.fn().mockResolvedValue({ ok: true }),
+      fetchCloudProfile: vi.fn().mockResolvedValue({ ok: false }),
+      syncCloudProfile: vi.fn().mockResolvedValue({ ok: true }),
+    }));
+
+    // 1. Dynamic import rejection sets safe fallback error message
+    let rejectOAuth!: (err: Error) => void;
+    const rejectingOAuthPromise = new Promise<typeof import('../utils/oauthErrors')>((_, reject) => {
+      rejectOAuth = reject;
+    });
+    vi.doMock('../utils/oauthErrors', () => rejectingOAuthPromise);
+
+    const waitForDomCondition = async <T,>(check: () => T | null | undefined): Promise<T> => {
+      let matched: T | null | undefined = null;
+      await vi.waitFor(
+        async () => {
+          await act(async () => {
+            await Promise.resolve();
+          });
+          matched = check();
+          expect(matched).toBeTruthy();
+        },
+        { timeout: 2000, interval: 10 }
+      );
+      return matched!;
+    };
+
+    window.history.replaceState({}, '', '/?authError=access_denied');
+    try {
+      const { default: App } = await import('../App');
+      await act(async () => {
+        root!.render(<App />);
+        await Promise.resolve();
+      });
+      await waitForDomCondition(() => container.querySelector('#gmail-input'));
+
+      await act(async () => {
+        rejectOAuth(new Error('ChunkLoadError'));
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(container.textContent).toContain('Google sign-in could not be completed. Please try again.');
+
+      // 2. Slow dynamic import resolving after Play as Guest dismissal must not restore oauthLoginError
+      act(() => {
+        root!.unmount();
+      });
+      vi.resetModules();
+      root = createRoot(container);
+
+      vi.doMock('../utils/api', () => ({
+        fetchSession: vi.fn().mockResolvedValue({ ok: true, user: null, oauthProviders: { google: false } }),
+        loginWithGmail: vi.fn(),
+        logoutSession: vi.fn().mockResolvedValue(undefined),
+        fetchLeaderboard: vi.fn().mockResolvedValue({ ok: true, leaderboard: [] }),
+        submitHighscore: vi.fn().mockResolvedValue({ ok: true }),
+        fetchPlayerStats: vi.fn().mockResolvedValue({ ok: false }),
+        syncPlayerStats: vi.fn().mockResolvedValue({ ok: true }),
+        fetchCloudProfile: vi.fn().mockResolvedValue({ ok: false }),
+        syncCloudProfile: vi.fn().mockResolvedValue({ ok: true }),
+      }));
+
+      let resolveSlowOAuth!: (mod: typeof import('../utils/oauthErrors')) => void;
+      const slowOAuthPromise = new Promise<typeof import('../utils/oauthErrors')>((resolve) => {
+        resolveSlowOAuth = resolve;
+      });
+      vi.doMock('../utils/oauthErrors', () => slowOAuthPromise);
+
+      window.history.replaceState({}, '', '/?authError=access_denied');
+      const { default: AppSecond } = await import('../App');
+      await act(async () => {
+        root!.render(<AppSecond />);
+        await Promise.resolve();
+      });
+
+      const guestBtn = await waitForDomCondition(() =>
+        Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+          b.textContent?.includes('Continue as Guest')
+        )
+      );
+
+      act(() => {
+        guestBtn.click();
+      });
+      expect(container.querySelector('#gmail-input')).toBeNull();
+
+      await act(async () => {
+        resolveSlowOAuth({
+          parseOAuthQueryError: () => 'Google sign-in was cancelled. You can retry or continue as Guest.',
+        });
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      const signInBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+        (b) => b.textContent?.trim() === 'Sign in'
+      )!;
+      act(() => {
+        signInBtn.click();
+      });
+      await waitForDomCondition(() => container.querySelector('#gmail-input'));
+      expect(container.textContent).not.toContain('Google sign-in was cancelled');
+    } finally {
+      window.history.replaceState({}, '', '/');
+    }
+  });
+
+  it('handles share helper dynamic import failure in Duel challenge and copy link without throwing', async () => {
+    vi.doMock('../utils/api', () => ({
+      fetchSession: vi.fn().mockResolvedValue({ ok: true, user: null }),
+      loginWithGmail: vi.fn(),
+      logoutSession: vi.fn().mockResolvedValue(undefined),
+      fetchLeaderboard: vi.fn().mockResolvedValue({ ok: true, leaderboard: [] }),
+      submitHighscore: vi.fn().mockResolvedValue({ ok: true }),
+      fetchPlayerStats: vi.fn().mockResolvedValue({ ok: false }),
+      syncPlayerStats: vi.fn().mockResolvedValue({ ok: true }),
+      fetchCloudProfile: vi.fn().mockResolvedValue({ ok: false }),
+      syncCloudProfile: vi.fn().mockResolvedValue({ ok: true }),
+    }));
+
+    vi.doMock('../hooks/useDuelRoom', () => ({
+      useDuelRoom: () => ({
+        duelPlayerId: 'p1',
+        duelRoom: null,
+        isDuelWaiting: false,
+        duelRoomError: null,
+        mePlayer: null,
+        opponentPlayer: null,
+        leaveActiveDuelRoom: vi.fn().mockResolvedValue(undefined),
+        triggerDuelRematch: vi.fn().mockResolvedValue(true),
+        findQuickMatch: vi.fn().mockResolvedValue(null),
+      }),
+    }));
+
+    vi.doMock('../utils/share', () => Promise.reject(new Error('ChunkLoadError')));
+
+    try {
+      const { default: App } = await import('../App');
+      await act(async () => {
+        root!.render(<App />);
+        await Promise.resolve();
+      });
+
+      const modeTrigger = container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Choose board size and game mode"]'
+      )!;
+      act(() => {
+        modeTrigger.click();
+      });
+
+      const friendDuelBtn = Array.from(
+        container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')
+      ).find((b) => b.textContent?.includes('Friend Duel'))!;
+      await act(async () => {
+        friendDuelBtn.click();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      // Duel room & seed message preserved on share import failure
+      expect(container.textContent).toContain('Duel room ready (');
+      expect(container.textContent).toContain('Waiting for opponent to join.');
+
+      // Copy current duel link fallback toast executes cleanly
+      const copyDuelBtn = container.querySelector<HTMLButtonElement>(
+        'button[title="Copy Duel invite link"]'
+      )!;
+      expect(copyDuelBtn).not.toBeNull();
+      await act(async () => {
+        copyDuelBtn.click();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(container.textContent).toContain('Share seed ');
+      expect(container.textContent).toContain('with your friend to start the duel!');
+      expect(copyDuelBtn.textContent).toContain('Invite');
     } finally {
       window.history.replaceState({}, '', '/');
     }

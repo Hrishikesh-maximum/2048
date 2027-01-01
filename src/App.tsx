@@ -65,6 +65,15 @@ const GmailLoginPage = lazy(() =>
   import('./components/GmailLoginPage').then((m) => ({ default: m.GmailLoginPage }))
 );
 
+async function copyDuelLink(url: string): Promise<boolean> {
+  try {
+    const { copyShareSummary } = await import('./utils/share');
+    return await copyShareSummary(url);
+  } catch {
+    return false;
+  }
+}
+
 export const App: React.FC = () => {
   const {
     settings,
@@ -450,8 +459,11 @@ export const App: React.FC = () => {
     isDuelLockedRef.current = isDuelLocked;
   }, [isDuelLocked]);
 
+  const oauthErrorSeqRef = useRef(0);
+
   const handleLoginSuccess = useCallback(
     async (loggedInUser: AuthUser, remoteBests: UserBestScores) => {
+      oauthErrorSeqRef.current += 1;
       setOauthLoginError(null);
       setIsLoginOpen(false);
       await completeCloudLogin(loggedInUser, remoteBests);
@@ -468,9 +480,16 @@ export const App: React.FC = () => {
     const cleanQuery = params.toString();
     const nextUrl = `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ''}${window.location.hash}`;
     window.history.replaceState({}, '', nextUrl);
-    void import('./utils/oauthErrors').then(({ parseOAuthQueryError }) => {
-      setOauthLoginError(parseOAuthQueryError(rawSearch));
-    });
+    const requestSeq = ++oauthErrorSeqRef.current;
+    void import('./utils/oauthErrors')
+      .then(({ parseOAuthQueryError }) => {
+        if (oauthErrorSeqRef.current !== requestSeq) return;
+        setOauthLoginError(parseOAuthQueryError(rawSearch));
+      })
+      .catch(() => {
+        if (oauthErrorSeqRef.current !== requestSeq) return;
+        setOauthLoginError('Google sign-in could not be completed. Please try again.');
+      });
   }, []);
 
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
@@ -504,6 +523,7 @@ export const App: React.FC = () => {
   }, [isMobileRailOpen, isAnyOverlayOpen]);
 
   const handleCloseLogin = useCallback(() => {
+    oauthErrorSeqRef.current += 1;
     setOauthLoginError(null);
     setIsLoginOpen(false);
   }, []);
@@ -541,6 +561,8 @@ export const App: React.FC = () => {
   }, [isSettingsOpen, isLoginOpen]);
 
   const dismissAllOverlays = useCallback(() => {
+    oauthErrorSeqRef.current += 1;
+    setOauthLoginError(null);
     setIsLoginOpen(false);
     setIsSettingsOpen(false);
     setActiveModal(null);
@@ -590,8 +612,7 @@ export const App: React.FC = () => {
       ...duel,
       challengerName: user?.displayName || duel.challengerName,
     });
-    const { copyShareSummary } = await import('./utils/share');
-    const ok = await copyShareSummary(url);
+    const ok = await copyDuelLink(url);
     showDuelToast(
       ok
         ? `Duel link copied (${duel.seed})! Share it so both players join.`
@@ -634,8 +655,7 @@ export const App: React.FC = () => {
       startDuel(activeDuel);
     }
 
-    const { copyShareSummary } = await import('./utils/share');
-    const ok = await copyShareSummary(url);
+    const ok = await copyDuelLink(url);
     showDuelToast(
       ok
         ? `Duel link copied (${activeDuel.seed})! Waiting for opponent to join.`
