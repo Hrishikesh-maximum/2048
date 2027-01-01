@@ -401,4 +401,221 @@ describe('Live 2-Player Duel Lobby Wait, Hardening & Dual Scoreboard', () => {
       fetchFail.mockRestore();
     }
   });
+
+  it('discards stale Round 1 sync/leave updates when room is in Round 2', async () => {
+    const fetchFail = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'));
+    try {
+      await syncDuelRoom({
+        seed: 'STALE-100',
+        playerId: 'p1_st',
+        playerSecret: 'sec_p1_stale_12345',
+        playerName: 'P1',
+        gridSize: 4,
+        spawnMode: 'progressive',
+        score: 500,
+        biggestTile: 64,
+        moves: 20,
+        finished: true,
+        expectedRound: 1,
+        action: 'sync',
+      });
+      await syncDuelRoom({
+        seed: 'STALE-100',
+        playerId: 'p2_st',
+        playerSecret: 'sec_p2_stale_67890',
+        playerName: 'P2',
+        gridSize: 4,
+        spawnMode: 'progressive',
+        score: 300,
+        biggestTile: 32,
+        moves: 15,
+        finished: true,
+        expectedRound: 1,
+        action: 'sync',
+      });
+      const rematchRes = await syncDuelRoom({
+        seed: 'STALE-100',
+        playerId: 'p1_st',
+        playerSecret: 'sec_p1_stale_12345',
+        playerName: 'P1',
+        gridSize: 4,
+        spawnMode: 'progressive',
+        score: 500,
+        biggestTile: 64,
+        moves: 20,
+        finished: true,
+        expectedRound: 1,
+        action: 'rematch',
+      });
+      expect(rematchRes.ok).toBe(true);
+      expect(rematchRes.room?.round).toBe(2);
+
+      const staleSync = await syncDuelRoom({
+        seed: 'STALE-100',
+        playerId: 'p1_st',
+        playerSecret: 'sec_p1_stale_12345',
+        playerName: 'P1',
+        gridSize: 4,
+        spawnMode: 'progressive',
+        score: 999,
+        biggestTile: 128,
+        moves: 30,
+        finished: true,
+        expectedRound: 1,
+        action: 'sync',
+      });
+      expect(staleSync.ok).toBe(false);
+      expect(staleSync.staleRound).toBe(true);
+      expect(staleSync.room?.round).toBe(2);
+      expect(staleSync.room?.players.find((p) => p.id === 'p1_st')?.score).toBe(0);
+
+      const staleLeave = await syncDuelRoom({
+        seed: 'STALE-100',
+        playerId: 'p2_st',
+        playerSecret: 'sec_p2_stale_67890',
+        playerName: 'P2',
+        gridSize: 4,
+        spawnMode: 'progressive',
+        score: 300,
+        biggestTile: 32,
+        moves: 15,
+        finished: true,
+        expectedRound: 1,
+        action: 'leave',
+      });
+      expect(staleLeave.ok).toBe(false);
+      expect(staleLeave.staleRound).toBe(true);
+      expect(staleLeave.room?.status).toBe('active');
+      expect(staleLeave.room?.players.find((p) => p.id === 'p2_st')?.left).toBeUndefined();
+    } finally {
+      fetchFail.mockRestore();
+    }
+  });
+
+  it('disambiguates duel storage keys by seed+round while preserving legacy Round 1 fallback', async () => {
+    const { getStateKey, loadGameState } = await import('./gameStorage');
+    const keyR1Collision = getStateKey(4, 'progressive', 'duel', '', {
+      seed: 'FOO-R2',
+      round: 1,
+      roundSeed: 'FOO-R2',
+      targetScore: 0,
+      gridSize: 4,
+      spawnMode: 'progressive',
+    });
+    const keyR2 = getStateKey(4, 'progressive', 'duel', '', {
+      seed: 'FOO',
+      round: 2,
+      roundSeed: 'FOO-R2',
+      targetScore: 0,
+      gridSize: 4,
+      spawnMode: 'progressive',
+    });
+    expect(keyR1Collision).toBe('2048_duel_state_FOO-R2__r1');
+    expect(keyR2).toBe('2048_duel_state_FOO__r2');
+    expect(keyR1Collision).not.toBe(keyR2);
+
+    localStorage.setItem(
+      '2048_duel_state_LEG-100',
+      JSON.stringify({
+        tiles: [
+          { id: 't1', value: 16, row: 0, col: 0 },
+          { id: 't2', value: 4, row: 0, col: 1 },
+        ],
+        score: 128,
+        moves: 9,
+      })
+    );
+    const loaded = loadGameState(4, 'progressive', 'duel', {
+      seed: 'LEG-100',
+      round: 1,
+      roundSeed: 'LEG-100',
+      targetScore: 0,
+      gridSize: 4,
+      spawnMode: 'progressive',
+    });
+    expect(loaded.score).toBe(128);
+    expect(loaded.moves).toBe(9);
+  });
+
+  it('requires remoteAck on online rematch in useDuelRoom', async () => {
+    const { useDuelRoom } = await import('../hooks/useDuelRoom');
+    const now = Date.now();
+    const finishedRoom = {
+      seed: 'REM-ACK1',
+      round: 1,
+      roundSeed: 'REM-ACK1',
+      gridSize: 4 as const,
+      spawnMode: 'progressive' as const,
+      status: 'finished' as const,
+      version: 3,
+      createdAt: now - 1000,
+      updatedAt: now,
+      players: [
+        { id: getDuelPlayerId(), name: 'P1', score: 200, biggestTile: 32, moves: 10, finished: true, lastSeen: now },
+        { id: 'opp_ack_2', name: 'P2', score: 150, biggestTile: 16, moves: 9, finished: true, lastSeen: now },
+      ],
+    };
+
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('duel=1') && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body || '{}')) as { action?: string };
+        if (body.action === 'rematch') {
+          return new Response(JSON.stringify({ ok: false, error: 'Server busy' }), {
+            status: 500,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify({ ok: true, room: finishedRoom }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ ok: true, room: finishedRoom }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    const onDuelRematchStarted = vi.fn();
+    const onErrorToast = vi.fn();
+    let latestHook: ReturnType<typeof useDuelRoom> | null = null;
+
+    function Harness() {
+      const res = useDuelRoom({
+        playMode: 'duel',
+        duel: {
+          seed: 'REM-ACK1',
+          round: 1,
+          roundSeed: 'REM-ACK1',
+          targetScore: 0,
+          gridSize: 4,
+          spawnMode: 'progressive',
+        },
+        playerName: 'P1',
+        score: 200,
+        biggestTile: 32,
+        moves: 10,
+        isGameEnded: true,
+        onDuelRematchStarted,
+        onErrorToast,
+      });
+      latestHook = res;
+      return null;
+    }
+
+    try {
+      await act(async () => {
+        root!.render(<Harness />);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      const ok = await act(async () => latestHook!.triggerDuelRematch());
+      expect(ok).toBe(false);
+      expect(onDuelRematchStarted).not.toHaveBeenCalled();
+      expect(onErrorToast).toHaveBeenCalled();
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
 });

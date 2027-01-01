@@ -60,7 +60,10 @@ export function getStateKey(
   duel: DuelChallenge | null
 ): string {
   if (playMode === 'daily') return `2048_daily_state_${dailyDate}`;
-  if (playMode === 'duel' && duel) return `2048_duel_state_${duel.roundSeed || duel.seed}`;
+  if (playMode === 'duel' && duel) {
+    const round = duel.round ?? 1;
+    return `2048_duel_state_${duel.seed}__r${round}`;
+  }
   if (spawnMode === 'progressive') return `2048_game_state_${size}`;
   if (spawnMode === 'fibonacci') return `2048_fib_state_${size}`;
   if (spawnMode === 'arcade') return `2048_arcade_state_${size}`;
@@ -187,10 +190,19 @@ export function loadGameState(
   const defaultTimer = effectiveSpawnMode === 'blitz' ? INITIAL_BLITZ_SECONDS : 0;
 
   try {
+    const primaryRaw = localStorage.getItem(
+      getStateKey(effectiveSize, effectiveSpawnMode, playMode, dailyDate, duel)
+    );
+    const legacyDuelRaw =
+      primaryRaw === null && playMode === 'duel' && duel && (duel.round ?? 1) === 1
+        ? (localStorage.getItem(`2048_duel_state_${duel.roundSeed || duel.seed}`) ??
+          (duel.roundSeed && duel.roundSeed !== duel.seed
+            ? localStorage.getItem(`2048_duel_state_${duel.seed}`)
+            : null))
+        : null;
     const raw =
-      localStorage.getItem(
-        getStateKey(effectiveSize, effectiveSpawnMode, playMode, dailyDate, duel)
-      ) ??
+      primaryRaw ??
+      legacyDuelRaw ??
       (playMode === 'standard' && effectiveSpawnMode === 'progressive' && effectiveSize === 4
         ? localStorage.getItem(LEGACY_KEY_STATE)
         : null);

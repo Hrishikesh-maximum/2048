@@ -14,7 +14,10 @@ type DuelSyncModule = typeof import('../utils/duelSync');
 let duelSyncModulePromise: Promise<DuelSyncModule> | null = null;
 function loadDuelSync(): Promise<DuelSyncModule> {
   if (!duelSyncModulePromise) {
-    duelSyncModulePromise = import('../utils/duelSync');
+    duelSyncModulePromise = import('../utils/duelSync').catch((err) => {
+      duelSyncModulePromise = null;
+      throw err;
+    });
   }
   return duelSyncModulePromise;
 }
@@ -94,6 +97,7 @@ export function useDuelRoom({
     playerName,
     gridSize: duel?.gridSize ?? (4 as GridSize),
     spawnMode: duel?.spawnMode ?? ('progressive' as SpawnMode),
+    round: duel?.round ?? 1,
   });
 
   useEffect(() => {
@@ -105,8 +109,9 @@ export function useDuelRoom({
       playerName,
       gridSize: duel?.gridSize ?? 4,
       spawnMode: duel?.spawnMode ?? 'progressive',
+      round: duel?.round ?? 1,
     };
-  }, [score, biggestTile, moves, isGameEnded, playerName, duel?.gridSize, duel?.spawnMode]);
+  }, [score, biggestTile, moves, isGameEnded, playerName, duel?.gridSize, duel?.spawnMode, duel?.round]);
 
   const activeSeed = playMode === 'duel' && duel ? fallbackSanitizeSeed(duel.seed) : null;
   const activeGrid = duel?.gridSize ?? 4;
@@ -212,6 +217,13 @@ export function useDuelRoom({
           retryTimerRef.current = null;
           const pending = pendingRetryRef.current;
           if (!pending || sessionGenRef.current !== pending.sessionGen) return;
+          if (
+            pending.payload.expectedRound !== undefined &&
+            latestTelemetryRef.current.round !== pending.payload.expectedRound
+          ) {
+            pendingRetryRef.current = null;
+            return;
+          }
 
           void loadDuelSync().then((mod) =>
             mod.syncDuelRoom(pending.payload).then((res) => {
@@ -223,7 +235,7 @@ export function useDuelRoom({
                 }
                 return;
               }
-              if (!res.ok && (res.full || res.configMismatch || res.unauthorized)) {
+              if (!res.ok && (res.full || res.configMismatch || res.unauthorized || res.staleRound)) {
                 pendingRetryRef.current = null;
                 return;
               }
@@ -276,6 +288,7 @@ export function useDuelRoom({
           biggestTile: t.biggestTile,
           moves: t.moves,
           finished: true,
+          expectedRound: t.round,
           action: 'leave',
           seq: mod.nextDuelRoomSeq(activeSeed),
         })
@@ -322,6 +335,7 @@ export function useDuelRoom({
           biggestTile: t.biggestTile,
           moves: t.moves,
           finished: t.isGameEnded,
+          expectedRound: t.round,
           action: 'join',
           seq: mod.nextDuelRoomSeq(activeSeed),
         };
@@ -368,6 +382,7 @@ export function useDuelRoom({
     activeSeed,
     activeGrid,
     activeMode,
+    activeDuelRound,
     playerId,
     playerSecret,
     applyRoomUpdate,
@@ -402,6 +417,7 @@ export function useDuelRoom({
         biggestTile,
         moves,
         finished: isGameEnded,
+        expectedRound: activeDuelRound,
         action: 'sync',
         seq: mod.nextDuelRoomSeq(activeSeed),
       };
@@ -432,6 +448,7 @@ export function useDuelRoom({
     activeSeed,
     activeGrid,
     activeMode,
+    activeDuelRound,
     playerId,
     playerSecret,
     playerName,
@@ -468,6 +485,7 @@ export function useDuelRoom({
       biggestTile: t.biggestTile,
       moves: t.moves,
       finished: true,
+      expectedRound: t.round,
       action: 'leave',
       seq: mod.nextDuelRoomSeq(activeSeed),
     });
@@ -480,7 +498,9 @@ export function useDuelRoom({
 
   const triggerDuelRematch = useCallback(async (): Promise<boolean> => {
     if (!activeSeed || !playerId || !playerSecret) return false;
+    const sessionGen = sessionGenRef.current;
     const mod = await loadDuelSync();
+    if (sessionGenRef.current !== sessionGen) return false;
     const res = await mod.syncDuelRoom({
       seed: activeSeed,
       playerId,
@@ -492,19 +512,24 @@ export function useDuelRoom({
       biggestTile: latestTelemetryRef.current.biggestTile,
       moves: latestTelemetryRef.current.moves,
       finished: true,
-      expectedRound: duelRoom?.round ?? 1,
+      expectedRound: duelRoom?.round ?? activeDuelRound,
       action: 'rematch',
       seq: mod.nextDuelRoomSeq(activeSeed),
     });
-    if (res.ok && res.room) {
+    if (sessionGenRef.current !== sessionGen) return false;
+    if (res.ok && res.remoteAck && res.room) {
       applyRoomUpdate(activeSeed, res.room, mod, true);
       return true;
+    }
+    if (res.ok && !res.remoteAck) {
+      onErrorToast?.('Unable to confirm rematch with server. Please try again.');
+      return false;
     }
     if (res.error) {
       onErrorToast?.(res.error);
     }
     return false;
-  }, [activeSeed, activeGrid, activeMode, playerId, playerSecret, duelRoom?.round, applyRoomUpdate, onErrorToast]);
+  }, [activeSeed, activeGrid, activeMode, activeDuelRound, playerId, playerSecret, duelRoom?.round, applyRoomUpdate, onErrorToast]);
 
   const findQuickMatch = useCallback(
     async (gridSize: GridSize, spawnMode: SpawnMode): Promise<DuelRoomSnapshot | null> => {
@@ -553,6 +578,7 @@ export function useDuelRoom({
           biggestTile: t.biggestTile,
           moves: t.moves,
           finished: true,
+          expectedRound: t.round,
           action: 'leave',
           seq: mod.nextDuelRoomSeq(activeSeed),
         })

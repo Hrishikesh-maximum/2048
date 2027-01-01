@@ -376,6 +376,7 @@ export interface DuelSyncResult {
   full?: boolean;
   configMismatch?: boolean;
   unauthorized?: boolean;
+  staleRound?: boolean;
   remoteAck: boolean;
   room: DuelRoomSnapshot | null;
   error?: string;
@@ -402,6 +403,10 @@ function applyLocalTransition(
   const seed = sanitizeRoomSeed(payload.seed);
   if (payload.action === 'leave') {
     if (!existing) return { ok: true, room: null };
+    const currRound = existing.round ?? 1;
+    if (payload.expectedRound !== undefined && payload.expectedRound !== currRound) {
+      return { ok: false, staleRound: true, room: existing, error: 'Stale duel round.' };
+    }
     const nextPlayers =
       existing.status === 'waiting'
         ? existing.players.filter((p) => p.id !== payload.playerId)
@@ -465,6 +470,13 @@ function applyLocalTransition(
       broadcastDuelRoomUpdate(committed.snapshot);
     }
     return { ok: true, room: committed.snapshot };
+  }
+
+  if (existing && payload.expectedRound !== undefined) {
+    const currRound = existing.round ?? 1;
+    if (payload.expectedRound !== currRound) {
+      return { ok: false, staleRound: true, room: existing, error: 'Stale duel round.' };
+    }
   }
 
   if (
@@ -574,6 +586,7 @@ export async function syncDuelRoom(payload: DuelSyncPayload): Promise<DuelSyncRe
         ok?: boolean;
         full?: boolean;
         configMismatch?: boolean;
+        staleRound?: boolean;
         error?: string;
         room?: DuelRoomSnapshot | null;
       };
@@ -611,6 +624,24 @@ export async function syncDuelRoom(payload: DuelSyncPayload): Promise<DuelSyncRe
           remoteAck: false,
           room: authoritative ?? null,
           error: data.error || 'Duel room configuration mismatch.',
+        };
+      }
+
+      if (res.status === 409 && data?.staleRound) {
+        const authoritative = data.room ?? localCurrent;
+        if (authoritative) {
+          if (typeof authoritative.version === 'number') {
+            latestServerVersionBySeed.set(seed, authoritative.version);
+          }
+          latestRoomBySeed.set(seed, authoritative);
+          broadcastDuelRoomUpdate(authoritative);
+        }
+        return {
+          ok: false,
+          staleRound: true,
+          remoteAck: false,
+          room: authoritative ?? null,
+          error: data.error || 'Stale duel round.',
         };
       }
 

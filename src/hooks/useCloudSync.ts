@@ -41,6 +41,8 @@ interface UseCloudSyncOptions {
   gameMoves: number;
   gameElapsedSeconds: number;
   gameInitialTiles?: CompactTileSnapshot[];
+  gameInitialScore?: number;
+  gameTruncatedMoves?: number;
   gameReplayEvents?: ReplayEvent[];
   isDaily: boolean;
   isGameEnded?: boolean;
@@ -100,6 +102,8 @@ export function useCloudSync({
   gameMoves,
   gameElapsedSeconds,
   gameInitialTiles,
+  gameInitialScore = 0,
+  gameTruncatedMoves = 0,
   gameReplayEvents,
   isDaily,
   isGameEnded = false,
@@ -352,15 +356,38 @@ export function useCloudSync({
           ? { durationSeconds: Math.max(0, Math.floor(gameElapsedSeconds)) }
           : {}),
       };
+      const hasUncheckpointedStart =
+        gameInitialScore === 0 &&
+        gameTruncatedMoves === 0 &&
+        Boolean(gameInitialTiles) &&
+        gameInitialTiles!.length === 2 &&
+        gameInitialTiles!.every(
+          (t) =>
+            !t.f &&
+            !t.m &&
+            Number.isInteger(t.v) &&
+            t.v >= 1 &&
+            Number.isInteger(t.r) &&
+            t.r >= 0 &&
+            t.r < leaderboardGridSize &&
+            Number.isInteger(t.c) &&
+            t.c >= 0 &&
+            t.c < leaderboardGridSize
+        );
+      const hasCompatibleEvents =
+        Boolean(gameReplayEvents) &&
+        gameReplayEvents!.length >= 1 &&
+        gameReplayEvents!.length <= (isDaily ? 3500 : 1500) &&
+        gameReplayEvents!.every(
+          (e) => e.kind === 'move' || (activeLeaderboardMode === 'arcade' && e.kind === 'powerup')
+        ) &&
+        gameReplayEvents!.filter((e) => e.kind === 'move').length === gameMoves &&
+        gameReplayEvents![gameReplayEvents!.length - 1]?.scoreAfter === gameScore;
       const candidateReplay =
-        gameInitialTiles &&
-        gameInitialTiles.length === 2 &&
-        gameReplayEvents &&
-        gameReplayEvents.length === gameMoves &&
-        gameReplayEvents.length <= (isDaily ? 3500 : 1500)
+        hasUncheckpointedStart && hasCompatibleEvents
           ? {
-              initialTiles: gameInitialTiles,
-              replayEvents: gameReplayEvents,
+              initialTiles: gameInitialTiles!,
+              replayEvents: gameReplayEvents!,
             }
           : undefined;
       const payloadWithReplay = candidateReplay
@@ -394,6 +421,8 @@ export function useCloudSync({
     gameMoves,
     gameElapsedSeconds,
     gameInitialTiles,
+    gameInitialScore,
+    gameTruncatedMoves,
     gameReplayEvents,
     gridSize,
     activeLeaderboardMode,

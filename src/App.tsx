@@ -290,6 +290,8 @@ export const App: React.FC = () => {
     gameMoves: gameState.moves,
     gameElapsedSeconds: gameState.elapsedSeconds,
     gameInitialTiles: gameState.initialTiles,
+    gameInitialScore: gameState.initialScore,
+    gameTruncatedMoves: gameState.truncatedMoves,
     gameReplayEvents: gameState.replayEvents,
     isDaily: playMode === 'daily',
     isGameEnded: gameState.isGameOver || Boolean(gameState.timeUp) || gameState.hasWon,
@@ -554,7 +556,16 @@ export const App: React.FC = () => {
     return ok;
   }, [duel, user?.displayName, showDuelToast]);
 
+  const quickMatchSeqRef = useRef(0);
+  useEffect(() => {
+    quickMatchSeqRef.current += 1;
+    return () => {
+      quickMatchSeqRef.current += 1;
+    };
+  }, [gridSize, spawnMode, playMode, duel?.seed]);
+
   const handleExitDuel = useCallback(() => {
+    quickMatchSeqRef.current += 1;
     isDuelLockedRef.current = false;
     void leaveActiveDuelRoom();
     exitDuel();
@@ -589,8 +600,9 @@ export const App: React.FC = () => {
   }, [duel, user?.displayName, gridSize, spawnMode, startDuel, showDuelToast]);
 
   const handleQuickMatch = useCallback(async () => {
+    const requestSeq = ++quickMatchSeqRef.current;
     const room = await findQuickMatch(gridSize, spawnMode);
-    if (!room) return;
+    if (!room || quickMatchSeqRef.current !== requestSeq) return;
     isDuelLockedRef.current = true;
     const matchedDuel: DuelChallenge = {
       seed: room.seed,
@@ -638,7 +650,15 @@ export const App: React.FC = () => {
 
   const handleImportBackup = useCallback(
     async (rawJson: string): Promise<{ ok: boolean; message: string }> => {
-      const { parseValidatedBackupJson } = await import('./utils/backupCodec');
+      let parseValidatedBackupJson: typeof import('./utils/backupCodec').parseValidatedBackupJson;
+      try {
+        ({ parseValidatedBackupJson } = await import('./utils/backupCodec'));
+      } catch {
+        return {
+          ok: false,
+          message: 'Failed to load backup importer. Please check your connection and try again.',
+        };
+      }
       const parsed = parseValidatedBackupJson(rawJson);
       if ('error' in parsed) {
         return { ok: false, message: parsed.error };
