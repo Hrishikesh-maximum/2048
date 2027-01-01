@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import type {
   CompactTileSnapshot,
+  Direction,
   GridCell,
   GridSize,
   MistakeFinding,
@@ -218,6 +219,116 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
   const maxFrameIdx = Math.max(0, frames.length - 1);
   const safeFrameIndex = Math.min(frameIndex, maxFrameIdx);
 
+  const moveAnalytics = useMemo(() => {
+    const counts: Record<Direction, number> = {
+      UP: 0,
+      DOWN: 0,
+      LEFT: 0,
+      RIGHT: 0,
+    };
+    const scores: number[] = [initialScore];
+    for (let i = 0; i < replayEvents.length; i++) {
+      const evt = replayEvents[i];
+      scores.push(evt.scoreAfter);
+      if (evt.kind === 'move') {
+        counts[evt.dir] += 1;
+      }
+    }
+
+    const totalMoves = counts.UP + counts.DOWN + counts.LEFT + counts.RIGHT;
+    const directions: Array<{
+      dir: Direction;
+      symbol: string;
+      label: string;
+      count: number;
+      pct: number;
+    }> = [
+      {
+        dir: 'UP',
+        symbol: '↑',
+        label: 'Up',
+        count: counts.UP,
+        pct: totalMoves > 0 ? Math.round((counts.UP / totalMoves) * 100) : 0,
+      },
+      {
+        dir: 'DOWN',
+        symbol: '↓',
+        label: 'Down',
+        count: counts.DOWN,
+        pct: totalMoves > 0 ? Math.round((counts.DOWN / totalMoves) * 100) : 0,
+      },
+      {
+        dir: 'LEFT',
+        symbol: '←',
+        label: 'Left',
+        count: counts.LEFT,
+        pct: totalMoves > 0 ? Math.round((counts.LEFT / totalMoves) * 100) : 0,
+      },
+      {
+        dir: 'RIGHT',
+        symbol: '→',
+        label: 'Right',
+        count: counts.RIGHT,
+        pct: totalMoves > 0 ? Math.round((counts.RIGHT / totalMoves) * 100) : 0,
+      },
+    ];
+
+    const svgWidth = 240;
+    const svgHeight = 44;
+    const padX = 6;
+    const padY = 6;
+    const innerW = svgWidth - padX * 2;
+    const innerH = svgHeight - padY * 2;
+
+    let minScore = scores[0] ?? 0;
+    let maxScore = scores[0] ?? 0;
+    for (let i = 1; i < scores.length; i++) {
+      if (scores[i] < minScore) minScore = scores[i];
+      if (scores[i] > maxScore) maxScore = scores[i];
+    }
+
+    const startScore = scores[0] ?? 0;
+    const finalScore = scores[scores.length - 1] ?? 0;
+    const span = maxScore - minScore;
+
+    const points =
+      scores.length >= 2
+        ? scores.map((score, idx) => {
+            const x = padX + (idx / (scores.length - 1)) * innerW;
+            const y =
+              span === 0
+                ? maxScore === 0
+                  ? svgHeight - padY
+                  : padY + innerH / 2
+                : padY + (1 - (score - minScore) / span) * innerH;
+            return { x, y };
+          })
+        : [
+            { x: padX, y: svgHeight - padY },
+            { x: svgWidth - padX, y: svgHeight - padY },
+          ];
+
+    const polylinePoints = points.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+    const baselineY = svgHeight - padY;
+    const areaPoints = `${padX.toFixed(1)},${baselineY.toFixed(1)} ${polylinePoints} ${(svgWidth - padX).toFixed(1)},${baselineY.toFixed(1)}`;
+
+    return {
+      totalMoves,
+      directions,
+      startScore,
+      finalScore,
+      maxScore,
+      hasSeries: replayEvents.length > 0,
+      svgWidth,
+      svgHeight,
+      baselineY,
+      padX,
+      points,
+      polylinePoints,
+      areaPoints,
+    };
+  }, [initialScore, replayEvents]);
+
   useEffect(() => {
     if (!isOpen || tab !== 'replay') return;
     const handleReplayKeys = (e: KeyboardEvent) => {
@@ -264,6 +375,9 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
   if (!isOpen) return null;
 
   const currentFrame = frames[safeFrameIndex] ?? frames[0];
+  const activeSparkPoint = moveAnalytics.hasSeries
+    ? moveAnalytics.points[Math.min(safeFrameIndex, moveAnalytics.points.length - 1)] ?? null
+    : null;
   const boardRadius = getBoardShapeClass(tileShape);
   const cellRadius = getTileShapeClass(tileShape, gridSize);
   const fontClass = getTileFontClass(tileFont);
@@ -625,6 +739,144 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
                     ))}
                   </div>
                 </div>
+
+                {/* Move Analytics & Score Progression Sparkline */}
+                <section
+                  aria-label="Move analytics and score progression"
+                  className="surface-subtle rounded-xl p-3 space-y-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>
+                      Move Mix
+                    </span>
+                    <span className="text-[11px] font-mono slashed-zero-nums" style={{ color: 'var(--text-muted)' }}>
+                      {moveAnalytics.totalMoves} {moveAnalytics.totalMoves === 1 ? 'move' : 'moves'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {moveAnalytics.directions.map(({ dir, symbol, label, count, pct }) => (
+                      <div
+                        key={dir}
+                        aria-label={`${label} moves: ${count} (${pct}%)`}
+                        className="surface-raised rounded-lg px-2 py-1.5 text-center space-y-1"
+                      >
+                        <div className="flex items-center justify-center gap-1 leading-none">
+                          <span
+                            aria-hidden="true"
+                            className="text-xs font-bold"
+                            style={{ color: count > 0 ? 'var(--accent)' : 'var(--text-muted)' }}
+                          >
+                            {symbol}
+                          </span>
+                          <span
+                            className="font-mono text-xs font-semibold slashed-zero-nums"
+                            style={{ color: 'var(--text-primary)' }}
+                          >
+                            {count}
+                          </span>
+                        </div>
+                        <p
+                          className="font-mono text-[10px] leading-none slashed-zero-nums"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          {pct}%
+                        </p>
+                        <div
+                          className="h-1 w-full rounded-full overflow-hidden"
+                          style={{ backgroundColor: 'var(--surface-card)' }}
+                        >
+                          <div
+                            className="h-full rounded-full"
+                            style={{
+                              width: `${pct}%`,
+                              backgroundColor: 'var(--accent)',
+                            }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="pt-1 space-y-1" style={{ borderTop: '1px solid var(--border-hairline)' }}>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>
+                        Score Progression
+                      </span>
+                      <span
+                        className="font-mono text-[11px] font-semibold slashed-zero-nums"
+                        style={{ color: 'var(--text-primary)' }}
+                      >
+                        {moveAnalytics.hasSeries
+                          ? `${moveAnalytics.startScore.toLocaleString()} → ${moveAnalytics.finalScore.toLocaleString()}`
+                          : 'No moves recorded yet'}
+                      </span>
+                    </div>
+
+                    <svg
+                      viewBox={`0 0 ${moveAnalytics.svgWidth} ${moveAnalytics.svgHeight}`}
+                      className="w-full h-11 overflow-visible"
+                      role="img"
+                      aria-label={
+                        moveAnalytics.hasSeries
+                          ? `Score progression from ${moveAnalytics.startScore.toLocaleString()} to ${moveAnalytics.finalScore.toLocaleString()} across ${replayEvents.length} actions, peak ${moveAnalytics.maxScore.toLocaleString()}`
+                          : 'Score progression chart: no moves recorded yet'
+                      }
+                    >
+                      <line
+                        x1={moveAnalytics.padX}
+                        y1={moveAnalytics.baselineY}
+                        x2={moveAnalytics.svgWidth - moveAnalytics.padX}
+                        y2={moveAnalytics.baselineY}
+                        stroke="var(--border-hairline)"
+                        strokeWidth="1"
+                      />
+                      {moveAnalytics.hasSeries ? (
+                        <>
+                          <polygon fill="var(--accent-soft)" points={moveAnalytics.areaPoints} />
+                          <polyline
+                            fill="none"
+                            stroke="var(--accent)"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            points={moveAnalytics.polylinePoints}
+                          />
+                          {activeSparkPoint && (
+                            <circle
+                              cx={activeSparkPoint.x.toFixed(1)}
+                              cy={activeSparkPoint.y.toFixed(1)}
+                              r="3.2"
+                              fill="var(--accent)"
+                              stroke="var(--surface-card)"
+                              strokeWidth="1.5"
+                            />
+                          )}
+                        </>
+                      ) : (
+                        <polyline
+                          fill="none"
+                          stroke="var(--accent)"
+                          strokeOpacity={0.35}
+                          strokeWidth="1.5"
+                          strokeDasharray="4 4"
+                          strokeLinecap="round"
+                          points={moveAnalytics.polylinePoints}
+                        />
+                      )}
+                    </svg>
+
+                    {moveAnalytics.hasSeries && (
+                      <div
+                        className="flex items-center justify-between text-[10px] font-mono slashed-zero-nums"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        <span>Start {moveAnalytics.startScore.toLocaleString()}</span>
+                        <span>Peak {moveAnalytics.maxScore.toLocaleString()}</span>
+                      </div>
+                    )}
+                  </div>
+                </section>
               </>
             ) : (
               <p className="py-8 text-center text-xs" style={{ color: 'var(--text-muted)' }}>

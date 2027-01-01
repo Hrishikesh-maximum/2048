@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Trophy, X, Crown, Mail } from 'lucide-react';
+import { Trophy, X, Crown, Mail, ChevronDown, ChevronUp, Medal } from 'lucide-react';
 import type { GridSize } from '../types/game';
 import type { AuthUser, LeaderboardEntry, LeaderboardMode } from '../types/auth';
 import { fetchLeaderboard } from '../utils/api';
@@ -7,6 +7,14 @@ import { getTodayDateKey } from '../utils/gameLogic';
 import { useDialogA11y } from '../utils/dialogA11y';
 import { useScrolledPast, useSwipeBack, useSwipeTabs } from '../hooks/useUiGestures';
 import { SkeletonLeaderboardRows } from './Skeleton';
+
+function getYesterdayUtcDateKey(todayUtc: string): string {
+  const todayMs = Date.parse(`${todayUtc}T00:00:00Z`);
+  if (!Number.isFinite(todayMs)) {
+    return new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  }
+  return new Date(todayMs - 86_400_000).toISOString().slice(0, 10);
+}
 
 interface LeaderboardModalProps {
   isOpen: boolean;
@@ -46,6 +54,16 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
     entries: [],
     offline: false,
   });
+  const [yesterdayExpanded, setYesterdayExpanded] = useState(false);
+  const [yesterdayState, setYesterdayState] = useState<{
+    loadedDate: string | null;
+    entries: LeaderboardEntry[];
+    offline: boolean;
+  }>({
+    loadedDate: null,
+    entries: [],
+    offline: false,
+  });
   const dialogRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const isScrolled = useScrolledPast(10, listRef);
@@ -67,6 +85,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   });
 
   const dailyDate = getTodayDateKey();
+  const yesterdayUtc = getYesterdayUtcDateKey(dailyDate);
   const effectiveGrid: GridSize = selectedMode === 'daily' ? 4 : selectedGrid;
   const currentKey = `${effectiveGrid}:${selectedMode}:${selectedMode === 'daily' ? dailyDate : ''}`;
 
@@ -86,11 +105,37 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
     };
   }, [isOpen, effectiveGrid, selectedMode, dailyDate, currentKey]);
 
+  useEffect(() => {
+    if (!isOpen || selectedMode !== 'daily' || !yesterdayExpanded) return;
+    if (yesterdayState.loadedDate === yesterdayUtc) return;
+    let cancelled = false;
+    fetchLeaderboard(4, 'daily', yesterdayUtc).then((res) => {
+      if (cancelled) return;
+      setYesterdayState({
+        loadedDate: yesterdayUtc,
+        entries: (res.leaderboard || []).slice(0, 3),
+        offline: Boolean(res.offline) || !res.ok,
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, selectedMode, yesterdayExpanded, yesterdayUtc, yesterdayState.loadedDate]);
+
   if (!isOpen) return null;
 
   const loading = boardState.loadedKey !== currentKey;
   const entries = boardState.entries;
   const offline = boardState.offline;
+  const yesterdayLoading = yesterdayExpanded && yesterdayState.loadedDate !== yesterdayUtc;
+
+  const handleToggleYesterday = () => {
+    const next = !yesterdayExpanded;
+    setYesterdayExpanded(next);
+    if (next && yesterdayState.offline) {
+      setYesterdayState({ loadedDate: null, entries: [], offline: false });
+    }
+  };
 
   return (
     <div
@@ -227,6 +272,119 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
           {...gridSwipeHandlers}
           className="flex-1 overflow-y-auto space-y-2 pr-0.5"
         >
+          {selectedMode === 'daily' && (
+            <section
+              aria-label="Yesterday's Daily Podium"
+              className="surface-subtle rounded-xl overflow-hidden"
+            >
+              <button
+                type="button"
+                aria-expanded={yesterdayExpanded}
+                aria-controls="yesterday-daily-podium"
+                onClick={handleToggleYesterday}
+                className="w-full min-h-11 sm:min-h-9 px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <Medal size={14} strokeWidth={1.7} style={{ color: 'var(--accent)' }} className="shrink-0" />
+                  <span className="text-xs font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
+                    Yesterday&apos;s Top 3
+                  </span>
+                  <span
+                    className="text-[11px] font-mono slashed-zero-nums shrink-0"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    {yesterdayUtc}
+                  </span>
+                </span>
+                <span className="shrink-0" style={{ color: 'var(--text-muted)' }}>
+                  {yesterdayExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                </span>
+              </button>
+
+              {yesterdayExpanded && (
+                <div
+                  id="yesterday-daily-podium"
+                  className="px-3 pb-3 pt-2 space-y-1.5 animate-tab-panel"
+                  style={{ borderTop: '1px solid var(--border-hairline)' }}
+                >
+                  {yesterdayLoading ? (
+                    <div className="animate-fade-together">
+                      <span role="status" className="sr-only">
+                        Loading yesterday&apos;s top 3
+                      </span>
+                      <SkeletonLeaderboardRows rows={3} />
+                    </div>
+                  ) : yesterdayState.offline ? (
+                    <div className="py-2 text-center space-y-0.5">
+                      <p className="text-xs font-medium" style={{ color: 'var(--text-primary)' }}>
+                        Yesterday&apos;s podium unavailable right now
+                      </p>
+                      <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                        Check your connection to view archived Daily results.
+                      </p>
+                    </div>
+                  ) : yesterdayState.entries.length === 0 ? (
+                    <p className="py-2 text-center text-xs slashed-zero-nums" style={{ color: 'var(--text-muted)' }}>
+                      No scores recorded for {yesterdayUtc} yet.
+                    </p>
+                  ) : (
+                    yesterdayState.entries.slice(0, 3).map((entry) => (
+                      <div
+                        key={`yesterday-${entry.rank}-${entry.displayName}`}
+                        className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg"
+                        style={{
+                          background: entry.isCurrentUser ? 'var(--soft-gradient)' : 'var(--surface-raised)',
+                          border: entry.isCurrentUser
+                            ? '1px solid var(--accent)'
+                            : '1px solid var(--border-hairline)',
+                        }}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="w-5 h-5 rounded font-mono text-[11px] font-semibold slashed-zero-nums flex items-center justify-center shrink-0"
+                            style={{
+                              backgroundColor: 'var(--surface-card)',
+                              color: entry.rank === 1 ? 'var(--accent)' : 'var(--text-secondary)',
+                            }}
+                          >
+                            {entry.rank === 1 ? (
+                              <>
+                                <Crown size={11} strokeWidth={1.75} aria-hidden="true" />
+                                <span className="sr-only">1</span>
+                              </>
+                            ) : (
+                              entry.rank
+                            )}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-xs font-medium truncate" style={{ color: 'var(--text-primary)' }}>
+                              {entry.displayName}{' '}
+                              {entry.isCurrentUser && (
+                                <span className="text-[11px]" style={{ color: 'var(--accent)' }}>
+                                  (You)
+                                </span>
+                              )}
+                            </p>
+                            <p className="text-[11px] slashed-zero-nums truncate" style={{ color: 'var(--text-muted)' }}>
+                              {entry.moves} moves · Tile {entry.biggestTile}
+                            </p>
+                          </div>
+                        </div>
+
+                        <span
+                          className="text-xs font-mono font-semibold slashed-zero-nums shrink-0"
+                          style={{ color: 'var(--text-primary)' }}
+                        >
+                          {entry.bestScore.toLocaleString()}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+            </section>
+          )}
+
           {loading ? (
             <div className="animate-fade-together">
               <span role="status" className="sr-only">

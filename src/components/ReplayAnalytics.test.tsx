@@ -1,0 +1,433 @@
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CompactTileSnapshot, ReplayEvent } from '../types/game';
+import type { LeaderboardResponse } from '../utils/api';
+import { getThemeById } from '../utils/themes';
+
+function createMemoryStorage(): Storage {
+  const store = new Map<string, string>();
+  return {
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    getItem(key: string) {
+      return store.get(key) ?? null;
+    },
+    key(index: number) {
+      return Array.from(store.keys())[index] ?? null;
+    },
+    removeItem(key: string) {
+      store.delete(key);
+    },
+    setItem(key: string, value: string) {
+      store.set(key, String(value));
+    },
+  };
+}
+
+async function flushEffects(): Promise<void> {
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+}
+
+describe('Replay Analytics & Yesterday Daily Podium', () => {
+  let container: HTMLDivElement;
+  let root: ReturnType<typeof createRoot> | null = null;
+
+  beforeEach(() => {
+    vi.resetModules();
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    vi.stubGlobal('localStorage', createMemoryStorage());
+    vi.stubGlobal('sessionStorage', createMemoryStorage());
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    if (root) {
+      act(() => {
+        root!.unmount();
+      });
+      root = null;
+    }
+    container.remove();
+    vi.doUnmock('../utils/api');
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    vi.resetModules();
+  });
+
+  describe('ReplayAndMistakesModal move analytics & SVG sparkline', () => {
+    const baseTiles: CompactTileSnapshot[] = [
+      { v: 2, r: 0, c: 0 },
+      { v: 2, r: 0, c: 1 },
+    ];
+
+    it('renders directional counts, percentages, and accessible SVG score sparkline', async () => {
+      const { ReplayAndMistakesModal } = await import('./ReplayAndMistakesModal');
+      const replayEvents: ReplayEvent[] = [
+        { kind: 'move', dir: 'UP', scoreAfter: 104 },
+        { kind: 'move', dir: 'UP', scoreAfter: 112 },
+        { kind: 'move', dir: 'UP', scoreAfter: 120 },
+        { kind: 'move', dir: 'UP', scoreAfter: 136 },
+        { kind: 'move', dir: 'DOWN', scoreAfter: 140 },
+        { kind: 'move', dir: 'DOWN', scoreAfter: 164 },
+        { kind: 'move', dir: 'LEFT', scoreAfter: 164 },
+        { kind: 'move', dir: 'LEFT', scoreAfter: 200 },
+        { kind: 'move', dir: 'LEFT', scoreAfter: 248 },
+        {
+          kind: 'powerup',
+          type: 'freeze',
+          tilesAfter: [{ v: 8, r: 0, c: 0 }],
+          scoreAfter: 248,
+        },
+        { kind: 'move', dir: 'RIGHT', scoreAfter: 312 },
+      ];
+
+      act(() => {
+        root!.render(
+          <ReplayAndMistakesModal
+            isOpen={true}
+            onClose={() => undefined}
+            initialTiles={baseTiles}
+            initialScore={100}
+            truncatedMoves={5}
+            replayEvents={replayEvents}
+            gridSize={4}
+            spawnMode="arcade"
+            activeTheme={getThemeById('classic-light')}
+            tileShape="rounded"
+            tileFont="sans"
+            tileSkin="numbers"
+            highContrast={false}
+          />
+        );
+      });
+
+      const analytics = container.querySelector<HTMLElement>(
+        'section[aria-label="Move analytics and score progression"]'
+      )!;
+      expect(analytics).not.toBeNull();
+      expect(analytics.textContent).toContain('10 moves');
+
+      const upChip = analytics.querySelector('[aria-label="Up moves: 4 (40%)"]');
+      const downChip = analytics.querySelector('[aria-label="Down moves: 2 (20%)"]');
+      const leftChip = analytics.querySelector('[aria-label="Left moves: 3 (30%)"]');
+      const rightChip = analytics.querySelector('[aria-label="Right moves: 1 (10%)"]');
+      expect(upChip?.textContent).toContain('↑');
+      expect(upChip?.textContent).toContain('4');
+      expect(upChip?.textContent).toContain('40%');
+      expect(downChip?.textContent).toContain('↓');
+      expect(downChip?.textContent).toContain('2');
+      expect(downChip?.textContent).toContain('20%');
+      expect(leftChip?.textContent).toContain('←');
+      expect(leftChip?.textContent).toContain('3');
+      expect(leftChip?.textContent).toContain('30%');
+      expect(rightChip?.textContent).toContain('→');
+      expect(rightChip?.textContent).toContain('1');
+      expect(rightChip?.textContent).toContain('10%');
+
+      const svg = analytics.querySelector<SVGSVGElement>('svg[role="img"]')!;
+      expect(svg).not.toBeNull();
+      const svgLabel = svg.getAttribute('aria-label') ?? '';
+      expect(svgLabel).toContain('100');
+      expect(svgLabel).toContain('312');
+
+      const polyline = svg.querySelector('polyline')!;
+      expect(polyline).not.toBeNull();
+      expect(polyline.getAttribute('stroke')).toBe('var(--accent)');
+      const rawPoints = polyline.getAttribute('points') ?? '';
+      expect(rawPoints).not.toContain('NaN');
+      const pointPairs = rawPoints.trim().split(/\s+/);
+      expect(pointPairs).toHaveLength(replayEvents.length + 1);
+
+      const initialMarker = svg.querySelector('circle')!;
+      expect(initialMarker).not.toBeNull();
+      const startCx = initialMarker.getAttribute('cx');
+
+      const nextBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Next move"]')!;
+      act(() => {
+        nextBtn.click();
+      });
+      const movedCx = svg.querySelector('circle')?.getAttribute('cx');
+      expect(movedCx).not.toBe(startCx);
+      expect(analytics.querySelectorAll('.slashed-zero-nums').length).toBeGreaterThanOrEqual(4);
+    });
+
+    it('handles empty replayEvents, zero-move powerup runs, and flat scores without NaN', async () => {
+      const { ReplayAndMistakesModal } = await import('./ReplayAndMistakesModal');
+      const theme = getThemeById('midnight-slate');
+
+      // 1. Empty replayEvents
+      act(() => {
+        root!.render(
+          <ReplayAndMistakesModal
+            isOpen={true}
+            onClose={() => undefined}
+            initialTiles={baseTiles}
+            initialScore={0}
+            replayEvents={[]}
+            gridSize={4}
+            spawnMode="progressive"
+            activeTheme={theme}
+            tileShape="rounded"
+            tileFont="sans"
+            tileSkin="numbers"
+            highContrast={false}
+          />
+        );
+      });
+
+      const emptyAnalytics = container.querySelector<HTMLElement>(
+        'section[aria-label="Move analytics and score progression"]'
+      )!;
+      expect(emptyAnalytics).not.toBeNull();
+      expect(emptyAnalytics.textContent).toContain('0 moves');
+      expect(emptyAnalytics.textContent).toContain('No moves recorded yet');
+      expect(emptyAnalytics.textContent).not.toContain('NaN');
+      expect(emptyAnalytics.querySelector('[aria-label="Up moves: 0 (0%)"]')).not.toBeNull();
+      expect(emptyAnalytics.querySelector('[aria-label="Down moves: 0 (0%)"]')).not.toBeNull();
+      expect(emptyAnalytics.querySelector('[aria-label="Left moves: 0 (0%)"]')).not.toBeNull();
+      expect(emptyAnalytics.querySelector('[aria-label="Right moves: 0 (0%)"]')).not.toBeNull();
+      const emptyPoints = emptyAnalytics.querySelector('polyline')?.getAttribute('points') ?? '';
+      expect(emptyPoints.length).toBeGreaterThan(0);
+      expect(emptyPoints).not.toContain('NaN');
+
+      // 2. Power-up only (0 directional moves) & flat non-zero score
+      const powerupOnly: ReplayEvent[] = [
+        {
+          kind: 'powerup',
+          type: 'hammer',
+          tilesAfter: [{ v: 2, r: 0, c: 0 }],
+          scoreAfter: 500,
+        },
+      ];
+      act(() => {
+        root!.render(
+          <ReplayAndMistakesModal
+            isOpen={true}
+            onClose={() => undefined}
+            initialTiles={baseTiles}
+            initialScore={500}
+            replayEvents={powerupOnly}
+            gridSize={4}
+            spawnMode="arcade"
+            activeTheme={theme}
+            tileShape="rounded"
+            tileFont="sans"
+            tileSkin="numbers"
+            highContrast={false}
+          />
+        );
+      });
+
+      const powerupPoints =
+        container
+          .querySelector('section[aria-label="Move analytics and score progression"] polyline')
+          ?.getAttribute('points') ?? '';
+      expect(powerupPoints).not.toContain('NaN');
+      expect(powerupPoints.trim().split(/\s+/)).toHaveLength(2);
+      expect(container.textContent).not.toContain('NaN');
+    });
+  });
+
+  describe("LeaderboardModal Yesterday's Daily Podium", () => {
+    it("computes yesterday's UTC date across midnight, fetches on demand, and renders top 3 podium rows", async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2027-01-01T00:15:00Z'));
+
+      const fetchLeaderboard = vi.fn(
+        async (_gridSize: number, _mode?: string, dailyDate?: string): Promise<LeaderboardResponse> => {
+          if (dailyDate === '2026-12-31') {
+            return {
+              ok: true,
+              leaderboard: [
+                {
+                  rank: 1,
+                  displayName: 'AlphaAce',
+                  bestScore: 18420,
+                  biggestTile: 2048,
+                  moves: 412,
+                  isCurrentUser: false,
+                },
+                {
+                  rank: 2,
+                  displayName: 'BetaBot',
+                  bestScore: 14100,
+                  biggestTile: 1024,
+                  moves: 350,
+                  isCurrentUser: true,
+                },
+                {
+                  rank: 3,
+                  displayName: 'GammaGrid',
+                  bestScore: 9800,
+                  biggestTile: 512,
+                  moves: 280,
+                  isCurrentUser: false,
+                },
+                {
+                  rank: 4,
+                  displayName: 'DeltaFourth',
+                  bestScore: 7200,
+                  biggestTile: 512,
+                  moves: 240,
+                  isCurrentUser: false,
+                },
+              ],
+            };
+          }
+          return { ok: true, leaderboard: [] };
+        }
+      );
+
+      vi.doMock('../utils/api', () => ({
+        fetchLeaderboard,
+      }));
+
+      const { LeaderboardModal } = await import('./LeaderboardModal');
+
+      act(() => {
+        root!.render(
+          <LeaderboardModal
+            isOpen={true}
+            onClose={() => undefined}
+            initialGridSize={4}
+            initialMode="daily"
+            user={null}
+            onOpenLogin={() => undefined}
+          />
+        );
+      });
+      await flushEffects();
+
+      // Today's daily leaderboard fetched immediately; yesterday NOT fetched until toggled
+      expect(fetchLeaderboard).toHaveBeenCalledTimes(1);
+      expect(fetchLeaderboard).toHaveBeenCalledWith(4, 'daily', '2027-01-01');
+
+      const toggleBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+        b.textContent?.includes("Yesterday's Top 3")
+      )!;
+      expect(toggleBtn).toBeDefined();
+      expect(toggleBtn.getAttribute('aria-expanded')).toBe('false');
+      expect(toggleBtn.textContent).toContain('2026-12-31');
+      expect(container.querySelector('#yesterday-daily-podium')).toBeNull();
+
+      act(() => {
+        toggleBtn.click();
+      });
+      await flushEffects();
+
+      expect(toggleBtn.getAttribute('aria-expanded')).toBe('true');
+      expect(fetchLeaderboard).toHaveBeenCalledTimes(2);
+      expect(fetchLeaderboard).toHaveBeenLastCalledWith(4, 'daily', '2026-12-31');
+
+      const podium = container.querySelector('#yesterday-daily-podium')!;
+      expect(podium).not.toBeNull();
+      expect(podium.textContent).toContain('AlphaAce');
+      expect(podium.textContent).toContain('18,420');
+      expect(podium.textContent).toContain('BetaBot');
+      expect(podium.textContent).toContain('(You)');
+      expect(podium.textContent).toContain('14,100');
+      expect(podium.textContent).toContain('GammaGrid');
+      expect(podium.textContent).toContain('9,800');
+      expect(podium.textContent).not.toContain('DeltaFourth');
+
+      // Collapsing and re-expanding cached podium does not re-fetch
+      act(() => {
+        toggleBtn.click();
+      });
+      expect(container.querySelector('#yesterday-daily-podium')).toBeNull();
+      act(() => {
+        toggleBtn.click();
+      });
+      await flushEffects();
+      expect(fetchLeaderboard).toHaveBeenCalledTimes(2);
+    });
+
+    it('only shows Yesterday podium in daily mode and handles empty, offline, and retry states', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2027-03-01T12:00:00Z'));
+
+      let yesterdayAttempt = 0;
+      const fetchLeaderboard = vi.fn(
+        async (_gridSize: number, _mode?: string, dailyDate?: string): Promise<LeaderboardResponse> => {
+          if (dailyDate === '2027-02-28') {
+            yesterdayAttempt += 1;
+            if (yesterdayAttempt === 1) {
+              return { ok: false, leaderboard: [], offline: true };
+            }
+            return { ok: true, leaderboard: [] };
+          }
+          return { ok: true, leaderboard: [] };
+        }
+      );
+
+      vi.doMock('../utils/api', () => ({
+        fetchLeaderboard,
+      }));
+
+      const { LeaderboardModal } = await import('./LeaderboardModal');
+
+      act(() => {
+        root!.render(
+          <LeaderboardModal
+            isOpen={true}
+            onClose={() => undefined}
+            initialGridSize={4}
+            initialMode="progressive"
+            user={null}
+            onOpenLogin={() => undefined}
+          />
+        );
+      });
+      await flushEffects();
+
+      expect(container.textContent).not.toContain("Yesterday's Top 3");
+
+      // Switch to Daily tab
+      const dailyTab = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+        (b) => b.textContent === 'Daily'
+      )!;
+      act(() => {
+        dailyTab.click();
+      });
+      await flushEffects();
+
+      const toggleBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+        b.textContent?.includes("Yesterday's Top 3")
+      )!;
+      expect(toggleBtn.textContent).toContain('2027-02-28');
+
+      // First expand -> offline state
+      act(() => {
+        toggleBtn.click();
+      });
+      await flushEffects();
+      expect(container.querySelector('#yesterday-daily-podium')?.textContent).toContain(
+        "Yesterday's podium unavailable right now"
+      );
+
+      // Collapse & re-expand retries when previous fetch was offline -> empty state
+      act(() => {
+        toggleBtn.click();
+      });
+      act(() => {
+        toggleBtn.click();
+      });
+      await flushEffects();
+
+      expect(fetchLeaderboard).toHaveBeenLastCalledWith(4, 'daily', '2027-02-28');
+      expect(container.querySelector('#yesterday-daily-podium')?.textContent).toContain(
+        'No scores recorded for 2027-02-28 yet.'
+      );
+    });
+  });
+});
