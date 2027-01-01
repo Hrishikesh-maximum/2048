@@ -928,4 +928,418 @@ describe('/api/scores & /api/stats Security & Validation', () => {
       else process.env.UPSTASH_REDIS_REST_TOKEN = origRedisToken;
     }
   });
+
+  it('enforces cross-instance HMAC consistency, legacy SHA-256 secretHash transition, round-guarded sync/leave, atomic Quick Match CAS/TTL, and non-daily replay acceptance', async () => {
+    const { createHash } = await import('node:crypto');
+    const origSessionSecret = process.env.SESSION_SECRET;
+    const origRedisUrl = process.env.UPSTASH_REDIS_REST_URL;
+    const origRedisToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+    const origFetch = globalThis.fetch;
+
+    // 1. computeKeyedDigestHex stays consistent across cold-start module reloads when shared persistence is configured
+    try {
+      delete process.env.SESSION_SECRET;
+      process.env.UPSTASH_REDIS_REST_TOKEN = 'shared-redis-token-2048';
+
+      vi.resetModules();
+      const { computeKeyedDigestHex: digestInstanceA } = await import('../_lib/auth');
+      const d1 = digestInstanceA('sec_cross_instance_123456');
+
+      vi.resetModules();
+      const { computeKeyedDigestHex: digestInstanceB } = await import('../_lib/auth');
+      const d2 = digestInstanceB('sec_cross_instance_123456');
+
+      expect(d1).toBe(d2);
+      expect(d1).toMatch(/^[a-f0-9]{64}$/);
+    } finally {
+      if (origSessionSecret === undefined) delete process.env.SESSION_SECRET;
+      else process.env.SESSION_SECRET = origSessionSecret;
+      if (origRedisUrl === undefined) delete process.env.UPSTASH_REDIS_REST_URL;
+      else process.env.UPSTASH_REDIS_REST_URL = origRedisUrl;
+      if (origRedisToken === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN;
+      else process.env.UPSTASH_REDIS_REST_TOKEN = origRedisToken;
+    }
+
+    // 2. Legacy SHA-256 secretHash transition + 3. Round-guarded sync/leave on Round 2
+    vi.resetModules();
+    const { default: scoresHandler } = await import('../scores');
+    const { computeKeyedDigestHex } = await import('../_lib/auth');
+
+    const createDuelPost = (body: Record<string, unknown>, ip: string) => {
+      const req = createJsonPostReq(body, ip);
+      req.url = '/api/scores?duel=1';
+      return req;
+    };
+
+    const legacyHostSecret = 'sec_legacy_host_abcdef1234';
+    const legacyGuestSecret = 'sec_legacy_guest_abcdef5678';
+    const legacyHostSha = createHash('sha256').update(legacyHostSecret, 'utf8').digest('hex');
+    const legacyGuestSha = createHash('sha256').update(legacyGuestSecret, 'utf8').digest('hex');
+
+    const duelStore = (
+      globalThis as unknown as {
+        __game2048DuelRooms?: Map<string, Record<string, unknown>>;
+      }
+    ).__game2048DuelRooms ?? new Map<string, Record<string, unknown>>();
+    (
+      globalThis as unknown as {
+        __game2048DuelRooms?: Map<string, Record<string, unknown>>;
+      }
+    ).__game2048DuelRooms = duelStore;
+
+    duelStore.set('LEGACY-2048', {
+      seed: 'LEGACY-2048',
+      round: 1,
+      roundSeed: 'LEGACY-2048',
+      gridSize: 4,
+      spawnMode: 'progressive',
+      status: 'finished',
+      version: 2,
+      createdAt: Date.now() - 5000,
+      startedAt: Date.now() - 4000,
+      updatedAt: Date.now() - 1000,
+      players: [
+        {
+          id: 'legacy_host_1',
+          secretHash: legacyHostSha,
+          lastSeq: 1,
+          name: 'LegacyHost',
+          score: 1200,
+          biggestTile: 128,
+          moves: 40,
+          wins: 0,
+          finished: true,
+          lastSeen: Date.now() - 1000,
+        },
+        {
+          id: 'legacy_guest_2',
+          secretHash: legacyGuestSha,
+          lastSeq: 1,
+          name: 'LegacyGuest',
+          score: 900,
+          biggestTile: 64,
+          moves: 35,
+          wins: 0,
+          finished: true,
+          lastSeen: Date.now() - 1000,
+        },
+      ],
+    });
+
+    // Legacy SHA-256 credential succeeds on rematch and upgrades to keyed HMAC digest
+    const legacyRematchRes = createMockResponse();
+    await scoresHandler(
+      createDuelPost(
+        {
+          seed: 'LEGACY-2048',
+          playerId: 'legacy_host_1',
+          playerSecret: legacyHostSecret,
+          gridSize: 4,
+          spawnMode: 'progressive',
+          score: 0,
+          biggestTile: 2,
+          moves: 0,
+          finished: false,
+          seq: 2,
+          action: 'rematch',
+          expectedRound: 1,
+        },
+        '198.51.107.1'
+      ),
+      legacyRematchRes.res
+    );
+    expect(legacyRematchRes.getStatus()).toBe(200);
+    expect(legacyRematchRes.getJson().room.round).toBe(2);
+    const upgradedHost = (
+      duelStore.get('LEGACY-2048')?.players as Array<{ id: string; secretHash: string }>
+    ).find((p) => p.id === 'legacy_host_1');
+    expect(upgradedHost?.secretHash).toBe(computeKeyedDigestHex(legacyHostSecret));
+
+    // Delayed Round 1 sync (expectedRound: 1) and un-versioned sync cannot overwrite Round 2
+    const staleRoundSync = createMockResponse();
+    await scoresHandler(
+      createDuelPost(
+        {
+          seed: 'LEGACY-2048',
+          playerId: 'legacy_guest_2',
+          playerSecret: legacyGuestSecret,
+          gridSize: 4,
+          spawnMode: 'progressive',
+          score: 900,
+          biggestTile: 64,
+          moves: 35,
+          finished: true,
+          expectedRound: 1,
+          seq: 2,
+          action: 'sync',
+        },
+        '198.51.107.2'
+      ),
+      staleRoundSync.res
+    );
+    expect(staleRoundSync.getStatus()).toBe(200);
+    expect(staleRoundSync.getJson().stale).toBe(true);
+    expect(
+      staleRoundSync.getJson().room.players.find((p: { id: string }) => p.id === 'legacy_guest_2').score
+    ).toBe(0);
+
+    const staleRoundLeave = createMockResponse();
+    await scoresHandler(
+      createDuelPost(
+        {
+          seed: 'LEGACY-2048',
+          playerId: 'legacy_guest_2',
+          playerSecret: legacyGuestSecret,
+          gridSize: 4,
+          spawnMode: 'progressive',
+          score: 900,
+          biggestTile: 64,
+          moves: 35,
+          finished: true,
+          expectedRound: 1,
+          seq: 3,
+          action: 'leave',
+        },
+        '198.51.107.2'
+      ),
+      staleRoundLeave.res
+    );
+    expect(staleRoundLeave.getStatus()).toBe(200);
+    expect(staleRoundLeave.getJson().stale).toBe(true);
+    expect(staleRoundLeave.getJson().room.status).toBe('active');
+
+    // Round 2 sync with expectedRound: 2 (and legacy guest secret) succeeds and upgrades guest secretHash
+    const round2Sync = createMockResponse();
+    await scoresHandler(
+      createDuelPost(
+        {
+          seed: 'LEGACY-2048',
+          playerId: 'legacy_guest_2',
+          playerSecret: legacyGuestSecret,
+          gridSize: 4,
+          spawnMode: 'progressive',
+          score: 240,
+          biggestTile: 32,
+          moves: 12,
+          finished: false,
+          expectedRound: 2,
+          seq: 1,
+          action: 'sync',
+        },
+        '198.51.107.2'
+      ),
+      round2Sync.res
+    );
+    expect(round2Sync.getStatus()).toBe(200);
+    expect(round2Sync.getJson().stale).toBeUndefined();
+    expect(
+      round2Sync.getJson().room.players.find((p: { id: string }) => p.id === 'legacy_guest_2').score
+    ).toBe(240);
+
+    // 4. Quick Match: Redis CAS queue coordination + TTL refresh on sync/poll
+    try {
+      const redisStore = new Map<string, { value: string; ttl: number }>();
+      process.env.UPSTASH_REDIS_REST_URL = 'https://redis-mock.invalid';
+      process.env.UPSTASH_REDIS_REST_TOKEN = 'mock-token';
+      globalThis.fetch = vi.fn(async (_url: string, init?: RequestInit) => {
+        const commands = JSON.parse(String(init?.body ?? '[]')) as string[][];
+        const results = commands.map((cmd) => {
+          const op = cmd[0];
+          if (op === 'GET') {
+            return { result: redisStore.get(cmd[1])?.value ?? null };
+          }
+          if (op === 'EVAL') {
+            const script = cmd[1];
+            const key = cmd[3];
+            const curr = redisStore.get(key)?.value ?? null;
+            if (script.includes("redis.call('DEL'")) {
+              if (curr === cmd[4]) {
+                redisStore.delete(key);
+                return { result: 1 };
+              }
+              return { result: 0 };
+            }
+            // CAS SET
+            if ((curr === null && cmd[4] === '') || curr === cmd[4]) {
+              redisStore.set(key, { value: cmd[5], ttl: Number(cmd[6]) });
+              return { result: 1 };
+            }
+            return { result: 0 };
+          }
+          return { result: null };
+        });
+        return {
+          ok: true,
+          status: 200,
+          json: async () => results,
+        } as unknown as Response;
+      }) as unknown as typeof fetch;
+
+      const qmWaitRes = createMockResponse();
+      await scoresHandler(
+        createDuelPost(
+          {
+            seed: 'QUICK-MATCH',
+            playerId: 'qm_redis_1',
+            playerSecret: 'sec_qm_redis_1_abcd',
+            playerName: 'RedisWaiter',
+            gridSize: 4,
+            spawnMode: 'progressive',
+            score: 0,
+            biggestTile: 2,
+            moves: 0,
+            finished: false,
+            seq: 1,
+            action: 'quickmatch',
+          },
+          '198.51.107.10'
+        ),
+        qmWaitRes.res
+      );
+      expect(qmWaitRes.getStatus()).toBe(200);
+      const qmSeed = qmWaitRes.getJson().room.seed;
+      const queueKey = 'duel:2048:q:__QM_4_progressive';
+      const initialQueueVal = redisStore.get(queueKey)?.value;
+      expect(initialQueueVal).toContain(qmSeed);
+
+      // Syncing while waiting refreshes the Quick Match queue entry
+      await new Promise((r) => setTimeout(r, 10));
+      const qmSyncRes = createMockResponse();
+      await scoresHandler(
+        createDuelPost(
+          {
+            seed: qmSeed,
+            playerId: 'qm_redis_1',
+            playerSecret: 'sec_qm_redis_1_abcd',
+            gridSize: 4,
+            spawnMode: 'progressive',
+            score: 0,
+            biggestTile: 2,
+            moves: 0,
+            finished: false,
+            seq: 2,
+            action: 'sync',
+          },
+          '198.51.107.10'
+        ),
+        qmSyncRes.res
+      );
+      expect(qmSyncRes.getStatus()).toBe(200);
+      const refreshedQueueVal = redisStore.get(queueKey)?.value;
+      expect(refreshedQueueVal).toBeTruthy();
+      expect(JSON.parse(refreshedQueueVal!).updatedAt).toBeGreaterThanOrEqual(
+        JSON.parse(initialQueueVal!).updatedAt
+      );
+
+      // Second player joins via quickmatch and atomically consumes the queue entry
+      const qmJoinRes = createMockResponse();
+      await scoresHandler(
+        createDuelPost(
+          {
+            seed: 'QUICK-MATCH',
+            playerId: 'qm_redis_2',
+            playerSecret: 'sec_qm_redis_2_efgh',
+            playerName: 'RedisJoiner',
+            gridSize: 4,
+            spawnMode: 'progressive',
+            score: 0,
+            biggestTile: 2,
+            moves: 0,
+            finished: false,
+            seq: 1,
+            action: 'quickmatch',
+          },
+          '198.51.107.11'
+        ),
+        qmJoinRes.res
+      );
+      expect(qmJoinRes.getStatus()).toBe(200);
+      expect(qmJoinRes.getJson().room.seed).toBe(qmSeed);
+      expect(qmJoinRes.getJson().room.status).toBe('active');
+      expect(redisStore.has(queueKey)).toBe(false);
+    } finally {
+      globalThis.fetch = origFetch;
+      if (origRedisUrl === undefined) delete process.env.UPSTASH_REDIS_REST_URL;
+      else process.env.UPSTASH_REDIS_REST_URL = origRedisUrl;
+      if (origRedisToken === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN;
+      else process.env.UPSTASH_REDIS_REST_TOKEN = origRedisToken;
+    }
+
+    // 5. Non-daily replay payloads (e.g. progressive) are accepted on POST /api/scores
+    const { buildSessionCookie } = await import('../_lib/auth');
+    const cookie = buildSessionCookie(
+      { headers: { host: 'localhost:5173' } } as unknown as IncomingMessage,
+      910,
+      'replaycheck@gmail.com'
+    ).split(';')[0];
+
+    class MockDbNotConfigured extends Error {}
+    vi.resetModules();
+    vi.doMock('../_lib/db.js', () => ({
+      DatabaseNotConfiguredError: MockDbNotConfigured,
+      getPool: async () => ({
+        async execute() {
+          return [{ affectedRows: 1 }];
+        },
+      }),
+    }));
+
+    const { default: mockedScoresHandler } = await import('../scores');
+    const { createFreshBoard } = await import('../../src/utils/gameStorage');
+    const { moveBoard, nextSeededRandom, serializeTiles, spawnRandomTile } = await import(
+      '../../src/utils/gameLogic'
+    );
+    const progInit = createFreshBoard(4, 'progressive', 'standard', '2026-01-01', null);
+    let progDir: 'LEFT' | 'RIGHT' | 'UP' | 'DOWN' = 'LEFT';
+    let progMove = moveBoard(progInit.tiles, progDir, 4, 'progressive', []);
+    for (const candidateDir of ['LEFT', 'RIGHT', 'UP', 'DOWN'] as const) {
+      const res = moveBoard(progInit.tiles, candidateDir, 4, 'progressive', []);
+      if (res.hasMoved) {
+        progDir = candidateDir;
+        progMove = res;
+        break;
+      }
+    }
+    let progSeed = progInit.rngState;
+    const progSpawn = spawnRandomTile(
+      progMove.tiles,
+      4,
+      'progressive',
+      () => {
+        const [v, next] = nextSeededRandom(progSeed);
+        progSeed = next;
+        return v;
+      },
+      1,
+      []
+    )!;
+    const progPeak = Math.max(...progMove.tiles.map((t) => t.value), progSpawn.value);
+    const progReplayRes = createMockResponse();
+    await mockedScoresHandler(
+      createJsonPostReq(
+        {
+          gridSize: 4,
+          mode: 'progressive',
+          score: progMove.scoreGained,
+          biggestTile: progPeak,
+          moves: 1,
+          replay: {
+            initialTiles: serializeTiles(progInit.tiles),
+            replayEvents: [
+              {
+                kind: 'move',
+                dir: progDir,
+                spawn: serializeTiles([progSpawn])[0],
+                scoreAfter: progMove.scoreGained,
+              },
+            ],
+          },
+        },
+        '198.51.107.30',
+        cookie
+      ),
+      progReplayRes.res
+    );
+    expect(progReplayRes.getStatus()).toBe(200);
+  });
 });

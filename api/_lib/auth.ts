@@ -118,9 +118,36 @@ export function computeCredentialVersion(
 /** Keyed SHA-256 HMAC hex digest for ephemeral server slot credentials. */
 export function computeKeyedDigestHex(value: string): string {
   return crypto
-    .createHmac('sha256', getSessionSecret())
+    .createHmac('sha256', getSharedDigestSecret())
     .update(value, 'utf8')
     .digest('hex');
+}
+
+function getSharedDigestSecret(): string {
+  const configured = process.env.SESSION_SECRET?.trim();
+  if (configured && !WEAK_PLACEHOLDER_SECRETS.has(configured.toLowerCase())) {
+    return getSessionSecret();
+  }
+
+  // Derive a consistent cross-instance key from shared persistence credentials when SESSION_SECRET is unset
+  const sharedParts = [
+    process.env.UPSTASH_REDIS_REST_TOKEN?.trim(),
+    process.env.DATABASE_URL?.trim(),
+    process.env.MYSQL_URL?.trim(),
+    process.env.DB_HOST?.trim() && process.env.DB_USER?.trim() && process.env.DB_PASSWORD !== undefined
+      ? `${process.env.DB_HOST.trim()}:${process.env.DB_USER.trim()}:${process.env.DB_PASSWORD}`
+      : '',
+  ].filter((part): part is string => Boolean(part && part.length > 0));
+
+  if (sharedParts.length > 0) {
+    return crypto
+      .createHash('sha256')
+      .update('game2048-shared-digest-v1\0')
+      .update(sharedParts.join('\0'), 'utf8')
+      .digest('hex');
+  }
+
+  return getSessionSecret();
 }
 
 export interface OAuthStatePayload {

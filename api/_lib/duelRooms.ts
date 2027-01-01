@@ -1,4 +1,4 @@
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { computeKeyedDigestHex } from './auth.js';
@@ -84,6 +84,7 @@ interface DuelMutationRequest {
   seed: string;
   playerId: string;
   secretHash: string;
+  legacySecretHash?: string;
   playerName: string | null;
   gridSize: 4 | 5 | 6;
   spawnMode: DuelSpawnMode;
@@ -129,11 +130,20 @@ const VALID_DUEL_MODES = new Set<string>([
   'maze',
 ]);
 
-// Minimal Compare-And-Swap Lua script: all domain logic stays unified in TypeScript applyRoomMutation
+// Minimal Compare-And-Swap Lua scripts: all domain logic stays unified in TypeScript
 const REDIS_CAS_SET_LUA = `
 local curr = redis.call('GET', KEYS[1])
 if (curr == false and ARGV[1] == '') or curr == ARGV[1] then
   redis.call('SET', KEYS[1], ARGV[2], 'EX', tonumber(ARGV[3]))
+  return 1
+end
+return 0
+`;
+
+const REDIS_CAS_DEL_LUA = `
+local curr = redis.call('GET', KEYS[1])
+if curr == ARGV[1] then
+  redis.call('DEL', KEYS[1])
   return 1
 end
 return 0
@@ -229,6 +239,18 @@ function sanitizePlayerSecret(raw: unknown): string | null {
 
 function hashSecret(secret: string): string {
   return computeKeyedDigestHex(secret);
+}
+
+function hashLegacySecret(secret: string): string {
+  return createHash('sha256').update(secret, 'utf8').digest('hex');
+}
+
+function matchesPlayerSecret(storedHash: string, req: DuelMutationRequest): boolean {
+  if (timingSafeEqualHex(storedHash, req.secretHash)) return true;
+  if (req.legacySecretHash && timingSafeEqualHex(storedHash, req.legacySecretHash)) {
+    return true;
+  }
+  return false;
 }
 
 function timingSafeEqualHex(a: string, b: string): boolean {
@@ -423,12 +445,18 @@ function applyRoomMutation(
     if (!target) {
       return { httpStatus: 200, room: existingRoom };
     }
-    if (!timingSafeEqualHex(target.secretHash, req.secretHash)) {
+    if (!matchesPlayerSecret(target.secretHash, req)) {
       return {
         httpStatus: 403,
         error: 'Unauthorized player credential for this duel slot.',
         room: existingRoom,
       };
+    }
+    if (
+      (req.expectedRound !== undefined && req.expectedRound !== existingRoom.round) ||
+      (req.expectedRound === undefined && existingRoom.round > 1)
+    ) {
+      return { httpStatus: 200, stale: true, room: existingRoom };
     }
     if (req.seq > 0 && target.lastSeq > 0 && req.seq < target.lastSeq) {
       return { httpStatus: 200, stale: true, room: existingRoom };
@@ -441,6 +469,7 @@ function applyRoomMutation(
             p.id === req.playerId
               ? {
                   ...p,
+                  secretHash: req.secretHash,
                   left: true,
                   finished: true,
                   lastSeen: req.now,
@@ -468,7 +497,7 @@ function applyRoomMutation(
       };
     }
     const requester = existingRoom.players.find((p) => p.id === req.playerId);
-    if (!requester || !timingSafeEqualHex(requester.secretHash, req.secretHash)) {
+    if (!requester || !matchesPlayerSecret(requester.secretHash, req)) {
       return {
         httpStatus: 403,
         error: 'Unauthorized player credential for rematch.',
@@ -510,6 +539,7 @@ function applyRoomMutation(
     const baseTile = existingRoom.spawnMode === 'fibonacci' ? 1 : 2;
     const nextPlayers: DuelInternalPlayer[] = existingRoom.players.map((p) => ({
       ...p,
+      ...(p.id === req.playerId ? { secretHash: req.secretHash } : {}),
       wins: p.wins + (p.id === roundWinnerId ? 1 : 0),
       score: 0,
       biggestTile: baseTile,
@@ -534,6 +564,15 @@ function applyRoomMutation(
         players: nextPlayers,
       },
     };
+  }
+
+  if (
+    !existingRoom &&
+    req.action === 'sync' &&
+    req.expectedRound !== undefined &&
+    req.expectedRound > 1
+  ) {
+    return { httpStatus: 200, stale: true, room: null };
   }
 
   if (
@@ -574,6 +613,14 @@ function applyRoomMutation(
   const playerName = req.playerName ?? defaultLabel;
 
   if (existingIdx === -1) {
+    if (
+      req.action === 'sync' &&
+      existingRoom &&
+      ((req.expectedRound !== undefined && req.expectedRound !== existingRoom.round) ||
+        (req.expectedRound === undefined && existingRoom.round > 1))
+    ) {
+      return { httpStatus: 200, stale: true, room: existingRoom };
+    }
     if (room.players.length >= 2) {
       return {
         httpStatus: 409,
@@ -596,12 +643,20 @@ function applyRoomMutation(
     });
   } else {
     const prev = room.players[existingIdx];
-    if (!timingSafeEqualHex(prev.secretHash, req.secretHash)) {
+    if (!matchesPlayerSecret(prev.secretHash, req)) {
       return {
         httpStatus: 403,
         error: 'Unauthorized player credential for this duel slot.',
         room,
       };
+    }
+    if (
+      req.action === 'sync' &&
+      existingRoom &&
+      ((req.expectedRound !== undefined && req.expectedRound !== existingRoom.round) ||
+        (req.expectedRound === undefined && existingRoom.round > 1))
+    ) {
+      return { httpStatus: 200, stale: true, room: existingRoom };
     }
     if (req.seq > 0 && prev.lastSeq > 0 && req.seq < prev.lastSeq) {
       return { httpStatus: 200, stale: true, room };
@@ -610,6 +665,7 @@ function applyRoomMutation(
     const lockedFinished = prev.finished || Boolean(prev.left);
     room.players[existingIdx] = {
       ...prev,
+      secretHash: req.secretHash,
       name: playerName,
       score: lockedFinished ? prev.score : Math.max(prev.score, req.score),
       biggestTile: lockedFinished
@@ -823,11 +879,12 @@ function generateQuickMatchSeed(): string {
   return `QM-${token}`;
 }
 
-async function readQueueEntry(queueKey: string, now: number): Promise<QuickMatchQueueRecord | null> {
-  if (getRedisCredentials()) {
-    const res = await redisPipeline([['GET', `${DUEL_REDIS_PREFIX}q:${queueKey}`]]);
-    const raw = typeof res[0]?.result === 'string' ? res[0].result : '';
-    if (!raw) return null;
+function parseQueueEntryRaw(
+  raw: string,
+  now: number
+): QuickMatchQueueRecord | null {
+  if (!raw) return null;
+  try {
     const parsed = JSON.parse(raw) as Partial<QuickMatchQueueRecord>;
     if (
       parsed &&
@@ -838,7 +895,20 @@ async function readQueueEntry(queueKey: string, now: number): Promise<QuickMatch
     ) {
       return parsed as QuickMatchQueueRecord;
     }
+  } catch {
     return null;
+  }
+  return null;
+}
+
+async function readQueueEntryWithRaw(
+  queueKey: string,
+  now: number
+): Promise<{ entry: QuickMatchQueueRecord | null; raw: string }> {
+  if (getRedisCredentials()) {
+    const res = await redisPipeline([['GET', `${DUEL_REDIS_PREFIX}q:${queueKey}`]]);
+    const raw = typeof res[0]?.result === 'string' ? res[0].result : '';
+    return { entry: parseQueueEntryRaw(raw, now), raw };
   }
 
   if (hasMySqlEnvConfig()) {
@@ -848,66 +918,140 @@ async function readQueueEntry(queueKey: string, now: number): Promise<QuickMatch
       'SELECT room_json FROM duel_rooms WHERE seed = ? LIMIT 1',
       [queueKey]
     );
-    const raw = rows[0]?.room_json;
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<QuickMatchQueueRecord>;
-    if (
-      parsed &&
-      typeof parsed.seed === 'string' &&
-      typeof parsed.playerId === 'string' &&
-      typeof parsed.updatedAt === 'number' &&
-      now - parsed.updatedAt <= QUICKMATCH_WAIT_TTL_MS
-    ) {
-      return parsed as QuickMatchQueueRecord;
-    }
-    return null;
+    const raw = rows[0]?.room_json ?? '';
+    return { entry: parseQueueEntryRaw(raw, now), raw };
   }
 
   const local = getLocalQueueMap().get(queueKey) ?? null;
-  if (!local || now - local.updatedAt > QUICKMATCH_WAIT_TTL_MS) {
+  if (!local) return { entry: null, raw: '' };
+  const raw = JSON.stringify(local);
+  if (now - local.updatedAt > QUICKMATCH_WAIT_TTL_MS) {
     getLocalQueueMap().delete(queueKey);
-    return null;
+    return { entry: null, raw: '' };
   }
-  return local;
+  return { entry: local, raw };
 }
 
-async function writeQueueEntry(queueKey: string, entry: QuickMatchQueueRecord | null): Promise<void> {
+async function casSetQueueEntry(
+  queueKey: string,
+  expectedRaw: string,
+  entry: QuickMatchQueueRecord
+): Promise<boolean> {
+  const nextRaw = JSON.stringify(entry);
   if (getRedisCredentials()) {
     const redisKey = `${DUEL_REDIS_PREFIX}q:${queueKey}`;
-    if (!entry) {
-      await redisPipeline([['DEL', redisKey]]);
-    } else {
-      await redisPipeline([['SET', redisKey, JSON.stringify(entry), 'EX', '40']]);
-    }
-    return;
+    const res = await redisPipeline([
+      ['EVAL', REDIS_CAS_SET_LUA, '1', redisKey, expectedRaw, nextRaw, '40'],
+    ]);
+    return Number(res[0]?.result) === 1;
   }
 
   if (hasMySqlEnvConfig()) {
-    const pool = await getPool();
-    await ensureDuelMysqlTable(pool);
-    if (!entry) {
-      await pool.execute('DELETE FROM duel_rooms WHERE seed = ?', [queueKey]);
-    } else {
-      await pool.execute(
+    let conn: PoolConnection | null = null;
+    try {
+      const pool = await getPool();
+      await ensureDuelMysqlTable(pool);
+      conn = await pool.getConnection();
+      await conn.beginTransaction();
+      const [rows] = await conn.execute<DuelRoomRow[]>(
+        'SELECT room_json FROM duel_rooms WHERE seed = ? LIMIT 1 FOR UPDATE',
+        [queueKey]
+      );
+      const currRaw = rows[0]?.room_json ?? '';
+      if (currRaw !== expectedRaw) {
+        await conn.rollback();
+        return false;
+      }
+      await conn.execute(
         `INSERT INTO duel_rooms (seed, room_json, updated_at)
          VALUES (?, ?, ?)
          ON DUPLICATE KEY UPDATE room_json = VALUES(room_json), updated_at = VALUES(updated_at)`,
-        [queueKey, JSON.stringify(entry), entry.updatedAt]
+        [queueKey, nextRaw, entry.updatedAt]
       );
+      await conn.commit();
+      return true;
+    } catch (err) {
+      if (conn) await conn.rollback().catch(() => undefined);
+      throw err;
+    } finally {
+      conn?.release();
     }
-    return;
   }
 
-  if (!entry) {
-    getLocalQueueMap().delete(queueKey);
-  } else {
-    getLocalQueueMap().set(queueKey, entry);
+  const local = getLocalQueueMap().get(queueKey) ?? null;
+  const currRaw = local ? JSON.stringify(local) : '';
+  if (currRaw !== expectedRaw) return false;
+  getLocalQueueMap().set(queueKey, entry);
+  return true;
+}
+
+async function casDeleteQueueEntry(queueKey: string, expectedRaw: string): Promise<boolean> {
+  if (!expectedRaw) return false;
+  if (getRedisCredentials()) {
+    const redisKey = `${DUEL_REDIS_PREFIX}q:${queueKey}`;
+    const res = await redisPipeline([['EVAL', REDIS_CAS_DEL_LUA, '1', redisKey, expectedRaw]]);
+    return Number(res[0]?.result) === 1;
   }
+
+  if (hasMySqlEnvConfig()) {
+    let conn: PoolConnection | null = null;
+    try {
+      const pool = await getPool();
+      await ensureDuelMysqlTable(pool);
+      conn = await pool.getConnection();
+      await conn.beginTransaction();
+      const [rows] = await conn.execute<DuelRoomRow[]>(
+        'SELECT room_json FROM duel_rooms WHERE seed = ? LIMIT 1 FOR UPDATE',
+        [queueKey]
+      );
+      const currRaw = rows[0]?.room_json ?? '';
+      if (currRaw !== expectedRaw) {
+        await conn.rollback();
+        return false;
+      }
+      await conn.execute('DELETE FROM duel_rooms WHERE seed = ?', [queueKey]);
+      await conn.commit();
+      return true;
+    } catch (err) {
+      if (conn) await conn.rollback().catch(() => undefined);
+      throw err;
+    } finally {
+      conn?.release();
+    }
+  }
+
+  const local = getLocalQueueMap().get(queueKey) ?? null;
+  const currRaw = local ? JSON.stringify(local) : '';
+  if (currRaw !== expectedRaw) return false;
+  getLocalQueueMap().delete(queueKey);
+  return true;
+}
+
+async function refreshQuickMatchQueueEntry(room: DuelInternalRoom, now: number): Promise<void> {
+  if (!room.seed.startsWith('QM-') || room.status !== 'waiting' || room.players.length !== 1) {
+    return;
+  }
+  const waiter = room.players[0];
+  if (now - waiter.lastSeen > QUICKMATCH_WAIT_TTL_MS) {
+    return;
+  }
+  const queueKey = `${QUICKMATCH_KEY_PREFIX}${room.gridSize}_${room.spawnMode}`;
+  await withRoomLock(queueKey, async () => {
+    const { entry, raw } = await readQueueEntryWithRaw(queueKey, now);
+    if (!entry || entry.seed === room.seed) {
+      await casSetQueueEntry(queueKey, raw, {
+        seed: room.seed,
+        playerId: waiter.id,
+        updatedAt: now,
+      });
+    }
+  });
 }
 
 async function performQuickMatch(params: {
   playerId: string;
   secretHash: string;
+  legacySecretHash?: string;
   playerName: string | null;
   gridSize: 4 | 5 | 6;
   spawnMode: DuelSpawnMode;
@@ -915,64 +1059,107 @@ async function performQuickMatch(params: {
 }): Promise<DuelMutationOutcome> {
   const queueKey = `${QUICKMATCH_KEY_PREFIX}${params.gridSize}_${params.spawnMode}`;
   return withRoomLock(queueKey, async () => {
-    const candidate = await readQueueEntry(queueKey, params.now);
-    if (candidate && candidate.playerId !== params.playerId) {
-      const existing = await readRoom(candidate.seed);
-      if (
-        existing &&
-        existing.status === 'waiting' &&
-        existing.players.length === 1 &&
-        params.now - existing.players[0].lastSeen <= QUICKMATCH_WAIT_TTL_MS
-      ) {
-        const joined = await mutateRoomAtomically({
-          seed: candidate.seed,
-          playerId: params.playerId,
-          secretHash: params.secretHash,
-          playerName: params.playerName,
-          gridSize: params.gridSize,
-          spawnMode: params.spawnMode,
-          score: 0,
-          biggestTile: params.spawnMode === 'fibonacci' ? 1 : 2,
-          moves: 0,
-          finished: false,
-          action: 'join',
-          seq: 1,
-          now: params.now,
-        });
-        if (joined.httpStatus === 200) {
-          await writeQueueEntry(queueKey, null);
-          return joined;
+    let lastCreated: DuelMutationOutcome | null = null;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const { entry: candidate, raw: prevRaw } = await readQueueEntryWithRaw(queueKey, params.now);
+      if (candidate && candidate.playerId !== params.playerId) {
+        // Atomically claim the queue entry before joining so concurrent matchers don't collide
+        const claimed = await casDeleteQueueEntry(queueKey, prevRaw);
+        if (!claimed) {
+          continue;
         }
+        const existing = await readRoom(candidate.seed);
+        if (
+          existing &&
+          existing.status === 'waiting' &&
+          existing.players.length === 1 &&
+          params.now - existing.players[0].lastSeen <= QUICKMATCH_WAIT_TTL_MS
+        ) {
+          const joined = await mutateRoomAtomically({
+            seed: candidate.seed,
+            playerId: params.playerId,
+            secretHash: params.secretHash,
+            legacySecretHash: params.legacySecretHash,
+            playerName: params.playerName,
+            gridSize: params.gridSize,
+            spawnMode: params.spawnMode,
+            score: 0,
+            biggestTile: params.spawnMode === 'fibonacci' ? 1 : 2,
+            moves: 0,
+            finished: false,
+            action: 'join',
+            seq: 1,
+            now: params.now,
+          });
+          if (joined.httpStatus === 200) {
+            return joined;
+          }
+        }
+        continue;
       }
-      await writeQueueEntry(queueKey, null);
-    }
 
-    const freshSeed = candidate && candidate.playerId === params.playerId
-      ? candidate.seed
-      : generateQuickMatchSeed();
-    const created = await mutateRoomAtomically({
-      seed: freshSeed,
-      playerId: params.playerId,
-      secretHash: params.secretHash,
-      playerName: params.playerName,
-      gridSize: params.gridSize,
-      spawnMode: params.spawnMode,
-      score: 0,
-      biggestTile: params.spawnMode === 'fibonacci' ? 1 : 2,
-      moves: 0,
-      finished: false,
-      action: 'join',
-      seq: 1,
-      now: params.now,
-    });
-    if (created.httpStatus === 200 && created.room?.status === 'waiting') {
-      await writeQueueEntry(queueKey, {
+      const freshSeed =
+        candidate && candidate.playerId === params.playerId
+          ? candidate.seed
+          : generateQuickMatchSeed();
+      const created = await mutateRoomAtomically({
         seed: freshSeed,
         playerId: params.playerId,
-        updatedAt: params.now,
+        secretHash: params.secretHash,
+        legacySecretHash: params.legacySecretHash,
+        playerName: params.playerName,
+        gridSize: params.gridSize,
+        spawnMode: params.spawnMode,
+        score: 0,
+        biggestTile: params.spawnMode === 'fibonacci' ? 1 : 2,
+        moves: 0,
+        finished: false,
+        action: 'join',
+        seq: 1,
+        now: params.now,
       });
+      if (created.httpStatus !== 200 || created.room?.status !== 'waiting') {
+        return created;
+      }
+      lastCreated = created;
+
+      let enqueued = false;
+      try {
+        enqueued = await casSetQueueEntry(queueKey, prevRaw, {
+          seed: freshSeed,
+          playerId: params.playerId,
+          updatedAt: params.now,
+        });
+      } catch {
+        // Room creation already committed; do not report a failed match on queue write error
+        return created;
+      }
+      if (enqueued) {
+        return created;
+      }
+      // Another player just enqueued concurrently; leave our solo room and retry matching them
+      await mutateRoomAtomically({
+        seed: freshSeed,
+        playerId: params.playerId,
+        secretHash: params.secretHash,
+        legacySecretHash: params.legacySecretHash,
+        playerName: params.playerName,
+        gridSize: params.gridSize,
+        spawnMode: params.spawnMode,
+        score: 0,
+        biggestTile: params.spawnMode === 'fibonacci' ? 1 : 2,
+        moves: 0,
+        finished: false,
+        action: 'leave',
+        seq: 2,
+        now: params.now,
+      }).catch(() => undefined);
     }
-    return created;
+
+    if (lastCreated) {
+      return lastCreated;
+    }
+    throw new DuelPersistenceError('Unable to coordinate quick match queue.');
   });
 }
 
@@ -994,6 +1181,9 @@ export async function handleDuelRoomRequest(
 
     try {
       const room = await readRoom(seed);
+      if (room) {
+        await refreshQuickMatchQueueEntry(room, Date.now()).catch(() => undefined);
+      }
       sendJson(res, 200, { ok: true, room: toPublicSnapshot(room) });
     } catch (err) {
       if (err instanceof DuelPersistenceError) {
@@ -1061,10 +1251,13 @@ export async function handleDuelRoomRequest(
     }
 
     try {
+      const secretHash = hashSecret(playerSecret);
+      const legacySecretHash = hashLegacySecret(playerSecret);
       if (action === 'quickmatch') {
         const outcome = await performQuickMatch({
           playerId,
-          secretHash: hashSecret(playerSecret),
+          secretHash,
+          legacySecretHash,
           playerName: sanitizePlayerName(body.playerName),
           gridSize,
           spawnMode: parsedMode as DuelSpawnMode,
@@ -1103,16 +1296,19 @@ export async function handleDuelRoomRequest(
         biggestTile === null ||
         moves === null ||
         seq === null ||
-        expectedRound === null
+        expectedRound === null ||
+        (expectedRound !== undefined && expectedRound < 1)
       ) {
         sendJson(res, 400, { ok: false, error: 'Invalid duel score telemetry.' });
         return;
       }
 
+      const now = Date.now();
       const outcome = await mutateRoomAtomically({
         seed,
         playerId,
-        secretHash: hashSecret(playerSecret),
+        secretHash,
+        legacySecretHash,
         playerName: sanitizePlayerName(body.playerName),
         gridSize,
         spawnMode: parsedMode as DuelSpawnMode,
@@ -1123,17 +1319,24 @@ export async function handleDuelRoomRequest(
         ...(expectedRound !== undefined ? { expectedRound } : {}),
         action,
         seq,
-        now: Date.now(),
+        now,
       });
 
       if (action === 'leave' && outcome.httpStatus === 200 && (!outcome.room || outcome.room.players.length === 0)) {
         const queueKey = `${QUICKMATCH_KEY_PREFIX}${gridSize}_${parsedMode}`;
         await withRoomLock(queueKey, async () => {
-          const entry = await readQueueEntry(queueKey, Date.now());
+          const { entry, raw } = await readQueueEntryWithRaw(queueKey, now);
           if (entry && entry.seed === seed) {
-            await writeQueueEntry(queueKey, null);
+            await casDeleteQueueEntry(queueKey, raw);
           }
         }).catch(() => undefined);
+      } else if (
+        (action === 'sync' || action === 'join') &&
+        outcome.httpStatus === 200 &&
+        !outcome.stale &&
+        outcome.room
+      ) {
+        await refreshQuickMatchQueueEntry(outcome.room, now).catch(() => undefined);
       }
 
       const publicRoom = toPublicSnapshot(outcome.room);
