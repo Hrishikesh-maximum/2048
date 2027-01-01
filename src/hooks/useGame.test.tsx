@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useGame } from './useGame';
 import { soundManager } from '../utils/audio';
 import { checkNewAchievements } from '../utils/achievements';
+import * as aiWorkerClient from '../utils/aiWorkerClient';
 import * as gameLogic from '../utils/gameLogic';
+import type { Direction } from '../types/game';
 
 function createMemoryStorage(): Storage {
   const store = new Map<string, string>();
@@ -1055,5 +1057,59 @@ describe('useGame Blitz, Undo, Expiry, Elapsed Time & Power-Up Guards', () => {
     expect(h.get().gameState.score).toBe(120);
     expect(h.get().gameState.moves).toBe(4);
     expect(h.get().bestScore).toBe(500);
+  });
+
+  it('aborts an in-flight requestHint when startPracticeDrill installs a drill so stale hints cannot populate the drill board', async () => {
+    localStorage.setItem('2048_grid_size', '4');
+    localStorage.setItem('2048_spawn_mode', 'progressive');
+    localStorage.setItem('2048_play_mode', 'standard');
+
+    let resolveHint: ((dir: Direction | null) => void) | undefined;
+    let capturedSignal: AbortSignal | undefined;
+    const hintSpy = vi
+      .spyOn(aiWorkerClient, 'getBestMoveHintAsync')
+      .mockImplementationOnce((_tiles, _gridSize, _spawnMode, _blockedCells, signal) => {
+        capturedSignal = signal;
+        return new Promise<Direction | null>((resolve) => {
+          resolveHint = resolve;
+        });
+      });
+
+    const h = setupHookHarness();
+    cleanups.push(h.cleanup);
+
+    act(() => {
+      h.get().requestHint();
+    });
+    expect(hintSpy).toHaveBeenCalledTimes(1);
+    expect(capturedSignal?.aborted).toBe(false);
+    expect(h.get().hintDirection).toBeNull();
+    expect(h.get().hintReason).toBeNull();
+
+    await act(async () => {
+      await h.get().startPracticeDrill('corner-1024');
+    });
+
+    expect(h.get().gameState.isPractice).toBe(true);
+    expect(capturedSignal?.aborted).toBe(true);
+
+    // Late resolution from the pre-drill board must not leak into hintDirection / hintReason
+    await act(async () => {
+      resolveHint?.('LEFT');
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(h.get().hintDirection).toBeNull();
+    expect(h.get().hintReason).toBeNull();
+
+    // Subsequent hint request on the drill board works normally
+    await act(async () => {
+      h.get().requestHint();
+      await vi.dynamicImportSettled();
+      await vi.advanceTimersByTimeAsync(150);
+    });
+    expect(h.get().hintDirection).not.toBeNull();
+    expect(h.get().hintReason).toBeTruthy();
   });
 });

@@ -175,6 +175,7 @@ export function useGame({
 
   const isMovingRef = useRef(false);
   const practiceRequestIdRef = useRef(0);
+  const hintAbortRef = useRef<AbortController | null>(null);
   const timeUpHandledRef = useRef(false);
   const moveEpochRef = useRef(0);
   const moveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -222,6 +223,8 @@ export function useGame({
     const popupTimers = popupTimerIdsRef.current;
     return () => {
       practiceRequestIdRef.current += 1;
+      hintAbortRef.current?.abort();
+      hintAbortRef.current = null;
       if (moveTimeoutRef.current !== null) clearTimeout(moveTimeoutRef.current);
       if (comboResetTimerRef.current !== null) clearTimeout(comboResetTimerRef.current);
       if (blitzToastTimerRef.current !== null) clearTimeout(blitzToastTimerRef.current);
@@ -898,6 +901,11 @@ export function useGame({
 
       const drill = getPracticeDrill(drillId);
       clearPendingMove();
+      const activeHintAbort = hintAbortRef.current;
+      hintAbortRef.current?.abort();
+      if (hintAbortRef.current === activeHintAbort) {
+        hintAbortRef.current = null;
+      }
       setIsAutoPlaying(false);
       setComboStreak(0);
       comboStreakRef.current = 0;
@@ -953,13 +961,6 @@ export function useGame({
     [clearPendingMove, resetPowerUpSelection]
   );
 
-  const hintAbortRef = useRef<AbortController | null>(null);
-  useEffect(() => {
-    return () => {
-      hintAbortRef.current?.abort();
-    };
-  }, []);
-
   const requestHint = useCallback(() => {
     if (isInteractionLockedRef?.current) return;
     const snap = latestSnapshotRef.current;
@@ -977,34 +978,44 @@ export function useGame({
       snap.spawnMode,
       snap.blockedCells,
       controller.signal
-    ).then((dir) => {
-      if (controller.signal.aborted) return;
-      if (!dir) {
-        setHintState(null);
-        return;
-      }
-      const sim = moveBoard(snap.tiles, dir, snap.gridSize, snap.spawnMode, snap.blockedCells);
-      let reason = 'Clean lane';
-      if (sim.highestMergedTile >= 32) {
-        reason = `Merge ${sim.highestMergedTile}`;
-      } else if (sim.mergedCount >= 2) {
-        reason = `${sim.mergedCount}× merge`;
-      } else {
-        const peakTile = sim.tiles.reduce(
-          (best, t) => (t.value > best.value ? t : best),
-          sim.tiles[0] ?? { value: 0, row: 0, col: 0 }
-        );
-        const atCorner =
-          (peakTile.row === 0 || peakTile.row === snap.gridSize - 1) &&
-          (peakTile.col === 0 || peakTile.col === snap.gridSize - 1);
-        if (atCorner && peakTile.value >= 16) {
-          reason = 'Anchor corner';
-        } else if (sim.tiles.length < snap.tiles.length) {
-          reason = 'Frees space';
+    ).then(
+      (dir) => {
+        if (hintAbortRef.current === controller) {
+          hintAbortRef.current = null;
+        }
+        if (controller.signal.aborted) return;
+        if (!dir) {
+          setHintState(null);
+          return;
+        }
+        const sim = moveBoard(snap.tiles, dir, snap.gridSize, snap.spawnMode, snap.blockedCells);
+        let reason = 'Clean lane';
+        if (sim.highestMergedTile >= 32) {
+          reason = `Merge ${sim.highestMergedTile}`;
+        } else if (sim.mergedCount >= 2) {
+          reason = `${sim.mergedCount}× merge`;
+        } else {
+          const peakTile = sim.tiles.reduce(
+            (best, t) => (t.value > best.value ? t : best),
+            sim.tiles[0] ?? { value: 0, row: 0, col: 0 }
+          );
+          const atCorner =
+            (peakTile.row === 0 || peakTile.row === snap.gridSize - 1) &&
+            (peakTile.col === 0 || peakTile.col === snap.gridSize - 1);
+          if (atCorner && peakTile.value >= 16) {
+            reason = 'Anchor corner';
+          } else if (sim.tiles.length < snap.tiles.length) {
+            reason = 'Frees space';
+          }
+        }
+        setHintState({ dir, reason });
+      },
+      () => {
+        if (hintAbortRef.current === controller) {
+          hintAbortRef.current = null;
         }
       }
-      setHintState({ dir, reason });
-    });
+    );
 
     setGameState((prev) => ({
       ...prev,
