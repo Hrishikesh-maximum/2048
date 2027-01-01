@@ -16,6 +16,12 @@ function getYesterdayUtcDateKey(todayUtc: string): string {
   return new Date(todayMs - 86_400_000).toISOString().slice(0, 10);
 }
 
+function formatDuration(secs: number): string {
+  const mins = Math.floor(secs / 60);
+  const rem = secs % 60;
+  return `${mins}:${String(rem).padStart(2, '0')}`;
+}
+
 interface LeaderboardModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -153,21 +159,21 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
         style={{ boxShadow: 'var(--modal-shadow)' }}
       >
         <div
-          className={`flex items-center justify-between transition-[padding,margin] duration-200 ${
+          className={`flex items-center justify-between transition-[color,opacity] duration-200 ${
             isScrolled ? 'pb-2 mb-2' : 'pb-3 mb-3'
           }`}
           style={{ borderBottom: '1px solid var(--border-hairline)' }}
         >
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-3">
             <div
               className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
               style={{
                 backgroundColor: 'var(--surface-raised)',
-                color: 'var(--accent)',
+                color: 'var(--text-secondary)',
                 border: '1px solid var(--border-hairline)',
               }}
             >
-              <Trophy size={16} strokeWidth={1.6} />
+              <Trophy size={16} strokeWidth={1.5} />
             </div>
             <div>
               <h3 className="text-base font-semibold leading-tight" style={{ color: 'var(--text-primary)' }}>
@@ -185,16 +191,16 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="min-w-11 min-h-11 sm:min-w-9 sm:min-h-9 sm:w-9 sm:h-9 inline-flex items-center justify-center rounded-lg hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
+            className="w-11 h-11 sm:w-9 sm:h-9 min-w-11 min-h-11 sm:min-w-9 sm:min-h-9 shrink-0 inline-flex items-center justify-center rounded-lg hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
             style={{ color: 'var(--text-muted)' }}
             aria-label="Close highscores"
           >
-            <X size={16} />
+            <X size={16} strokeWidth={1.5} />
           </button>
         </div>
 
         {/* Mode Tabs */}
-        <div className="surface-raised flex flex-wrap gap-1 p-1 rounded-lg mb-2.5">
+        <div className="surface-raised flex flex-wrap gap-1 p-1 rounded-lg mb-3">
           {MODE_TABS.map(({ id, label }) => {
             const active = selectedMode === id;
             return (
@@ -203,13 +209,12 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                 type="button"
                 aria-pressed={active}
                 onClick={() => setSelectedMode(id)}
-                className="flex-1 min-w-[74px] min-h-11 sm:min-h-0 py-1.5 px-2 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer"
+                className="flex-1 min-w-[72px] min-h-11 sm:min-h-0 py-1.5 px-2 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer"
                 style={
                   active
                     ? {
                         backgroundColor: 'var(--text-primary)',
                         color: 'var(--bg-page)',
-                        boxShadow: 'var(--shadow-colored)',
                       }
                     : { color: 'var(--text-secondary)' }
                 }
@@ -223,7 +228,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
         {/* Grid Tabs */}
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           {selectedMode !== 'daily' ? (
-            <div className="surface-raised inline-flex p-0.5 rounded-lg max-w-full">
+            <div className="surface-raised inline-flex p-1 rounded-lg max-w-full">
               {([4, 5, 6] as GridSize[]).map((size) => {
                 const active = selectedGrid === size;
                 return (
@@ -257,10 +262,10 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                 onClose();
                 onOpenLogin();
               }}
-              className="surface-raised inline-flex items-center gap-1.5 min-h-11 sm:min-h-0 sm:h-8 px-2.5 rounded-lg text-xs font-medium whitespace-nowrap hover:opacity-85 transition-opacity cursor-pointer"
+              className="surface-raised inline-flex items-center gap-2 min-h-11 sm:min-h-0 sm:h-8 px-3 rounded-lg text-xs font-medium whitespace-nowrap hover:opacity-85 transition-opacity cursor-pointer"
               style={{ color: 'var(--text-primary)' }}
             >
-              <Mail size={12} strokeWidth={1.6} />
+              <Mail size={14} strokeWidth={1.5} />
               <span>Sign In</span>
             </button>
           )}
@@ -270,7 +275,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
         <div
           ref={listRef}
           {...gridSwipeHandlers}
-          className="flex-1 overflow-y-auto space-y-2 pr-0.5"
+          className="flex-1 overflow-y-auto space-y-2 pr-1"
         >
           {selectedMode === 'daily' && (
             <section
@@ -285,26 +290,26 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                 className="w-full min-h-11 sm:min-h-9 px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
               >
                 <span className="flex items-center gap-2 min-w-0">
-                  <Medal size={14} strokeWidth={1.7} style={{ color: 'var(--accent)' }} className="shrink-0" />
+                  <Medal size={14} strokeWidth={1.5} style={{ color: 'var(--text-secondary)' }} className="shrink-0" />
                   <span className="text-xs font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
                     Yesterday&apos;s Top 3
                   </span>
                   <span
-                    className="text-[11px] font-mono slashed-zero-nums shrink-0"
+                    className="text-xs font-mono slashed-zero-nums shrink-0"
                     style={{ color: 'var(--text-muted)' }}
                   >
                     {yesterdayUtc}
                   </span>
                 </span>
                 <span className="shrink-0" style={{ color: 'var(--text-muted)' }}>
-                  {yesterdayExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                  {yesterdayExpanded ? <ChevronUp size={16} strokeWidth={1.5} /> : <ChevronDown size={16} strokeWidth={1.5} />}
                 </span>
               </button>
 
               {yesterdayExpanded && (
                 <div
                   id="yesterday-daily-podium"
-                  className="px-3 pb-3 pt-2 space-y-1.5 animate-tab-panel"
+                  className="px-3 pb-3 pt-2 space-y-2 animate-tab-panel"
                   style={{ borderTop: '1px solid var(--border-hairline)' }}
                 >
                   {yesterdayLoading ? (
@@ -315,23 +320,23 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                       <SkeletonLeaderboardRows rows={3} />
                     </div>
                   ) : yesterdayState.offline ? (
-                    <div className="py-2 text-center space-y-0.5">
+                    <div className="py-2 text-center space-y-1">
                       <p className="text-xs font-medium" style={{ color: 'var(--text-primary)' }}>
                         Yesterday&apos;s podium unavailable right now
                       </p>
-                      <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                        Check your connection to view archived Daily results.
+                      <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                        Check your connection to view archived Daily results
                       </p>
                     </div>
                   ) : yesterdayState.entries.length === 0 ? (
                     <p className="py-2 text-center text-xs slashed-zero-nums" style={{ color: 'var(--text-muted)' }}>
-                      No scores recorded for {yesterdayUtc} yet.
+                      No scores recorded for {yesterdayUtc} yet
                     </p>
                   ) : (
                     yesterdayState.entries.slice(0, 3).map((entry) => (
                       <div
                         key={`yesterday-${entry.rank}-${entry.displayName}`}
-                        className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg"
+                        className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg"
                         style={{
                           background: entry.isCurrentUser ? 'var(--soft-gradient)' : 'var(--surface-raised)',
                           border: entry.isCurrentUser
@@ -341,7 +346,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                       >
                         <div className="flex items-center gap-2 min-w-0">
                           <span
-                            className="w-5 h-5 rounded font-mono text-[11px] font-semibold slashed-zero-nums flex items-center justify-center shrink-0"
+                            className="w-6 h-6 rounded-md font-mono text-xs font-semibold slashed-zero-nums flex items-center justify-center shrink-0"
                             style={{
                               backgroundColor: 'var(--surface-card)',
                               color: entry.rank === 1 ? 'var(--accent)' : 'var(--text-secondary)',
@@ -349,7 +354,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                           >
                             {entry.rank === 1 ? (
                               <>
-                                <Crown size={11} strokeWidth={1.75} aria-hidden="true" />
+                                <Crown size={14} strokeWidth={1.5} aria-hidden="true" />
                                 <span className="sr-only">1</span>
                               </>
                             ) : (
@@ -360,13 +365,13 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                             <p className="text-xs font-medium truncate" style={{ color: 'var(--text-primary)' }}>
                               {entry.displayName}{' '}
                               {entry.isCurrentUser && (
-                                <span className="text-[11px]" style={{ color: 'var(--accent)' }}>
+                                <span className="text-xs" style={{ color: 'var(--accent)' }}>
                                   (You)
                                 </span>
                               )}
                             </p>
-                            <p className="text-[11px] slashed-zero-nums truncate" style={{ color: 'var(--text-muted)' }}>
-                              {entry.moves} moves · Tile {entry.biggestTile}
+                            <p className="text-xs slashed-zero-nums truncate" style={{ color: 'var(--text-muted)' }}>
+                              {entry.moves.toLocaleString()} moves · Tile {entry.biggestTile}
                             </p>
                           </div>
                         </div>
@@ -398,18 +403,18 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                 Leaderboard unavailable right now
               </p>
               <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                Your scores remain saved locally on this device.
+                Your scores remain saved locally on this device
               </p>
             </div>
           ) : entries.length === 0 ? (
             <div className="surface-subtle py-6 px-4 text-center rounded-xl text-xs" style={{ color: 'var(--text-muted)' }}>
-              No scores recorded for this mode yet.
+              No scores recorded for this mode yet
             </div>
           ) : (
             entries.map((entry) => (
               <div
                 key={`${entry.rank}-${entry.displayName}`}
-                className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl animate-tab-panel"
+                className="flex items-center justify-between gap-2 px-3 py-3 rounded-xl animate-tab-panel"
                 style={{
                   background: entry.isCurrentUser ? 'var(--soft-gradient)' : 'var(--surface-subtle)',
                   border: entry.isCurrentUser
@@ -417,7 +422,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                     : '1px solid var(--border-hairline)',
                 }}
               >
-                <div className="flex items-center gap-2.5 min-w-0">
+                <div className="flex items-center gap-3 min-w-0">
                   <span
                     className="w-6 h-6 rounded-md font-mono text-xs font-semibold slashed-zero-nums flex items-center justify-center shrink-0"
                     style={{
@@ -425,7 +430,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                       color: entry.rank === 1 ? 'var(--accent)' : 'var(--text-secondary)',
                     }}
                   >
-                    {entry.rank === 1 ? <Crown size={12} strokeWidth={1.75} /> : entry.rank}
+                    {entry.rank === 1 ? <Crown size={14} strokeWidth={1.5} /> : entry.rank}
                   </span>
                   <div className="min-w-0">
                     <p className="text-xs font-medium truncate" style={{ color: 'var(--text-primary)' }}>
@@ -436,10 +441,10 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                         </span>
                       )}
                     </p>
-                    <p className="text-[11px] slashed-zero-nums truncate" style={{ color: 'var(--text-muted)' }}>
-                      {entry.moves} moves
+                    <p className="text-xs slashed-zero-nums truncate" style={{ color: 'var(--text-muted)' }}>
+                      {entry.moves.toLocaleString()} moves
                       {selectedMode === 'blitz' && typeof entry.durationSeconds === 'number'
-                        ? ` · ${entry.durationSeconds}s`
+                        ? ` · ${formatDuration(entry.durationSeconds)}`
                         : ''}
                     </p>
                   </div>
@@ -449,7 +454,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                   <p className="text-sm font-mono font-semibold slashed-zero-nums" style={{ color: 'var(--text-primary)' }}>
                     {entry.bestScore.toLocaleString()}
                   </p>
-                  <p className="text-[11px] slashed-zero-nums" style={{ color: 'var(--text-muted)' }}>
+                  <p className="text-xs slashed-zero-nums" style={{ color: 'var(--text-muted)' }}>
                     Tile {entry.biggestTile}
                   </p>
                 </div>

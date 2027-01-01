@@ -436,8 +436,217 @@ describe('Replay Analytics & Yesterday Daily Podium', () => {
 
       expect(fetchLeaderboard).toHaveBeenLastCalledWith(4, 'daily', '2027-02-28');
       expect(container.querySelector('#yesterday-daily-podium')?.textContent).toContain(
+        'No scores recorded for 2027-02-28 yet'
+      );
+      expect(container.querySelector('#yesterday-daily-podium')?.textContent).not.toContain(
         'No scores recorded for 2027-02-28 yet.'
       );
+    });
+  });
+
+  describe('Modal polish invariants', () => {
+    it('formats Blitz duration cleanly as m:ss in LeaderboardModal and Modals without exclamation hype', async () => {
+      const fetchLeaderboard = vi.fn(async (): Promise<LeaderboardResponse> => ({
+        ok: true,
+        leaderboard: [
+          {
+            rank: 1,
+            displayName: 'BlitzAce',
+            bestScore: 12450,
+            biggestTile: 1024,
+            moves: 1024,
+            durationSeconds: 95,
+            isCurrentUser: false,
+          },
+        ],
+      }));
+      vi.doMock('../utils/api', () => ({ fetchLeaderboard }));
+
+      const { LeaderboardModal } = await import('./LeaderboardModal');
+      const { HowToPlayModal, VictoryModal, GameOverModal } = await import('./Modals');
+
+      act(() => {
+        root!.render(
+          <LeaderboardModal
+            isOpen={true}
+            onClose={() => undefined}
+            initialGridSize={4}
+            initialMode="blitz"
+            user={null}
+            onOpenLogin={() => undefined}
+          />
+        );
+      });
+      await flushEffects();
+      expect(container.textContent).toContain('1,024 moves · 1:35');
+
+      act(() => {
+        root!.render(<HowToPlayModal isOpen={true} onClose={() => undefined} />);
+      });
+      expect(container.textContent).toContain('Unlock 15 badges');
+      const closeBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Close modal"]')!;
+      expect(closeBtn.className).toContain('w-11 h-11 sm:w-9 sm:h-9');
+
+      act(() => {
+        root!.render(
+          <VictoryModal
+            isOpen={true}
+            score={4096}
+            biggestTile={2048}
+            moves={1234}
+            timer={95}
+            gridSize={4}
+            spawnMode="progressive"
+            playMode="standard"
+            onContinue={() => undefined}
+            onNewGame={() => undefined}
+          />
+        );
+      });
+      expect(container.textContent).toContain('1,234');
+      expect(container.textContent).toContain('1:35');
+
+      act(() => {
+        root!.render(
+          <GameOverModal
+            isOpen={true}
+            score={2400}
+            bestScore={3000}
+            biggestTile={512}
+            moves={88}
+            timer={65}
+            gridSize={4}
+            spawnMode="progressive"
+            playMode="duel"
+            duelPlayerId="p1"
+            duelRoom={{
+              seed: 'DUEL-1',
+              round: 1,
+              roundSeed: 'DUEL-1',
+              gridSize: 4,
+              spawnMode: 'progressive',
+              status: 'finished',
+              createdAt: 1,
+              updatedAt: 1,
+              players: [
+                { id: 'p1', name: 'You', score: 2400, biggestTile: 512, moves: 88, finished: true, lastSeen: 1 },
+                { id: 'p2', name: 'Rival', score: 1800, biggestTile: 256, moves: 75, finished: true, lastSeen: 1 },
+              ],
+            }}
+            canUndo={false}
+            onUndo={() => undefined}
+            onNewGame={() => undefined}
+          />
+        );
+      });
+      expect(container.textContent).toContain('Duel Victory');
+      expect(container.textContent).not.toContain('Duel Victory!');
+      expect(container.textContent).toContain('1:05');
+
+      const { ReplayAndMistakesModal } = await import('./ReplayAndMistakesModal');
+      act(() => {
+        root!.render(
+          <ReplayAndMistakesModal
+            isOpen={true}
+            initialTab="mistakes"
+            onClose={() => undefined}
+            initialTiles={[
+              { v: 2, r: 0, c: 0 },
+              { v: 2, r: 0, c: 1 },
+            ]}
+            replayEvents={[]}
+            gridSize={4}
+            spawnMode="progressive"
+            activeTheme={getThemeById('classic-light')}
+            tileShape="rounded"
+            tileFont="sans"
+            tileSkin="numbers"
+            highContrast={false}
+          />
+        );
+      });
+      expect(container.textContent).toContain('Move review comparing your played direction');
+      expect(container.textContent).not.toContain('Smart move review');
+    });
+
+    it('uses scaleX transform in AchievementsModal, formatted counts in StatsModal, and static status in BoardDuelLobby', async () => {
+      const { AchievementsModal } = await import('./AchievementsModal');
+      const { StatsModal } = await import('./StatsModal');
+      const { BoardDuelLobby } = await import('./BoardDuelLobby');
+
+      act(() => {
+        root!.render(
+          <AchievementsModal
+            isOpen={true}
+            onClose={() => undefined}
+            unlocked={{ 'hello-16': '2027-01-01T00:00:00.000Z' }}
+          />
+        );
+      });
+      expect(container.textContent).toContain('1 of 15 unlocked');
+      const progressBar = container.querySelector<HTMLDivElement>('.origin-left.transition-transform');
+      expect(progressBar).not.toBeNull();
+      expect(progressBar!.style.transform).toContain('scaleX(');
+
+      act(() => {
+        root!.render(
+          <StatsModal
+            isOpen={true}
+            onClose={() => undefined}
+            stats={{
+              4: {
+                gamesPlayed: 1234,
+                wins2048: 1050,
+                bestScore: 54320,
+                biggestTile: 4096,
+                fastestWinSeconds: 125,
+                totalScore: 2468000,
+                totalMoves: 9999,
+              },
+              5: {
+                gamesPlayed: 0,
+                wins2048: 0,
+                bestScore: 0,
+                biggestTile: 0,
+                fastestWinSeconds: null,
+                totalScore: 0,
+                totalMoves: 0,
+              },
+              6: {
+                gamesPlayed: 0,
+                wins2048: 0,
+                bestScore: 0,
+                biggestTile: 0,
+                fastestWinSeconds: null,
+                totalScore: 0,
+                totalMoves: 0,
+              },
+            }}
+            initialGridSize={4}
+          />
+        );
+      });
+      expect(container.textContent).toContain('54,320');
+      expect(container.textContent).toContain('1,234');
+      expect(container.textContent).toContain('1,050');
+      expect(container.textContent).toContain('2:05');
+      expect(container.textContent).toContain('2,000');
+
+      act(() => {
+        root!.render(
+          <BoardDuelLobby
+            seed="DUEL-42"
+            yourName="Player 1"
+            gridSize={4}
+            spawnMode="progressive"
+            onCopyLink={() => undefined}
+            onExitDuel={() => undefined}
+          />
+        );
+      });
+      const lobby = container.querySelector<HTMLDivElement>('[data-testid="duel-waiting-overlay"]')!;
+      expect(lobby.className).toContain('max-w-[328px]');
+      expect(lobby.querySelector('.animate-pulse')).toBeNull();
     });
   });
 });

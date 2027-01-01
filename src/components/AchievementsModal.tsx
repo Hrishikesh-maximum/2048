@@ -3,7 +3,6 @@ import { Award, X, Lock, CheckCircle2 } from 'lucide-react';
 import type { UnlockedAchievementsMap } from '../types/game';
 import { ACHIEVEMENTS } from '../utils/achievements';
 import { useDialogA11y } from '../utils/dialogA11y';
-import { pickReadableInk } from '../utils/contrast';
 import { useScrolledPast, useSwipeBack } from '../hooks/useUiGestures';
 
 interface AchievementsModalProps {
@@ -31,7 +30,8 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
   if (!isOpen) return null;
 
   const unlockedCount = ACHIEVEMENTS.filter((a) => Object.hasOwn(unlocked, a.id)).length;
-  const percent = Math.round((unlockedCount / ACHIEVEMENTS.length) * 100);
+  const progressRatio = ACHIEVEMENTS.length > 0 ? unlockedCount / ACHIEVEMENTS.length : 0;
+  const percent = Math.round(progressRatio * 100);
 
   return (
     <div
@@ -49,21 +49,21 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
         style={{ boxShadow: 'var(--modal-shadow)' }}
       >
         <div
-          className={`flex items-center justify-between transition-[padding,margin] duration-200 ${
+          className={`flex items-center justify-between transition-[color,opacity] duration-200 ${
             isScrolled ? 'pb-2 mb-2' : 'pb-3 mb-3'
           }`}
           style={{ borderBottom: '1px solid var(--border-hairline)' }}
         >
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-3">
             <div
               className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
               style={{
                 backgroundColor: 'var(--surface-raised)',
-                color: 'var(--accent)',
+                color: 'var(--text-secondary)',
                 border: '1px solid var(--border-hairline)',
               }}
             >
-              <Award size={16} strokeWidth={1.6} />
+              <Award size={16} strokeWidth={1.5} />
             </div>
             <div>
               <h3 className="text-base font-semibold leading-tight" style={{ color: 'var(--text-primary)' }}>
@@ -78,30 +78,30 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="min-w-11 min-h-11 sm:min-w-9 sm:min-h-9 sm:w-9 sm:h-9 inline-flex items-center justify-center rounded-lg hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
+            className="w-11 h-11 sm:w-9 sm:h-9 min-w-11 min-h-11 sm:min-w-9 sm:min-h-9 shrink-0 inline-flex items-center justify-center rounded-lg hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
             style={{ color: 'var(--text-muted)' }}
             aria-label="Close achievements"
           >
-            <X size={16} />
+            <X size={16} strokeWidth={1.5} />
           </button>
         </div>
 
         {/* Progress Bar */}
         <div
-          className="w-full h-1.5 rounded-full overflow-hidden mb-4"
+          className="w-full h-2 rounded-full overflow-hidden mb-4"
           style={{ backgroundColor: 'var(--surface-raised)' }}
         >
           <div
-            className="h-full rounded-full transition-[width] duration-300"
+            className="w-full h-full rounded-full origin-left transition-transform duration-300"
             style={{
-              width: `${percent}%`,
+              transform: `scaleX(${progressRatio})`,
               backgroundColor: 'var(--accent)',
             }}
           />
         </div>
 
         {/* Badges List */}
-        <div ref={listRef} className="flex-1 overflow-y-auto space-y-2 pr-0.5">
+        <div ref={listRef} className="flex-1 overflow-y-auto space-y-2 pr-1">
           {ACHIEVEMENTS.map((badge) => {
             const unlockedAt = unlocked[badge.id];
             const isUnlocked = Boolean(unlockedAt);
@@ -112,28 +112,26 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
                   isUnlocked ? '' : 'opacity-70'
                 }`}
               >
-                <div className="flex items-start gap-2.5 min-w-0">
+                <div className="flex items-start gap-3 min-w-0">
                   <span
-                    className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5"
+                    className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-1"
                     style={{
-                      backgroundColor: isUnlocked ? badge.badgeColor : 'var(--surface-raised)',
-                      color: isUnlocked
-                        ? pickReadableInk(badge.badgeColor, '#ffffff', 4.5)
-                        : 'var(--text-muted)',
-                      boxShadow: isUnlocked ? 'var(--shadow-colored)' : undefined,
+                      backgroundColor: 'var(--surface-raised)',
+                      border: '1px solid var(--border-hairline)',
+                      color: isUnlocked ? 'var(--accent)' : 'var(--text-muted)',
                     }}
                   >
                     {isUnlocked ? (
-                      <Award size={15} strokeWidth={1.75} />
+                      <Award size={16} strokeWidth={1.5} />
                     ) : (
-                      <Lock size={14} strokeWidth={1.6} />
+                      <Lock size={16} strokeWidth={1.5} />
                     )}
                   </span>
                   <div className="min-w-0">
                     <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
                       {badge.title}
                     </p>
-                    <p className="text-xs leading-relaxed mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                    <p className="text-xs leading-relaxed mt-1" style={{ color: 'var(--text-muted)' }}>
                       {badge.description}
                     </p>
                   </div>
@@ -141,9 +139,13 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
 
                 {isUnlocked && (
                   <div className="flex flex-col items-end shrink-0">
-                    <CheckCircle2 size={15} className="text-emerald-600 dark:text-emerald-400" />
+                    <CheckCircle2
+                      size={16}
+                      strokeWidth={1.5}
+                      style={{ color: 'var(--semantic-positive, #16a34a)' }}
+                    />
                     <span
-                      className="text-[11px] font-mono slashed-zero-nums mt-0.5"
+                      className="text-xs font-mono slashed-zero-nums mt-1"
                       style={{ color: 'var(--text-muted)' }}
                     >
                       {unlockedAt.slice(0, 10)}

@@ -398,7 +398,7 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
               : 'rgba(231, 229, 228, 0.75)',
           }}
         >
-          <BrickWall size={12} strokeWidth={1.6} />
+          <BrickWall size={14} strokeWidth={1.5} />
         </div>
       );
     }
@@ -454,7 +454,7 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
           </span>
         )}
         {tile.frozen && (
-          <Snowflake size={10} className="absolute top-0.5 right-0.5 text-sky-300" />
+          <Snowflake size={10} strokeWidth={1.5} className="absolute top-0.5 right-0.5 text-sky-300" />
         )}
         {tile.multiplier === 2 && (
           <span className="absolute top-0.5 left-0.5 text-[10px] font-bold px-1 rounded bg-amber-300 text-stone-950 leading-none">
@@ -482,24 +482,24 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
       >
         {/* Header */}
         <div
-          className={`flex items-center justify-between transition-[padding,margin] duration-200 ${
+          className={`flex items-center justify-between transition-[color,opacity] duration-200 ${
             isScrolled ? 'pb-2 mb-2' : 'pb-3 mb-3'
           }`}
           style={{ borderBottom: '1px solid var(--border-hairline)' }}
         >
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-3">
             <div
               className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
               style={{
                 backgroundColor: 'var(--surface-raised)',
-                color: 'var(--accent)',
+                color: 'var(--text-secondary)',
                 border: '1px solid var(--border-hairline)',
               }}
             >
               {tab === 'replay' ? (
-                <Film size={16} strokeWidth={1.6} />
+                <Film size={16} strokeWidth={1.5} />
               ) : (
-                <BrainCircuit size={16} strokeWidth={1.6} />
+                <BrainCircuit size={16} strokeWidth={1.5} />
               )}
             </div>
             <div>
@@ -516,11 +516,11 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="min-w-11 min-h-11 sm:min-w-9 sm:min-h-9 sm:w-9 sm:h-9 inline-flex items-center justify-center rounded-lg hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
+            className="w-11 h-11 sm:w-9 sm:h-9 min-w-11 min-h-11 sm:min-w-9 sm:min-h-9 shrink-0 inline-flex items-center justify-center rounded-lg hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
             style={{ color: 'var(--text-muted)' }}
             aria-label="Close modal"
           >
-            <X size={16} />
+            <X size={16} strokeWidth={1.5} />
           </button>
         </div>
 
@@ -559,14 +559,14 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
             aria-controls="replay-panel-replay"
             tabIndex={tab === 'replay' ? 0 : -1}
             onClick={() => setTab('replay')}
-            className="flex items-center justify-center gap-1.5 min-h-11 sm:min-h-0 sm:h-8 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer"
+            className="flex items-center justify-center gap-2 min-h-11 sm:min-h-0 sm:h-8 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer"
             style={
               tab === 'replay'
-                ? { backgroundColor: 'var(--text-primary)', color: 'var(--bg-page)', boxShadow: 'var(--shadow-colored)' }
+                ? { backgroundColor: 'var(--text-primary)', color: 'var(--bg-page)' }
                 : { color: 'var(--text-secondary)' }
             }
           >
-            <Film size={13} strokeWidth={1.6} />
+            <Film size={14} strokeWidth={1.5} />
             <span>Match Replay</span>
           </button>
           <button
@@ -581,14 +581,14 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
               setIsPlaying(false);
               setTab('mistakes');
             }}
-            className="flex items-center justify-center gap-1.5 min-h-11 sm:min-h-0 sm:h-8 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer"
+            className="flex items-center justify-center gap-2 min-h-11 sm:min-h-0 sm:h-8 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer"
             style={
               tab === 'mistakes'
-                ? { backgroundColor: 'var(--text-primary)', color: 'var(--bg-page)', boxShadow: 'var(--shadow-colored)' }
+                ? { backgroundColor: 'var(--text-primary)', color: 'var(--bg-page)' }
                 : { color: 'var(--text-secondary)' }
             }
           >
-            <BrainCircuit size={13} strokeWidth={1.6} />
+            <BrainCircuit size={14} strokeWidth={1.5} />
             <span>
               {syncFallbackMistakes !== null || hasCurrentAnalysis
                 ? `Mistake Review (${mistakes.length})`
@@ -604,7 +604,7 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
             id="replay-panel-replay"
             role="tabpanel"
             aria-labelledby="replay-tab-replay"
-            className="space-y-3 overflow-y-auto pr-0.5 animate-tab-panel"
+            className="space-y-3 overflow-y-auto pr-1 animate-tab-panel"
           >
             {currentFrame ? (
               <>
@@ -630,7 +630,7 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
                       Played <strong className="text-red-500">{inspectedMistake.playedDir}</strong> · AI preferred{' '}
                       <strong className="text-emerald-600 dark:text-emerald-400">{inspectedMistake.bestDir}</strong>
                     </span>
-                    <span className="font-mono text-[11px] font-semibold slashed-zero-nums shrink-0" style={{ color: 'var(--accent)' }}>
+                    <span className="font-mono text-xs font-semibold slashed-zero-nums shrink-0" style={{ color: 'var(--accent)' }}>
                       -{inspectedMistake.evalDelta}
                     </span>
                   </div>
@@ -638,7 +638,7 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
 
                 {/* Mini Replay Board */}
                 <div
-                  className={`w-full max-w-[280px] mx-auto grid gap-1.5 p-2.5 ${boardRadius}`}
+                  className={`w-full max-w-[280px] mx-auto grid gap-2 p-3 ${boardRadius}`}
                   style={{
                     backgroundColor: activeTheme.boardBg,
                     border: '1px solid var(--border-hairline)',
@@ -669,7 +669,7 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
 
                 {/* Playback Controls */}
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={() => {
@@ -682,7 +682,7 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
                       style={{ color: 'var(--text-primary)' }}
                       aria-label="Previous move"
                     >
-                      <SkipBack size={15} strokeWidth={1.6} />
+                      <SkipBack size={16} strokeWidth={1.5} />
                     </button>
 
                     <button
@@ -695,13 +695,13 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
                         setIsPlaying((p) => !p);
                       }}
                       disabled={maxFrameIdx === 0}
-                      className="inline-flex items-center gap-1.5 h-11 sm:h-9 px-4 sm:px-3.5 rounded-lg text-xs font-medium hover:opacity-90 disabled:opacity-40 cursor-pointer"
+                      className="inline-flex items-center gap-2 h-11 sm:h-9 px-4 sm:px-3 rounded-lg text-xs font-medium hover:opacity-90 disabled:opacity-40 cursor-pointer"
                       style={{
                         backgroundColor: 'var(--text-primary)',
                         color: 'var(--bg-page)',
                       }}
                     >
-                      {isPlaying ? <Pause size={14} /> : <Play size={14} />}
+                      {isPlaying ? <Pause size={14} strokeWidth={1.5} /> : <Play size={14} strokeWidth={1.5} />}
                       <span>{isPlaying ? 'Pause' : 'Play'}</span>
                     </button>
 
@@ -717,17 +717,17 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
                       style={{ color: 'var(--text-primary)' }}
                       aria-label="Next move"
                     >
-                      <SkipForward size={15} strokeWidth={1.6} />
+                      <SkipForward size={16} strokeWidth={1.5} />
                     </button>
                   </div>
 
-                  <div className="surface-raised inline-flex p-0.5 rounded-lg">
+                  <div className="surface-raised inline-flex p-1 rounded-lg">
                     {([1, 2, 4, 8] as const).map((spd) => (
                       <button
                         key={spd}
                         type="button"
                         onClick={() => setSpeedMultiplier(spd)}
-                        className="px-2.5 sm:px-2 h-8 sm:h-7 rounded-md text-xs font-medium tabular-nums cursor-pointer"
+                        className="px-3 sm:px-2 min-h-11 sm:min-h-0 h-11 sm:h-7 rounded-md text-xs font-medium slashed-zero-nums cursor-pointer"
                         style={
                           speedMultiplier === spd
                             ? { backgroundColor: 'var(--text-primary)', color: 'var(--bg-page)' }
@@ -743,29 +743,29 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
                 {/* Move Analytics & Score Progression Sparkline */}
                 <section
                   aria-label="Move analytics and score progression"
-                  className="surface-subtle rounded-xl p-3 space-y-2.5"
+                  className="surface-subtle rounded-xl p-3 space-y-3"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>
+                    <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
                       Move Mix
                     </span>
-                    <span className="text-[11px] font-mono slashed-zero-nums" style={{ color: 'var(--text-muted)' }}>
+                    <span className="text-xs font-mono slashed-zero-nums" style={{ color: 'var(--text-muted)' }}>
                       {moveAnalytics.totalMoves} {moveAnalytics.totalMoves === 1 ? 'move' : 'moves'}
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-4 gap-1.5">
+                  <div className="grid grid-cols-4 gap-2">
                     {moveAnalytics.directions.map(({ dir, symbol, label, count, pct }) => (
                       <div
                         key={dir}
                         role="group"
                         aria-label={`${label} moves: ${count} (${pct}%)`}
-                        className="surface-raised rounded-lg px-2 py-1.5 text-center space-y-1"
+                        className="surface-raised rounded-lg px-2 py-2 text-center space-y-1"
                       >
                         <div className="flex items-center justify-center gap-1 leading-none">
                           <span
                             aria-hidden="true"
-                            className="text-xs font-bold"
+                            className="text-xs font-semibold"
                             style={{ color: count > 0 ? 'var(--accent)' : 'var(--text-muted)' }}
                           >
                             {symbol}
@@ -778,7 +778,7 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
                           </span>
                         </div>
                         <p
-                          className="font-mono text-[10px] leading-none slashed-zero-nums"
+                          className="font-mono text-xs leading-none slashed-zero-nums"
                           style={{ color: 'var(--text-muted)' }}
                         >
                           {pct}%
@@ -799,13 +799,13 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
                     ))}
                   </div>
 
-                  <div className="pt-1 space-y-1" style={{ borderTop: '1px solid var(--border-hairline)' }}>
+                  <div className="pt-2 space-y-1" style={{ borderTop: '1px solid var(--border-hairline)' }}>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>
+                      <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
                         Score Progression
                       </span>
                       <span
-                        className="font-mono text-[11px] font-semibold slashed-zero-nums"
+                        className="font-mono text-xs font-semibold slashed-zero-nums"
                         style={{ color: 'var(--text-primary)' }}
                       >
                         {moveAnalytics.hasSeries
@@ -869,7 +869,7 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
 
                     {moveAnalytics.hasSeries && (
                       <div
-                        className="flex items-center justify-between text-[10px] font-mono slashed-zero-nums"
+                        className="flex items-center justify-between text-xs font-mono slashed-zero-nums"
                         style={{ color: 'var(--text-muted)' }}
                       >
                         <span>Start {moveAnalytics.startScore.toLocaleString()}</span>
@@ -881,7 +881,7 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
               </>
             ) : (
               <p className="py-8 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
-                Make a few moves first to generate a replay timeline.
+                Make a few moves first to generate a replay timeline
               </p>
             )}
           </div>
@@ -892,10 +892,10 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
             id="replay-panel-mistakes"
             role="tabpanel"
             aria-labelledby="replay-tab-mistakes"
-            className="space-y-2.5 overflow-y-auto pr-0.5 animate-tab-panel"
+            className="space-y-3 overflow-y-auto pr-1 animate-tab-panel"
           >
             <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-              Smart move review comparing your played direction against the highest-scoring option at key turns.
+              Move review comparing your played direction against the highest-scoring option at key turns
             </p>
 
             {isAnalyzingMistakes ? (
@@ -911,7 +911,7 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
                   Clean run — no major blunders
                 </p>
                 <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                  Play more moves or try larger boards for deeper move review.
+                  Play more moves or try larger boards for deeper move review
                 </p>
               </div>
             ) : (
@@ -921,11 +921,11 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
                   className="surface-subtle p-3 rounded-xl flex items-center justify-between gap-3"
                 >
                   <div>
-                    <div className="flex items-center gap-2 mb-0.5">
+                    <div className="flex items-center gap-2 mb-1">
                       <span className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
                         Move #{mistake.moveNumber}
                       </span>
-                      <span className="font-mono text-[11px] font-medium px-1.5 py-0.5 rounded bg-red-500/12 text-red-600 dark:text-red-400 tabular-nums">
+                      <span className="font-mono text-xs font-medium px-2 py-1 rounded bg-red-500/12 text-red-600 dark:text-red-400 slashed-zero-nums">
                         -{mistake.evalDelta} eval
                       </span>
                     </div>
@@ -933,7 +933,7 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
                       Played <span className="font-semibold text-red-500">{mistake.playedDir}</span> · AI preferred{' '}
                       <span className="font-semibold text-emerald-600 dark:text-emerald-400">{mistake.bestDir}</span>
                     </p>
-                    <p className="text-[11px] tabular-nums mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                    <p className="text-xs slashed-zero-nums mt-1" style={{ color: 'var(--text-muted)' }}>
                       Score before turn: {mistake.scoreBefore.toLocaleString()}
                     </p>
                   </div>
@@ -946,14 +946,14 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
                       setFrameIndex(Math.max(0, mistake.moveNumber - truncatedMoves - 1));
                       setTab('replay');
                     }}
-                    className="inline-flex items-center gap-1 h-9 sm:h-8 px-3 sm:px-2.5 rounded-lg text-xs font-medium shrink-0 hover:opacity-90 cursor-pointer"
+                    className="inline-flex items-center gap-1 min-h-11 sm:min-h-0 h-11 sm:h-8 px-3 rounded-lg text-xs font-medium shrink-0 hover:opacity-90 cursor-pointer"
                     style={{
                       backgroundColor: 'var(--text-primary)',
                       color: 'var(--bg-page)',
                     }}
                   >
                     <span>Inspect</span>
-                    <ArrowUpRight size={12} />
+                    <ArrowUpRight size={14} strokeWidth={1.5} />
                   </button>
                 </div>
               ))

@@ -98,7 +98,7 @@ export const StatsModal: React.FC<StatsModalProps> = ({
     const text = [
       `2048 Stats (${selectedGrid}×${selectedGrid})`,
       `Best Score: ${current.bestScore.toLocaleString()} | Peak Tile: ${current.biggestTile}`,
-      `Games: ${current.gamesPlayed} | 2048 Wins: ${current.wins2048} (${winRate}%)`,
+      `Games: ${current.gamesPlayed.toLocaleString()} | 2048 Wins: ${current.wins2048.toLocaleString()} (${winRate}%)`,
       `Fastest 2048: ${formatDuration(current.fastestWinSeconds)}`,
       `Play: ${url}`,
     ].join('\n');
@@ -127,7 +127,7 @@ export const StatsModal: React.FC<StatsModalProps> = ({
         style={{ boxShadow: 'var(--modal-shadow)' }}
       >
         <div
-          className={`sticky top-0 z-10 flex items-center justify-between transition-[padding,margin] duration-200 ${
+          className={`sticky top-0 z-10 flex items-center justify-between transition-[color,opacity] duration-200 ${
             isScrolled ? 'pb-2 mb-3' : 'pb-3 mb-4'
           }`}
           style={{
@@ -135,16 +135,16 @@ export const StatsModal: React.FC<StatsModalProps> = ({
             borderBottom: '1px solid var(--border-hairline)',
           }}
         >
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-3">
             <div
               className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
               style={{
                 backgroundColor: 'var(--surface-raised)',
-                color: 'var(--accent)',
+                color: 'var(--text-secondary)',
                 border: '1px solid var(--border-hairline)',
               }}
             >
-              <BarChart3 size={16} strokeWidth={1.6} />
+              <BarChart3 size={16} strokeWidth={1.5} />
             </div>
             <div>
               <h3 className="text-base font-semibold leading-tight" style={{ color: 'var(--text-primary)' }}>
@@ -160,16 +160,16 @@ export const StatsModal: React.FC<StatsModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="min-w-11 min-h-11 sm:min-w-9 sm:min-h-9 sm:w-9 sm:h-9 inline-flex items-center justify-center rounded-lg hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
+            className="w-11 h-11 sm:w-9 sm:h-9 min-w-11 min-h-11 sm:min-w-9 sm:min-h-9 shrink-0 inline-flex items-center justify-center rounded-lg hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
             style={{ color: 'var(--text-muted)' }}
             aria-label="Close stats"
           >
-            <X size={16} />
+            <X size={16} strokeWidth={1.5} />
           </button>
         </div>
 
         {/* Grid Tabs (4x4, 5x5, 6x6) */}
-        <div className="surface-raised inline-flex p-0.5 rounded-lg mb-4">
+        <div className="surface-raised inline-flex p-1 rounded-lg mb-4">
           {([4, 5, 6] as GridSize[]).map((size) => {
             const active = selectedGrid === size;
             return (
@@ -178,7 +178,7 @@ export const StatsModal: React.FC<StatsModalProps> = ({
                 type="button"
                 aria-pressed={active}
                 onClick={() => setSelectedGrid(size)}
-                className="px-3.5 sm:px-3 min-h-11 sm:min-h-0 sm:h-7 rounded-md text-xs font-medium slashed-zero-nums whitespace-nowrap transition-colors duration-150 cursor-pointer"
+                className="px-3 min-h-11 sm:min-h-0 sm:h-7 rounded-md text-xs font-medium slashed-zero-nums whitespace-nowrap transition-colors duration-150 cursor-pointer"
                 style={
                   active
                     ? { backgroundColor: 'var(--text-primary)', color: 'var(--bg-page)' }
@@ -192,7 +192,7 @@ export const StatsModal: React.FC<StatsModalProps> = ({
         </div>
 
         {/* Mode Breakdown Filter */}
-        <div className="surface-raised flex flex-wrap gap-1 p-0.5 rounded-lg mb-4">
+        <div className="surface-raised flex flex-wrap gap-1 p-1 rounded-lg mb-4">
           {STATS_MODE_FILTERS.map(({ id, label }) => {
             const active = selectedMode === id;
             return (
@@ -201,7 +201,7 @@ export const StatsModal: React.FC<StatsModalProps> = ({
                 type="button"
                 aria-pressed={active}
                 onClick={() => setSelectedMode(id)}
-                className="px-2.5 sm:px-2 min-h-11 sm:min-h-0 sm:h-7 rounded-md text-xs font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer"
+                className="px-3 sm:px-2 min-h-11 sm:min-h-0 sm:h-7 rounded-md text-xs font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer"
                 style={
                   active
                     ? { backgroundColor: 'var(--text-primary)', color: 'var(--bg-page)' }
@@ -215,13 +215,13 @@ export const StatsModal: React.FC<StatsModalProps> = ({
         </div>
 
         {/* Stats Cards */}
-        <div className="grid grid-cols-2 gap-2.5 mb-4">
+        <div className="grid grid-cols-2 gap-3 mb-4">
           <div className="surface-soft-gradient p-3 rounded-xl">
-            <span className="flex items-center gap-1.5 text-xs font-medium" style={{ color: 'var(--accent)' }}>
-              <Trophy size={12} strokeWidth={1.6} /> Best score
+            <span className="flex items-center gap-2 text-xs font-medium" style={{ color: 'var(--accent)' }}>
+              <Trophy size={14} strokeWidth={1.5} style={{ color: 'var(--text-muted)' }} /> Best score
             </span>
             <span
-              className="block text-xl font-semibold slashed-zero-nums mt-0.5"
+              className="block text-xl font-semibold slashed-zero-nums mt-1"
               style={{ color: 'var(--text-primary)' }}
             >
               {current.bestScore.toLocaleString()}
@@ -229,47 +229,47 @@ export const StatsModal: React.FC<StatsModalProps> = ({
           </div>
 
           <div className="surface-subtle p-3 rounded-xl">
-            <span className="flex items-center gap-1.5 text-xs" style={{ color: 'var(--text-muted)' }}>
-              <Crown size={12} strokeWidth={1.6} /> Peak tile
+            <span className="flex items-center gap-2 text-xs" style={{ color: 'var(--text-muted)' }}>
+              <Crown size={14} strokeWidth={1.5} /> Peak tile
             </span>
             <span
-              className="block text-xl font-semibold slashed-zero-nums mt-0.5"
+              className="block text-xl font-semibold slashed-zero-nums mt-1"
               style={{ color: 'var(--text-primary)' }}
             >
-              {current.biggestTile}
+              {current.biggestTile.toLocaleString()}
             </span>
           </div>
 
           <div className="surface-subtle p-3 rounded-xl">
-            <span className="flex items-center gap-1.5 text-xs" style={{ color: 'var(--text-muted)' }}>
-              <Gamepad2 size={12} strokeWidth={1.6} /> Games played
+            <span className="flex items-center gap-2 text-xs" style={{ color: 'var(--text-muted)' }}>
+              <Gamepad2 size={14} strokeWidth={1.5} /> Games played
             </span>
             <span
-              className="block text-lg font-semibold slashed-zero-nums mt-0.5"
+              className="block text-xl font-semibold slashed-zero-nums mt-1"
               style={{ color: 'var(--text-primary)' }}
             >
-              {current.gamesPlayed}
+              {current.gamesPlayed.toLocaleString()}
             </span>
           </div>
 
           <div className="surface-subtle p-3 rounded-xl">
-            <span className="text-xs block" style={{ color: 'var(--text-muted)' }}>
+            <span className="text-xs block slashed-zero-nums" style={{ color: 'var(--text-muted)' }}>
               Wins 2048/2584 ({winRate}%)
             </span>
             <span
-              className="block text-lg font-semibold slashed-zero-nums mt-0.5"
+              className="block text-xl font-semibold slashed-zero-nums mt-1"
               style={{ color: 'var(--text-primary)' }}
             >
-              {current.wins2048}
+              {current.wins2048.toLocaleString()}
             </span>
           </div>
 
           <div className="surface-subtle p-3 rounded-xl">
-            <span className="flex items-center gap-1.5 text-xs" style={{ color: 'var(--text-muted)' }}>
-              <Clock size={12} strokeWidth={1.6} /> Fastest 2048
+            <span className="flex items-center gap-2 text-xs" style={{ color: 'var(--text-muted)' }}>
+              <Clock size={14} strokeWidth={1.5} /> Fastest 2048
             </span>
             <span
-              className="block text-lg font-semibold font-mono slashed-zero-nums mt-0.5"
+              className="block text-xl font-semibold font-mono slashed-zero-nums mt-1"
               style={{ color: 'var(--text-primary)' }}
             >
               {formatDuration(current.fastestWinSeconds)}
@@ -281,7 +281,7 @@ export const StatsModal: React.FC<StatsModalProps> = ({
               Average score
             </span>
             <span
-              className="block text-lg font-semibold slashed-zero-nums mt-0.5"
+              className="block text-xl font-semibold slashed-zero-nums mt-1"
               style={{ color: 'var(--text-primary)' }}
             >
               {avgScore.toLocaleString()}
@@ -301,7 +301,7 @@ export const StatsModal: React.FC<StatsModalProps> = ({
                   ? `Best ${STATS_MODE_FILTERS.find((m) => m.id === selectedMode)?.label ?? selectedMode} Run`
                   : 'Best Run Hall of Fame'}
               </p>
-              <p className="text-xs truncate mt-0.5 slashed-zero-nums" style={{ color: 'var(--text-muted)' }}>
+              <p className="text-xs truncate mt-1 slashed-zero-nums" style={{ color: 'var(--text-muted)' }}>
                 {modeBestReplay.score.toLocaleString()} pts · Tile {modeBestReplay.biggestTile} ({modeBestReplay.gridSize}×{modeBestReplay.gridSize} {modeBestReplay.spawnMode})
               </p>
             </div>
@@ -311,14 +311,13 @@ export const StatsModal: React.FC<StatsModalProps> = ({
                 onClose();
                 onWatchBestReplay(modeBestReplay);
               }}
-              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 hover:opacity-90 cursor-pointer"
+              className="inline-flex items-center gap-2 min-h-11 sm:min-h-0 h-11 sm:h-8 px-3 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 hover:opacity-90 cursor-pointer"
               style={{
                 backgroundColor: 'var(--text-primary)',
                 color: 'var(--bg-page)',
-                boxShadow: 'var(--shadow-colored)',
               }}
             >
-              <Film size={13} strokeWidth={1.6} />
+              <Film size={14} strokeWidth={1.5} />
               <span>Watch</span>
             </button>
           </div>
@@ -327,14 +326,13 @@ export const StatsModal: React.FC<StatsModalProps> = ({
         <button
           type="button"
           onClick={handleShareStats}
-          className="w-full h-10 px-4 rounded-lg font-medium text-sm whitespace-nowrap hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] flex items-center justify-center gap-2 cursor-pointer"
+          className="w-full min-h-11 sm:min-h-0 h-11 sm:h-10 px-4 rounded-lg font-medium text-sm whitespace-nowrap hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] flex items-center justify-center gap-2 cursor-pointer"
           style={{
             backgroundColor: 'var(--text-primary)',
             color: 'var(--bg-page)',
-            boxShadow: 'var(--shadow-colored)',
           }}
         >
-          {copied ? <Check size={15} /> : <Share2 size={15} strokeWidth={1.6} />}
+          {copied ? <Check size={16} strokeWidth={1.5} /> : <Share2 size={16} strokeWidth={1.5} />}
           <span>{copied ? 'Stats copied' : 'Share my stats'}</span>
         </button>
       </div>

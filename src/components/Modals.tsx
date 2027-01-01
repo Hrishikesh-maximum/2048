@@ -19,6 +19,12 @@ import { buildShareSummary, copyShareSummary } from '../utils/share';
 import { useDialogA11y } from '../utils/dialogA11y';
 import { useSwipeBack } from '../hooks/useUiGestures';
 
+function formatDuration(seconds: number): string {
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
 interface ModalWrapperProps {
   isOpen: boolean;
   onClose?: () => void;
@@ -74,27 +80,27 @@ export const ConfirmRestartModal: React.FC<ConfirmRestartModalProps> = ({
     <ModalWrapper isOpen={isOpen} onClose={onClose}>
       <div className="text-center">
         <div
-          className="w-11 h-11 mx-auto mb-3 rounded-xl flex items-center justify-center"
+          className="w-12 h-12 mx-auto mb-3 rounded-xl flex items-center justify-center"
           style={{
             backgroundColor: 'var(--surface-raised)',
-            color: 'var(--accent)',
+            color: 'var(--text-secondary)',
             border: '1px solid var(--border-hairline)',
           }}
         >
-          <AlertTriangle size={20} strokeWidth={1.6} />
+          <AlertTriangle size={16} strokeWidth={1.5} />
         </div>
-        <h3 className="text-lg font-semibold mb-1.5" style={{ color: 'var(--text-primary)' }}>
+        <h3 className="text-lg font-semibold mb-2" style={{ color: 'var(--text-primary)' }}>
           Restart game
         </h3>
         <p className="text-xs sm:text-sm mb-5" style={{ color: 'var(--text-secondary)' }}>
-          Your current board progress and score for this run will be reset.
+          Your current board progress and score for this run will be reset
         </p>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={onClose}
-            className="surface-raised flex-1 h-10 px-4 rounded-lg text-sm font-medium hover:opacity-85 transition-opacity cursor-pointer"
+            className="surface-raised flex-1 min-h-11 sm:min-h-0 h-11 sm:h-10 px-4 rounded-lg text-sm font-medium hover:opacity-85 transition-opacity cursor-pointer"
             style={{ color: 'var(--text-primary)' }}
           >
             Cancel
@@ -105,7 +111,7 @@ export const ConfirmRestartModal: React.FC<ConfirmRestartModalProps> = ({
               onConfirm();
               onClose();
             }}
-            className="flex-1 h-10 px-4 rounded-lg text-sm font-medium hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] cursor-pointer"
+            className="flex-1 min-h-11 sm:min-h-0 h-11 sm:h-10 px-4 rounded-lg text-sm font-medium hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] cursor-pointer"
             style={{
               backgroundColor: 'var(--text-primary)',
               color: 'var(--bg-page)',
@@ -134,7 +140,7 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ isOpen, onClose 
           style={{ borderBottom: '1px solid var(--border-hairline)' }}
         >
           <div className="flex items-center gap-2">
-            <HelpCircle size={18} strokeWidth={1.6} style={{ color: 'var(--text-muted)' }} />
+            <HelpCircle size={16} strokeWidth={1.5} style={{ color: 'var(--text-muted)' }} />
             <h3 className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>
               How to play
             </h3>
@@ -142,16 +148,16 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ isOpen, onClose 
           <button
             type="button"
             onClick={onClose}
-            className="w-9 h-9 inline-flex items-center justify-center rounded-lg hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
+            className="w-11 h-11 sm:w-9 sm:h-9 min-w-11 min-h-11 sm:min-w-9 sm:min-h-9 shrink-0 inline-flex items-center justify-center rounded-lg hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
             style={{ color: 'var(--text-muted)' }}
             aria-label="Close modal"
           >
-            <X size={16} />
+            <X size={16} strokeWidth={1.5} />
           </button>
         </div>
 
         <div
-          className="space-y-2.5 text-xs sm:text-sm leading-relaxed mb-5"
+          className="space-y-3 text-xs sm:text-sm leading-relaxed mb-5"
           style={{ color: 'var(--text-secondary)' }}
         >
           <div className="surface-subtle flex items-start gap-3 p-3 rounded-xl">
@@ -186,10 +192,10 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ isOpen, onClose 
             </div>
             <div>
               <p className="font-medium mb-1" style={{ color: 'var(--text-primary)' }}>
-                4×4, 5×5 &amp; 6×6 across 7 modes
+                4×4, 5×5 &amp; 6×6 · 7 solo modes + Duels
               </p>
               <p className="text-xs leading-relaxed">
-                Switch between Modern, Classic, Fibonacci (2584 goal), Arcade (Hammer/Swap/Freeze with ice locks and 2× tiles), Blitz (2:00 countdown with merge time bonuses), Maze (stone walls), Daily Challenge, and Friend Duels. Fast consecutive merges award Combo bonus points.
+                Play 7 ranked modes—Modern, Classic, Fibonacci (2584 goal), Arcade (Hammer/Swap/Freeze with ice locks and 2× tiles), Blitz (2:00 countdown with merge bonuses), Maze (stone walls), and Daily Challenge—plus Friend Duels and Practice drills. Fast consecutive merges award Combo bonus points.
               </p>
             </div>
           </div>
@@ -209,27 +215,26 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ isOpen, onClose 
                 Replays, badges &amp; 18 themes
               </p>
               <p className="text-xs leading-relaxed">
-                Challenge friends on your exact seed, inspect run replays and smart mistake reviews, unlock 12 badges, and customize 18 themes and tile skins in Settings.
+                Challenge friends on your exact seed or inspect run replays and mistake reviews. Unlock 15 badges and customize 18 themes, companions, and tile skins in Settings.
               </p>
             </div>
           </div>
         </div>
 
         <blockquote
-          className="hang-quote text-xs leading-relaxed mb-4 italic"
+          className="text-xs leading-relaxed mb-4"
           style={{ color: 'var(--text-muted)' }}
         >
-          “Every high run starts with restraint — keep your peak tile anchored in a corner and build clean chains toward it.”
+          Tip: Keep your peak tile anchored in a corner and build clean chains toward it
         </blockquote>
 
         <button
           type="button"
           onClick={onClose}
-          className="w-full h-10 rounded-lg text-sm font-medium whitespace-nowrap hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] cursor-pointer"
+          className="w-full min-h-11 sm:min-h-0 h-11 sm:h-10 rounded-lg text-sm font-medium whitespace-nowrap hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] cursor-pointer"
           style={{
             backgroundColor: 'var(--text-primary)',
             color: 'var(--bg-page)',
-            boxShadow: 'var(--shadow-colored)',
           }}
         >
           Start playing
@@ -276,12 +281,6 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
   const [copied, setCopied] = useState(false);
   const [duelCopied, setDuelCopied] = useState(false);
 
-  const formatTime = (seconds: number): string => {
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return `${mins}m ${secs}s`;
-  };
-
   const handleShare = async () => {
     const summary = buildShareSummary({
       score,
@@ -316,11 +315,11 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
           className="w-12 h-12 mx-auto mb-3 rounded-xl flex items-center justify-center"
           style={{
             backgroundColor: 'var(--surface-raised)',
-            color: 'var(--accent)',
+            color: 'var(--text-secondary)',
             border: '1px solid var(--border-hairline)',
           }}
         >
-          <Trophy size={22} strokeWidth={1.6} />
+          <Trophy size={16} strokeWidth={1.5} />
         </div>
 
         <h3 className="text-2xl font-semibold mb-1" style={{ color: 'var(--text-primary)' }}>
@@ -350,7 +349,7 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
               className="text-base font-semibold slashed-zero-nums"
               style={{ color: 'var(--text-primary)' }}
             >
-              {moves}
+              {moves.toLocaleString()}
             </span>
           </div>
           <div className="surface-subtle p-3 rounded-xl">
@@ -361,7 +360,7 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
               className="text-base font-semibold font-mono slashed-zero-nums"
               style={{ color: 'var(--text-primary)' }}
             >
-              {formatTime(timer)}
+              {formatDuration(timer)}
             </span>
           </div>
         </div>
@@ -371,23 +370,22 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
             <button
               type="button"
               onClick={onContinue}
-              className="w-full sm:flex-1 h-10 px-4 rounded-lg font-medium whitespace-nowrap hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] cursor-pointer flex items-center justify-center gap-2 text-sm"
+              className="w-full sm:flex-1 min-h-11 sm:min-h-0 h-11 sm:h-10 px-4 rounded-lg font-medium whitespace-nowrap hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] cursor-pointer flex items-center justify-center gap-2 text-sm"
               style={{
                 backgroundColor: 'var(--text-primary)',
                 color: 'var(--bg-page)',
-                boxShadow: 'var(--shadow-colored)',
               }}
             >
-              <Play size={14} strokeWidth={1.75} />
+              <Play size={14} strokeWidth={1.5} />
               <span>Keep Playing</span>
             </button>
             <button
               type="button"
               onClick={onNewGame}
-              className="surface-raised w-full sm:flex-1 h-10 px-4 rounded-lg font-medium hover:opacity-85 active:scale-[0.98] transition-opacity cursor-pointer flex items-center justify-center gap-2 text-sm"
+              className="surface-raised w-full sm:flex-1 min-h-11 sm:min-h-0 h-11 sm:h-10 px-4 rounded-lg font-medium hover:opacity-85 active:scale-[0.98] transition-opacity cursor-pointer flex items-center justify-center gap-2 text-sm"
               style={{ color: 'var(--text-primary)' }}
             >
-              <Plus size={15} strokeWidth={1.75} />
+              <Plus size={14} strokeWidth={1.5} />
               <span>New Game</span>
             </button>
           </div>
@@ -396,10 +394,10 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
             <button
               type="button"
               onClick={handleShare}
-              className="surface-subtle h-9 px-3 rounded-lg font-medium hover:bg-[var(--surface-raised)] transition-colors cursor-pointer flex items-center justify-center gap-1.5 text-xs"
+              className="surface-subtle min-h-11 sm:min-h-0 h-11 sm:h-9 px-3 rounded-lg font-medium hover:bg-[var(--surface-raised)] transition-colors cursor-pointer flex items-center justify-center gap-2 text-xs"
               style={{ color: 'var(--text-primary)' }}
             >
-              {copied ? <Check size={14} /> : <Share2 size={14} />}
+              {copied ? <Check size={14} strokeWidth={1.5} /> : <Share2 size={14} strokeWidth={1.5} />}
               <span>{copied ? 'Copied' : 'Share Score'}</span>
             </button>
 
@@ -407,10 +405,10 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
               <button
                 type="button"
                 onClick={handleDuel}
-                className="surface-subtle h-9 px-3 rounded-lg font-medium hover:bg-[var(--surface-raised)] transition-colors cursor-pointer flex items-center justify-center gap-1.5 text-xs"
+                className="surface-subtle min-h-11 sm:min-h-0 h-11 sm:h-9 px-3 rounded-lg font-medium hover:bg-[var(--surface-raised)] transition-colors cursor-pointer flex items-center justify-center gap-2 text-xs"
                 style={{ color: 'var(--text-primary)' }}
               >
-                {duelCopied ? <Check size={14} /> : <Swords size={14} />}
+                {duelCopied ? <Check size={14} strokeWidth={1.5} /> : <Swords size={14} strokeWidth={1.5} />}
                 <span>{duelCopied ? 'Link copied' : 'Challenge Friend'}</span>
               </button>
             )}
@@ -420,10 +418,10 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
             <button
               type="button"
               onClick={onOpenReplay}
-              className="surface-subtle w-full h-9 px-4 rounded-lg font-medium hover:bg-[var(--surface-raised)] transition-colors cursor-pointer flex items-center justify-center gap-2 text-xs"
+              className="surface-subtle w-full min-h-11 sm:min-h-0 h-11 sm:h-9 px-4 rounded-lg font-medium hover:bg-[var(--surface-raised)] transition-colors cursor-pointer flex items-center justify-center gap-2 text-xs"
               style={{ color: 'var(--text-secondary)' }}
             >
-              <Film size={14} />
+              <Film size={14} strokeWidth={1.5} />
               <span>Watch Replay &amp; Review Mistakes</span>
             </button>
           )}
@@ -435,7 +433,7 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
               className="surface-subtle w-full min-h-11 sm:min-h-0 h-11 sm:h-9 px-4 rounded-lg font-medium hover:bg-[var(--surface-raised)] transition-colors cursor-pointer flex items-center justify-center gap-2 text-xs"
               style={{ color: 'var(--accent)' }}
             >
-              <Mail size={14} strokeWidth={1.6} />
+              <Mail size={14} strokeWidth={1.5} />
               <span>Sign in to save score globally</span>
             </button>
           )}
@@ -497,12 +495,6 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   const [duelCopied, setDuelCopied] = useState(false);
   const [rematchBusy, setRematchBusy] = useState(false);
 
-  const formatTime = (seconds: number): string => {
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return `${mins}m ${secs}s`;
-  };
-
   const handleShare = async () => {
     const summary = buildShareSummary({
       score,
@@ -548,22 +540,22 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   const duelHeadline = (() => {
     if (playMode !== 'duel') return timeUp ? "Time's up" : 'Game over';
     if (!oppPlayer) return timeUp ? "Time's up" : 'Duel run complete';
-    if (!duelFinished) return 'Run locked in!';
-    if (score > oppPlayer.score) return 'Duel Victory!';
+    if (!duelFinished) return 'Run locked in';
+    if (score > oppPlayer.score) return 'Duel Victory';
     if (score < oppPlayer.score) return 'Duel Defeat';
-    return 'Duel Draw!';
+    return 'Duel Draw';
   })();
 
   const duelSubtitle = (() => {
     if (playMode !== 'duel') {
       return timeUp
-        ? 'The Blitz 2:00 clock expired.'
-        : 'No valid merges or slides remain on the board.';
+        ? 'The Blitz 2:00 clock expired'
+        : 'No valid merges or slides remain on the board';
     }
     if (!oppPlayer) {
       return timeUp
-        ? 'Your Blitz clock finished for this duel.'
-        : 'Your final duel score is recorded.';
+        ? 'Your Blitz clock finished for this duel'
+        : 'Your final duel score is recorded';
     }
     if (!duelFinished) {
       return `Waiting for ${oppPlayer.name} to finish (${oppPlayer.score.toLocaleString()} live)…`;
@@ -580,19 +572,17 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
             backgroundColor: 'var(--surface-raised)',
             border: '1px solid var(--border-hairline)',
             color:
-              playMode === 'duel' && duelFinished && oppPlayer && score > oppPlayer.score
-                ? '#f59e0b'
-                : playMode === 'duel'
-                  ? 'var(--accent)'
-                  : '#ef4444',
+              playMode === 'duel'
+                ? 'var(--text-secondary)'
+                : 'var(--semantic-negative, #dc2626)',
           }}
         >
           {playMode === 'duel' && duelFinished && oppPlayer && score > oppPlayer.score ? (
-            <Trophy size={22} strokeWidth={1.6} />
+            <Trophy size={16} strokeWidth={1.5} />
           ) : playMode === 'duel' ? (
-            <Swords size={22} strokeWidth={1.6} />
+            <Swords size={16} strokeWidth={1.5} />
           ) : (
-            <AlertTriangle size={22} strokeWidth={1.6} />
+            <AlertTriangle size={16} strokeWidth={1.5} />
           )}
         </div>
 
@@ -605,26 +595,26 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
 
         {playMode === 'duel' && oppPlayer && (
           <div className="grid grid-cols-2 gap-2 mb-4 text-left">
-            <div className="surface-card p-2.5 rounded-xl">
-              <span className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
+            <div className="surface-card p-3 rounded-xl">
+              <span className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
                 You
               </span>
               <span
-                className="block text-base font-bold slashed-zero-nums mt-0.5"
+                className="block text-base font-semibold slashed-zero-nums mt-1"
                 style={{ color: 'var(--text-primary)' }}
               >
                 {score.toLocaleString()}
               </span>
             </div>
-            <div className="surface-card p-2.5 rounded-xl text-right">
+            <div className="surface-card p-3 rounded-xl text-right">
               <span
-                className="block text-[11px] font-medium truncate"
+                className="block text-xs font-medium truncate"
                 style={{ color: 'var(--text-muted)' }}
               >
                 {oppPlayer.name}
               </span>
               <span
-                className="block text-base font-bold slashed-zero-nums mt-0.5"
+                className="block text-base font-semibold slashed-zero-nums mt-1"
                 style={{ color: 'var(--text-primary)' }}
               >
                 {oppPlayer.score.toLocaleString()}
@@ -639,7 +629,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
               Final score
             </span>
             <span
-              className="block text-xl font-semibold slashed-zero-nums mt-0.5"
+              className="block text-xl font-semibold slashed-zero-nums mt-1"
               style={{ color: 'var(--text-primary)' }}
             >
               {score.toLocaleString()}
@@ -651,7 +641,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
               Best score
             </span>
             <span
-              className="block text-xl font-semibold slashed-zero-nums mt-0.5"
+              className="block text-xl font-semibold slashed-zero-nums mt-1"
               style={{ color: 'var(--text-primary)' }}
             >
               {bestScore.toLocaleString()}
@@ -671,7 +661,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
               className="font-mono font-semibold slashed-zero-nums"
               style={{ color: 'var(--text-primary)' }}
             >
-              {formatTime(timer)}
+              {formatDuration(timer)}
             </span>
           </div>
         </div>
@@ -683,17 +673,16 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                 type="button"
                 onClick={handleRematch}
                 disabled={!duelFinished || Boolean(oppPlayer?.left) || rematchBusy}
-                className="w-full h-10 px-4 rounded-lg font-medium whitespace-nowrap hover:opacity-90 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed transition-[opacity,transform] cursor-pointer flex items-center justify-center gap-2 text-sm"
+                className="w-full min-h-11 sm:min-h-0 h-11 sm:h-10 px-4 rounded-lg font-medium whitespace-nowrap hover:opacity-90 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed transition-[opacity,transform] cursor-pointer flex items-center justify-center gap-2 text-sm"
                 style={{
                   backgroundColor: 'var(--text-primary)',
                   color: 'var(--bg-page)',
-                  boxShadow: 'var(--shadow-colored)',
                 }}
               >
-                <Swords size={15} strokeWidth={1.75} />
+                <Swords size={14} strokeWidth={1.5} />
                 <span>
                   {rematchBusy
-                    ? 'Starting Rematch...'
+                    ? 'Starting rematch…'
                     : oppPlayer?.left
                       ? 'Opponent Left'
                       : !duelFinished && oppPlayer
@@ -706,14 +695,13 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
             <button
               type="button"
               onClick={onNewGame}
-              className="w-full h-10 px-4 rounded-lg font-medium whitespace-nowrap hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] cursor-pointer flex items-center justify-center gap-2 text-sm"
+              className="w-full min-h-11 sm:min-h-0 h-11 sm:h-10 px-4 rounded-lg font-medium whitespace-nowrap hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] cursor-pointer flex items-center justify-center gap-2 text-sm"
               style={{
                 backgroundColor: 'var(--text-primary)',
                 color: 'var(--bg-page)',
-                boxShadow: 'var(--shadow-colored)',
               }}
             >
-              <Plus size={15} strokeWidth={1.75} />
+              <Plus size={14} strokeWidth={1.5} />
               <span>Try Again</span>
             </button>
           )}
@@ -722,10 +710,10 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
             <button
               type="button"
               onClick={onOpenReplay}
-              className="surface-raised w-full h-9 px-4 rounded-lg font-medium hover:opacity-85 transition-opacity cursor-pointer flex items-center justify-center gap-2 text-xs"
+              className="surface-raised w-full min-h-11 sm:min-h-0 h-11 sm:h-9 px-4 rounded-lg font-medium hover:opacity-85 transition-opacity cursor-pointer flex items-center justify-center gap-2 text-xs"
               style={{ color: 'var(--text-primary)' }}
             >
-              <Film size={14} strokeWidth={1.6} />
+              <Film size={14} strokeWidth={1.5} />
               <span>Run Replay &amp; Mistake Review</span>
             </button>
           )}
@@ -734,10 +722,10 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
             <button
               type="button"
               onClick={handleShare}
-              className="surface-subtle h-9 px-3 rounded-lg font-medium hover:bg-[var(--surface-raised)] transition-colors cursor-pointer flex items-center justify-center gap-1.5 text-xs"
+              className="surface-subtle min-h-11 sm:min-h-0 h-11 sm:h-9 px-3 rounded-lg font-medium hover:bg-[var(--surface-raised)] transition-colors cursor-pointer flex items-center justify-center gap-2 text-xs"
               style={{ color: 'var(--text-primary)' }}
             >
-              {copied ? <Check size={14} /> : <Share2 size={14} />}
+              {copied ? <Check size={14} strokeWidth={1.5} /> : <Share2 size={14} strokeWidth={1.5} />}
               <span>{copied ? 'Copied' : 'Share Score'}</span>
             </button>
 
@@ -745,10 +733,10 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
               <button
                 type="button"
                 onClick={handleDuel}
-                className="surface-subtle h-9 px-3 rounded-lg font-medium hover:bg-[var(--surface-raised)] transition-colors cursor-pointer flex items-center justify-center gap-1.5 text-xs"
+                className="surface-subtle min-h-11 sm:min-h-0 h-11 sm:h-9 px-3 rounded-lg font-medium hover:bg-[var(--surface-raised)] transition-colors cursor-pointer flex items-center justify-center gap-2 text-xs"
                 style={{ color: 'var(--text-primary)' }}
               >
-                {duelCopied ? <Check size={14} /> : <Swords size={14} />}
+                {duelCopied ? <Check size={14} strokeWidth={1.5} /> : <Swords size={14} strokeWidth={1.5} />}
                 <span>{duelCopied ? 'Link copied' : 'Challenge Friend'}</span>
               </button>
             )}
@@ -758,10 +746,10 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
             <button
               type="button"
               onClick={onUndo}
-              className="surface-subtle w-full h-9 px-4 rounded-lg font-medium hover:bg-[var(--surface-raised)] transition-colors cursor-pointer flex items-center justify-center gap-2 text-xs"
+              className="surface-subtle w-full min-h-11 sm:min-h-0 h-11 sm:h-9 px-4 rounded-lg font-medium hover:bg-[var(--surface-raised)] transition-colors cursor-pointer flex items-center justify-center gap-2 text-xs"
               style={{ color: 'var(--text-secondary)' }}
             >
-              <RotateCcw size={14} strokeWidth={1.6} />
+              <RotateCcw size={14} strokeWidth={1.5} />
               <span>Undo Last Move &amp; Continue</span>
             </button>
           )}
@@ -770,7 +758,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
             <button
               type="button"
               onClick={onExitDuel}
-              className="surface-subtle w-full h-9 px-4 rounded-lg font-medium hover:bg-[var(--surface-raised)] transition-colors cursor-pointer flex items-center justify-center gap-2 text-xs"
+              className="surface-subtle w-full min-h-11 sm:min-h-0 h-11 sm:h-9 px-4 rounded-lg font-medium hover:bg-[var(--surface-raised)] transition-colors cursor-pointer flex items-center justify-center gap-2 text-xs"
               style={{ color: 'var(--text-secondary)' }}
             >
               <span>Exit Duel &amp; Return Home</span>
@@ -784,7 +772,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
               className="surface-subtle w-full min-h-11 sm:min-h-0 h-11 sm:h-9 px-4 rounded-lg font-medium hover:bg-[var(--surface-raised)] transition-colors cursor-pointer flex items-center justify-center gap-2 text-xs"
               style={{ color: 'var(--accent)' }}
             >
-              <Mail size={14} strokeWidth={1.6} />
+              <Mail size={14} strokeWidth={1.5} />
               <span>Sign in to save score globally</span>
             </button>
           )}
