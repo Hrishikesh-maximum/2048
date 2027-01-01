@@ -254,7 +254,7 @@ export const MoreMenu: React.FC<MoreMenuProps> = ({
                 <span>Achievements</span>
               </span>
               <span className="font-mono text-xs sm:text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                {unlockedBadgeCount}/12
+                {unlockedBadgeCount}/15
               </span>
             </button>
 

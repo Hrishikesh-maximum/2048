@@ -35,6 +35,9 @@ const VALID_ACHIEVEMENT_KEYS = new Set([
   'fib-2584',
   'arcade-tactician',
   'daily-competitor',
+  'daily-streak-3',
+  'daily-streak-7',
+  'daily-streak-30',
 ]);
 
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
