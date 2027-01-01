@@ -86,6 +86,24 @@ export const ACHIEVEMENTS: AchievementDefinition[] = [
     description: 'Complete a seeded Daily Challenge run (score 500+).',
     badgeColor: '#6366f1',
   },
+  {
+    id: 'daily-streak-3',
+    title: '3-Day Streak',
+    description: 'Play seeded Daily Challenges 3 UTC days in a row.',
+    badgeColor: '#f59e0b',
+  },
+  {
+    id: 'daily-streak-7',
+    title: 'Weekly Regular',
+    description: 'Maintain a 7-day UTC Daily Challenge streak.',
+    badgeColor: '#ef4444',
+  },
+  {
+    id: 'daily-streak-30',
+    title: 'Monthly Devotee',
+    description: 'Sustain a 30-day UTC Daily Challenge streak.',
+    badgeColor: '#14b8a6',
+  },
 ];
 
 const STORAGE_KEY_ACHIEVEMENTS = '2048_achievements';
@@ -137,6 +155,7 @@ export interface AchievementCheckContext {
   hasWon: boolean;
   isGameOver: boolean;
   powerUpUsed?: boolean;
+  dailyStreak?: number;
 }
 
 export function checkNewAchievements(
@@ -170,6 +189,13 @@ export function checkNewAchievements(
   if (ctx.playMode === 'daily' && (ctx.isGameOver || ctx.hasWon) && ctx.score >= 500) {
     candidates.push('daily-competitor');
   }
+  const streak =
+    typeof ctx.dailyStreak === 'number' && Number.isFinite(ctx.dailyStreak)
+      ? ctx.dailyStreak
+      : 0;
+  if (streak >= 3) candidates.push('daily-streak-3');
+  if (streak >= 7) candidates.push('daily-streak-7');
+  if (streak >= 30) candidates.push('daily-streak-30');
 
   return ACHIEVEMENTS.filter(
     (def) => candidates.includes(def.id) && !Object.hasOwn(alreadyUnlocked, def.id)

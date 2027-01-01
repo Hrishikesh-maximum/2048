@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useGame } from './useGame';
 import { soundManager } from '../utils/audio';
+import { checkNewAchievements } from '../utils/achievements';
 import * as gameLogic from '../utils/gameLogic';
 
 function createMemoryStorage(): Storage {
@@ -849,5 +850,210 @@ describe('useGame Blitz, Undo, Expiry, Elapsed Time & Power-Up Guards', () => {
       streak: 6,
       lastDate: '2027-01-10',
     });
+  });
+
+  it('forwards comboStreak to soundManager.playMerge across rapid consecutive merges', async () => {
+    localStorage.setItem('2048_grid_size', '4');
+    localStorage.setItem('2048_spawn_mode', 'progressive');
+    localStorage.setItem('2048_play_mode', 'standard');
+    localStorage.setItem(
+      '2048_game_state_4',
+      JSON.stringify({
+        tiles: [
+          { id: 'c1', value: 2, row: 0, col: 0 },
+          { id: 'c2', value: 2, row: 0, col: 1 },
+          { id: 'c3', value: 8, row: 2, col: 2 },
+          { id: 'c4', value: 8, row: 2, col: 3 },
+          { id: 'c5', value: 32, row: 3, col: 0 },
+          { id: 'c6', value: 32, row: 3, col: 1 },
+        ],
+        score: 0,
+        moves: 0,
+        timer: 0,
+        elapsedSeconds: 0,
+        isGameOver: false,
+        hasWon: false,
+        hasContinued: false,
+        history: [],
+      })
+    );
+
+    const playMergeSpy = vi.mocked(soundManager.playMerge);
+    playMergeSpy.mockClear();
+
+    const h = setupHookHarness();
+    cleanups.push(h.cleanup);
+
+    // Move 1: LEFT merges 2+2->4, 8+8->16, 32+32->64 (highestMergedTile = 64, streak = 1)
+    act(() => {
+      h.get().handleMove('LEFT');
+    });
+    expect(playMergeSpy).toHaveBeenLastCalledWith(64, 1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(150);
+    });
+
+    // Spawn a second mergeable pair quickly (< 2.5s window) and execute Move 2
+    act(() => {
+      h.get().undoLastMove();
+    });
+    // Wait 300ms (< 2.5s) and merge again -> comboStreak advances to 2
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+    act(() => {
+      h.get().handleMove('LEFT');
+    });
+    expect(playMergeSpy).toHaveBeenLastCalledWith(64, 2);
+    expect(h.get().comboStreak).toBe(2);
+  });
+
+  it('passes updated dailyStreak to onAchievementCheck and unlocks daily streak milestones', async () => {
+    vi.setSystemTime(new Date('2027-01-10T12:00:00Z'));
+    localStorage.setItem('2048_play_mode', 'daily');
+    localStorage.setItem('2048_grid_size', '4');
+    localStorage.setItem('2048_spawn_mode', 'progressive');
+    localStorage.setItem(
+      '2048_daily_streak',
+      JSON.stringify({ streak: 2, lastDate: '2027-01-09' })
+    );
+    localStorage.setItem(
+      '2048_daily_state_2027-01-10',
+      JSON.stringify({
+        tiles: [
+          { id: 'd1', value: 2, row: 0, col: 0 },
+          { id: 'd2', value: 2, row: 0, col: 1 },
+        ],
+        score: 0,
+        moves: 0,
+        isGameOver: false,
+        hasWon: false,
+        hasContinued: false,
+        history: [],
+      })
+    );
+
+    const h = setupHookHarness();
+    cleanups.push(h.cleanup);
+    expect(h.get().dailyStreak).toBe(2);
+
+    act(() => {
+      h.get().handleMove('LEFT');
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(150);
+    });
+
+    expect(h.get().dailyStreak).toBe(3);
+    expect(h.callbacks.onAchievementCheck).toHaveBeenCalledWith(
+      expect.objectContaining({
+        playMode: 'daily',
+        dailyStreak: 3,
+      })
+    );
+
+    const latestCtx = h.callbacks.onAchievementCheck.mock.calls.at(-1)![0];
+    expect(checkNewAchievements({}, latestCtx).map((a) => a.id)).toContain('daily-streak-3');
+
+    expect(
+      checkNewAchievements(
+        { 'daily-streak-3': '2027-01-10T00:00:00.000Z' },
+        { ...latestCtx, dailyStreak: 30 }
+      ).map((a) => a.id)
+    ).toEqual(expect.arrayContaining(['daily-streak-7', 'daily-streak-30']));
+  });
+
+  it('isolates startPracticeDrill runs from bestScore, callbacks, and real localStorage saves', async () => {
+    localStorage.setItem('2048_grid_size', '4');
+    localStorage.setItem('2048_spawn_mode', 'progressive');
+    localStorage.setItem('2048_play_mode', 'standard');
+    localStorage.setItem('2048_best_score_4', '500');
+    const originalSavedBoard = JSON.stringify({
+      tiles: [
+        { id: 'real-1', value: 16, row: 0, col: 0 },
+        { id: 'real-2', value: 4, row: 3, col: 3 },
+      ],
+      score: 120,
+      moves: 4,
+      timer: 15,
+      elapsedSeconds: 15,
+      isGameOver: false,
+      hasWon: false,
+      hasContinued: false,
+      history: [],
+    });
+    localStorage.setItem('2048_game_state_4', originalSavedBoard);
+
+    const h = setupHookHarness();
+    cleanups.push(h.cleanup);
+
+    const persistedBeforePractice = localStorage.getItem('2048_game_state_4');
+    const setItemSpy = vi.spyOn(localStorage, 'setItem');
+
+    await act(async () => {
+      await h.get().startPracticeDrill('corner-1024');
+    });
+
+    expect(h.get().gameState.isPractice).toBe(true);
+    expect(h.get().isPractice).toBe(true);
+    expect(h.get().gridSize).toBe(4);
+    expect(h.get().spawnMode).toBe('progressive');
+    expect(h.get().bestScore).toBe(500);
+
+    // Chain UP -> LEFT -> LEFT -> LEFT to forge 2048 in corner-1024
+    for (const dir of ['UP', 'LEFT', 'LEFT', 'LEFT'] as const) {
+      act(() => {
+        h.get().handleMove(dir);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(150);
+      });
+    }
+
+    expect(h.get().gameState.hasWon).toBe(true);
+    expect(h.get().gameState.score).toBeGreaterThan(15000);
+    expect(h.get().bestScore).toBe(500);
+    expect(h.callbacks.onWin2048).not.toHaveBeenCalled();
+    expect(h.callbacks.onProgress).not.toHaveBeenCalled();
+    expect(h.callbacks.onAchievementCheck).not.toHaveBeenCalled();
+    expect(h.callbacks.onBestReplayCandidate).not.toHaveBeenCalled();
+    expect(h.callbacks.onGameOverOrReset).not.toHaveBeenCalled();
+    expect(setItemSpy).not.toHaveBeenCalled();
+    expect(localStorage.getItem('2048_best_score_4')).toBe('500');
+    expect(localStorage.getItem('2048_game_state_4')).toBe(persistedBeforePractice);
+
+    // Verify fibonacci-987 drill also reaches 2584 cleanly while isolated
+    await act(async () => {
+      await h.get().startPracticeDrill('fibonacci-987');
+    });
+    expect(h.get().spawnMode).toBe('fibonacci');
+    expect(h.get().gameState.isPractice).toBe(true);
+
+    for (const dir of ['UP', 'LEFT'] as const) {
+      act(() => {
+        h.get().handleMove(dir);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(150);
+      });
+    }
+    expect(h.get().gameState.hasWon).toBe(true);
+    expect(h.callbacks.onWin2048).not.toHaveBeenCalled();
+
+    // Verify escape-tight drill loads 4x4 classic board and returning to 4x4 Modern restores real saved board
+    await act(async () => {
+      await h.get().startPracticeDrill('escape-tight');
+    });
+    expect(h.get().spawnMode).toBe('classic');
+    expect(h.get().gameState.isPractice).toBe(true);
+
+    act(() => {
+      h.get().changeSpawnMode('progressive');
+    });
+    expect(h.get().gameState.isPractice).toBeUndefined();
+    expect(h.get().gameState.score).toBe(120);
+    expect(h.get().gameState.moves).toBe(4);
+    expect(h.get().bestScore).toBe(500);
   });
 });

@@ -76,9 +76,9 @@ class SoundManager {
   }
 
   /**
-   * Pleasant marimba-like chime when tiles merge. Pitch scales with tile value.
+   * Pleasant marimba-like chime when tiles merge. Pitch scales with tile value and combo streak.
    */
-  public playMerge(value: number = 4) {
+  public playMerge(value: number = 4, comboStreak: number = 0) {
     if (this.isMuted || this.volumeScale <= 0) return;
     const ctx = this.getContext();
     if (!ctx) return;
@@ -86,8 +86,11 @@ class SoundManager {
     try {
       const now = ctx.currentTime;
 
-      const exponent = Math.max(1, Math.log2(value));
-      const baseFreq = 261.63 * Math.pow(1.08, exponent);
+      const safeValue = Number.isFinite(value) && value > 0 ? value : 4;
+      const safeCombo = Number.isFinite(comboStreak) ? Math.min(5, Math.max(0, comboStreak)) : 0;
+      const comboMultiplier = 1 + safeCombo * 0.04;
+      const exponent = Math.max(1, Math.log2(safeValue));
+      const baseFreq = 261.63 * Math.pow(1.08, exponent) * comboMultiplier;
 
       const osc = ctx.createOscillator();
       const oscHarmonic = ctx.createOscillator();

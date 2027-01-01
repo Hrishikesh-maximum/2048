@@ -415,6 +415,7 @@ const boundedReplayCache = new WeakMap<
 >();
 
 export function persistGameSnapshot(gameState: GameState, timeUpHandled: boolean): void {
+  if (gameState.isPractice) return;
   try {
     if (gameState.playMode === 'standard') {
       localStorage.setItem(STORAGE_KEY_GRID_SIZE, String(gameState.gridSize));

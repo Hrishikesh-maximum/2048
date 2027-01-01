@@ -5,6 +5,7 @@ import type {
   DuelChallenge,
   GameState,
   GridSize,
+  PracticeDrillId,
   ReplayEvent,
   SavedGameState,
   ScorePopup,
@@ -168,10 +169,12 @@ export function useGame({
   const [blitzBonusSec, setBlitzBonusSec] = useState<number | null>(null);
   const [hintState, setHintState] = useState<{ dir: Direction; reason: string } | null>(null);
   const [dailyStreak, setDailyStreak] = useState<number>(() => getActiveDailyStreak());
+  const dailyStreakRef = useRef<number>(dailyStreak);
   const [isAutoPlaying, setIsAutoPlaying] = useState(false);
   const [slidingTiles, setSlidingTiles] = useState<Tile[] | null>(null);
 
   const isMovingRef = useRef(false);
+  const practiceRequestIdRef = useRef(0);
   const timeUpHandledRef = useRef(false);
   const moveEpochRef = useRef(0);
   const moveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -218,6 +221,7 @@ export function useGame({
   useEffect(() => {
     const popupTimers = popupTimerIdsRef.current;
     return () => {
+      practiceRequestIdRef.current += 1;
       if (moveTimeoutRef.current !== null) clearTimeout(moveTimeoutRef.current);
       if (comboResetTimerRef.current !== null) clearTimeout(comboResetTimerRef.current);
       if (blitzToastTimerRef.current !== null) clearTimeout(blitzToastTimerRef.current);
@@ -227,6 +231,39 @@ export function useGame({
       popupTimers.clear();
     };
   }, []);
+
+  const guardedOnGameOverOrReset = useCallback(
+    (
+      gSize: GridSize,
+      score: number,
+      biggestTile: number,
+      moves: number,
+      sMode?: SpawnMode
+    ) => {
+      if (latestSnapshotRef.current.isPractice) return;
+      onGameOverOrReset?.(gSize, score, biggestTile, moves, sMode);
+    },
+    [onGameOverOrReset]
+  );
+
+  const guardedOnAchievementCheck = useCallback(
+    (ctx: AchievementCheckContext) => {
+      if (latestSnapshotRef.current.isPractice) return;
+      onAchievementCheck?.({
+        ...ctx,
+        dailyStreak: ctx.dailyStreak ?? dailyStreakRef.current,
+      });
+    },
+    [onAchievementCheck]
+  );
+
+  const guardedOnBestReplayCandidate = useCallback(
+    (record: BestReplayRecord) => {
+      if (latestSnapshotRef.current.isPractice) return;
+      onBestReplayCandidate?.(record);
+    },
+    [onBestReplayCandidate]
+  );
 
   const effectiveHasContinued = gameState.hasContinued || autoContinue2048;
 
@@ -243,9 +280,9 @@ export function useGame({
     hapticsEnabled,
     currentUserIdRef,
     setIsAutoPlaying,
-    onGameOverOrReset,
-    onAchievementCheck,
-    onBestReplayCandidate,
+    onGameOverOrReset: guardedOnGameOverOrReset,
+    onAchievementCheck: guardedOnAchievementCheck,
+    onBestReplayCandidate: guardedOnBestReplayCandidate,
   });
 
   const handleMove = useCallback(
@@ -308,7 +345,7 @@ export function useGame({
         }
 
         const highestVal = result.highestMergedTile || 4;
-        soundManager.playMerge(highestVal * Math.max(1, Math.min(4, nextStreak - 1)));
+        soundManager.playMerge(highestVal, nextStreak);
         if (hapticsEnabled) triggerHaptic('merge');
       } else {
         soundManager.playMove();
@@ -387,25 +424,28 @@ export function useGame({
           autoContinue2048,
         });
         const { biggestTile, won, gameOver, replayWindow } = outcome;
+        const isPracticeRun = Boolean(snap.isPractice);
 
         if (won) {
           soundManager.playWin();
           if (hapticsEnabled) triggerHaptic('win');
           if (confettiEnabled && animationsEnabled) launchVictoryConfetti();
-          if (!snap.winRecorded && snap.playMode !== 'duel') {
+          if (!isPracticeRun && !snap.winRecorded && snap.playMode !== 'duel') {
             onWin2048?.(size, currentElapsed, newScore, biggestTile, snap.spawnMode);
           }
-          onBestReplayCandidate?.(
-            buildReplayCandidate({
-              snap,
-              score: newScore,
-              biggestTile,
-              moves: newMoves,
-              elapsedSeconds: currentElapsed,
-              replayWindow,
-              ownerUserId: runOwnerUserId,
-            })
-          );
+          if (!isPracticeRun) {
+            onBestReplayCandidate?.(
+              buildReplayCandidate({
+                snap,
+                score: newScore,
+                biggestTile,
+                moves: newMoves,
+                elapsedSeconds: currentElapsed,
+                replayWindow,
+                ownerUserId: runOwnerUserId,
+              })
+            );
+          }
           if (!autoContinue2048) {
             setIsAutoPlaying(false);
           }
@@ -413,21 +453,23 @@ export function useGame({
           soundManager.playGameOver();
           if (hapticsEnabled) triggerHaptic('gameover');
           setIsAutoPlaying(false);
-          if (snap.playMode !== 'duel') {
+          if (!isPracticeRun && snap.playMode !== 'duel') {
             onGameOverOrReset?.(size, newScore, biggestTile, newMoves, snap.spawnMode);
           }
-          onBestReplayCandidate?.(
-            buildReplayCandidate({
-              snap,
-              score: newScore,
-              biggestTile,
-              moves: newMoves,
-              elapsedSeconds: currentElapsed,
-              replayWindow,
-              ownerUserId: runOwnerUserId,
-            })
-          );
-        } else if (newScore > snap.bestScore && newMoves >= 4) {
+          if (!isPracticeRun) {
+            onBestReplayCandidate?.(
+              buildReplayCandidate({
+                snap,
+                score: newScore,
+                biggestTile,
+                moves: newMoves,
+                elapsedSeconds: currentElapsed,
+                replayWindow,
+                ownerUserId: runOwnerUserId,
+              })
+            );
+          }
+        } else if (!isPracticeRun && newScore > snap.bestScore && newMoves >= 4) {
           onBestReplayCandidate?.(
             buildReplayCandidate({
               snap,
@@ -441,30 +483,42 @@ export function useGame({
           );
         }
 
-        if (snap.playMode === 'daily') {
+        let activeDailyStreak = dailyStreakRef.current;
+        if (!isPracticeRun && snap.playMode === 'daily') {
           const currentDaily = loadDailyStreak();
           if (!currentDaily.lastDate || snap.dailyDate >= currentDaily.lastDate) {
             recordDailyParticipation(snap.dailyDate);
-            setDailyStreak(getActiveDailyStreak());
+            activeDailyStreak = getActiveDailyStreak();
+            dailyStreakRef.current = activeDailyStreak;
+            setDailyStreak(activeDailyStreak);
+          }
+        } else if (!isPracticeRun && activeDailyStreak > 0) {
+          activeDailyStreak = getActiveDailyStreak();
+          if (activeDailyStreak !== dailyStreakRef.current) {
+            dailyStreakRef.current = activeDailyStreak;
+            setDailyStreak(activeDailyStreak);
           }
         }
 
-        if (snap.playMode !== 'duel') {
+        if (!isPracticeRun && snap.playMode !== 'duel') {
           onProgress?.(size, newScore, biggestTile, snap.spawnMode);
         }
 
-        onAchievementCheck?.({
-          biggestTile,
-          score: newScore,
-          gridSize: size,
-          spawnMode: snap.spawnMode,
-          playMode: snap.playMode,
-          timerSeconds: currentElapsed,
-          undosUsed: snap.undosUsed,
-          hintsUsed: snap.hintsUsed,
-          hasWon: won || snap.hasWon,
-          isGameOver: gameOver,
-        });
+        if (!isPracticeRun) {
+          onAchievementCheck?.({
+            biggestTile,
+            score: newScore,
+            gridSize: size,
+            spawnMode: snap.spawnMode,
+            playMode: snap.playMode,
+            timerSeconds: currentElapsed,
+            undosUsed: snap.undosUsed,
+            hintsUsed: snap.hintsUsed,
+            hasWon: won || snap.hasWon,
+            isGameOver: gameOver,
+            dailyStreak: activeDailyStreak,
+          });
+        }
 
         onMoveCommitted?.({
           beforeTiles: snap.tiles,
@@ -481,8 +535,8 @@ export function useGame({
           isGameOver: gameOver,
         });
 
-        setGameState((prev) =>
-          applyCommittedMoveState(prev, {
+        setGameState((prev) => {
+          const next = applyCommittedMoveState(prev, {
             snap,
             outcome,
             newScore,
@@ -491,8 +545,12 @@ export function useGame({
             autoContinue2048,
             previousStateSnapshot,
             ownerUserId: runOwnerUserId,
-          })
-        );
+          });
+          if (prev.isPractice && next !== prev) {
+            return { ...next, bestScore: prev.bestScore };
+          }
+          return next;
+        });
 
         isMovingRef.current = false;
       }, moveDelayMs);
@@ -536,8 +594,8 @@ export function useGame({
     setSlidingTiles,
     clearPendingMove,
     handleMove,
-    onGameOverOrReset,
-    onBestReplayCandidate,
+    onGameOverOrReset: guardedOnGameOverOrReset,
+    onBestReplayCandidate: guardedOnBestReplayCandidate,
   });
 
   // Persist immediately on gameplay/state mutations, throttle timer-only ticks to every 5s, and flush on hide
@@ -558,6 +616,7 @@ export function useGame({
   } | null>(null);
 
   useEffect(() => {
+    if (gameState.isPractice) return;
     const prev = prevPersistRef.current;
     const structuralChanged =
       !prev ||
@@ -599,6 +658,7 @@ export function useGame({
 
   useEffect(() => {
     const handleFlush = () => {
+      if (latestSnapshotRef.current.isPractice) return;
       persistGameSnapshot(latestSnapshotRef.current, timeUpHandledRef.current);
     };
     window.addEventListener('pagehide', handleFlush);
@@ -645,6 +705,7 @@ export function useGame({
     if (gameState.playMode === 'duel') {
       return;
     }
+    practiceRequestIdRef.current += 1;
     clearPendingMove();
     setIsAutoPlaying(false);
     setComboStreak(0);
@@ -654,7 +715,7 @@ export function useGame({
     setBlitzBonusSec(null);
     soundManager.playClick();
 
-    if (!gameState.isGameOver && gameState.moves > 0) {
+    if (!gameState.isPractice && !gameState.isGameOver && gameState.moves > 0) {
       const biggestTile = gameState.tiles.reduce((max, t) => Math.max(max, t.value), 1);
       onGameOverOrReset?.(
         gameState.gridSize,
@@ -674,14 +735,18 @@ export function useGame({
         dailyDate,
         prev.duel
       );
+      const nextBest = prev.isPractice
+        ? loadBestScore(prev.gridSize, prev.spawnMode, prev.playMode, dailyDate, prev.duel)
+        : prev.bestScore;
       return {
         ...prev,
+        isPractice: false,
         dailyDate,
         rngState: fresh.rngState,
         blockedCells: fresh.blockedCells,
         tiles: fresh.tiles,
         score: 0,
-        bestScore: prev.bestScore,
+        bestScore: nextBest,
         moves: 0,
         timer: prev.spawnMode === 'blitz' ? INITIAL_BLITZ_SECONDS : 0,
         elapsedSeconds: 0,
@@ -708,6 +773,7 @@ export function useGame({
   }, [
     clearPendingMove,
     resetPowerUpSelection,
+    gameState.isPractice,
     gameState.isGameOver,
     gameState.moves,
     gameState.tiles,
@@ -721,7 +787,10 @@ export function useGame({
   const changeGridSize = useCallback(
     (newSize: GridSize) => {
       if (gameState.playMode === 'daily' && newSize !== 4) return;
-      if (newSize === gameState.gridSize && gameState.playMode === 'standard') return;
+      if (newSize === gameState.gridSize && gameState.playMode === 'standard' && !gameState.isPractice) {
+        return;
+      }
+      practiceRequestIdRef.current += 1;
       clearPendingMove();
       setIsAutoPlaying(false);
       setComboStreak(0);
@@ -732,12 +801,26 @@ export function useGame({
       setGameState(loadGameState(newSize, gameState.spawnMode, 'standard', null));
       setScorePopups([]);
     },
-    [gameState.gridSize, gameState.spawnMode, gameState.playMode, clearPendingMove, resetPowerUpSelection]
+    [
+      gameState.gridSize,
+      gameState.spawnMode,
+      gameState.playMode,
+      gameState.isPractice,
+      clearPendingMove,
+      resetPowerUpSelection,
+    ]
   );
 
   const changeSpawnMode = useCallback(
     (newSpawnMode: SpawnMode) => {
-      if (newSpawnMode === gameState.spawnMode && gameState.playMode === 'standard') return;
+      if (
+        newSpawnMode === gameState.spawnMode &&
+        gameState.playMode === 'standard' &&
+        !gameState.isPractice
+      ) {
+        return;
+      }
+      practiceRequestIdRef.current += 1;
       clearPendingMove();
       setIsAutoPlaying(false);
       setComboStreak(0);
@@ -748,10 +831,18 @@ export function useGame({
       setGameState(loadGameState(gameState.gridSize, newSpawnMode, 'standard', null));
       setScorePopups([]);
     },
-    [gameState.gridSize, gameState.spawnMode, gameState.playMode, clearPendingMove, resetPowerUpSelection]
+    [
+      gameState.gridSize,
+      gameState.spawnMode,
+      gameState.playMode,
+      gameState.isPractice,
+      clearPendingMove,
+      resetPowerUpSelection,
+    ]
   );
 
   const toggleDailyChallenge = useCallback(() => {
+    practiceRequestIdRef.current += 1;
     clearPendingMove();
     setIsAutoPlaying(false);
     setComboStreak(0);
@@ -769,6 +860,7 @@ export function useGame({
 
   const startDuel = useCallback(
     (duel: DuelChallenge) => {
+      practiceRequestIdRef.current += 1;
       clearPendingMove();
       setIsAutoPlaying(false);
       setComboStreak(0);
@@ -783,6 +875,7 @@ export function useGame({
   );
 
   const exitDuel = useCallback(() => {
+    practiceRequestIdRef.current += 1;
     clearPendingMove();
     setIsAutoPlaying(false);
     setComboStreak(0);
@@ -796,6 +889,69 @@ export function useGame({
     setGameState(loadGameState(loadInitialGridSize(), loadInitialSpawnMode(), 'standard', null));
     setScorePopups([]);
   }, [clearPendingMove, resetPowerUpSelection]);
+
+  const startPracticeDrill = useCallback(
+    async (drillId: PracticeDrillId): Promise<void> => {
+      const requestId = ++practiceRequestIdRef.current;
+      const { getPracticeDrill } = await import('../utils/practiceDrills');
+      if (requestId !== practiceRequestIdRef.current) return;
+
+      const drill = getPracticeDrill(drillId);
+      clearPendingMove();
+      setIsAutoPlaying(false);
+      setComboStreak(0);
+      comboStreakRef.current = 0;
+      setHintState(null);
+      resetPowerUpSelection();
+      setBlitzBonusSec(null);
+      soundManager.playClick();
+
+      setGameState(() => {
+        const dailyDate = getTodayDateKey();
+        const realBest = loadBestScore(
+          drill.gridSize,
+          drill.spawnMode,
+          'standard',
+          dailyDate,
+          null
+        );
+        return {
+          gridSize: drill.gridSize,
+          spawnMode: drill.spawnMode,
+          playMode: 'standard',
+          dailyDate,
+          duel: null,
+          rngState: 0,
+          blockedCells: drill.blockedCells,
+          tiles: drill.tiles,
+          score: drill.score,
+          bestScore: realBest,
+          moves: 0,
+          timer: 0,
+          elapsedSeconds: 0,
+          isGameOver: false,
+          timeUp: false,
+          timeUpRecorded: false,
+          hasWon: false,
+          hasContinued: false,
+          winRecorded: false,
+          undosUsed: 0,
+          hintsUsed: 0,
+          powerUps: defaultPowerUps(drill.spawnMode),
+          freezeActive: false,
+          powerUpMilestoneMax: 64,
+          initialTiles: serializeTiles(drill.tiles),
+          initialScore: drill.score,
+          truncatedMoves: 0,
+          replayEvents: [],
+          history: [],
+          isPractice: true,
+        };
+      });
+      setScorePopups([]);
+    },
+    [clearPendingMove, resetPowerUpSelection]
+  );
 
   const hintAbortRef = useRef<AbortController | null>(null);
   useEffect(() => {
@@ -926,6 +1082,7 @@ export function useGame({
   }, []);
 
   const clearLocalSavedData = useCallback(() => {
+    practiceRequestIdRef.current += 1;
     clearPendingMove();
     setIsAutoPlaying(false);
     setComboStreak(0);
@@ -933,6 +1090,7 @@ export function useGame({
     setHintState(null);
     resetPowerUpSelection();
     clearPersistedGameKeys();
+    dailyStreakRef.current = 0;
     setDailyStreak(0);
 
     setGameState((prev) => {
@@ -946,6 +1104,7 @@ export function useGame({
       );
       return {
         ...prev,
+        isPractice: false,
         dailyDate,
         rngState: fresh.rngState,
         blockedCells: fresh.blockedCells,
@@ -1023,6 +1182,8 @@ export function useGame({
     toggleDailyChallenge,
     startDuel,
     exitDuel,
+    startPracticeDrill,
+    isPractice: Boolean(gameState.isPractice),
     activatePowerUp,
     cancelPowerUp,
     handleTileClick,

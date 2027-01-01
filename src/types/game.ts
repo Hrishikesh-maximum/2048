@@ -12,6 +12,8 @@ export type SpawnMode =
 
 export type PlayMode = 'standard' | 'daily' | 'duel';
 
+export type PracticeDrillId = 'corner-1024' | 'escape-tight' | 'fibonacci-987';
+
 export interface GridCell {
   row: number;
   col: number;
@@ -134,7 +136,10 @@ export type AchievementId =
   | 'titan-6x6'
   | 'fib-2584'
   | 'arcade-tactician'
-  | 'daily-competitor';
+  | 'daily-competitor'
+  | 'daily-streak-3'
+  | 'daily-streak-7'
+  | 'daily-streak-30';
 
 export interface UnlockedAchievementsMap {
   [id: string]: string; // ISO timestamp
@@ -186,6 +191,7 @@ export interface GameState {
   replayEvents: ReplayEvent[];
   history: SavedGameState[];
   ownerUserId?: number;
+  isPractice?: boolean;
 }
 
 export interface ModeStats {
