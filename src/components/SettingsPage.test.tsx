@@ -104,6 +104,8 @@ describe('SettingsPage UI & 18 Themes Integration', () => {
       Array.from(container.querySelectorAll<HTMLButtonElement>('button[aria-pressed]'));
 
     expect(themeButtons().length).toBe(18);
+    expect(container.textContent).toContain('Random theme');
+    expect(container.textContent).not.toContain('Surprise me');
 
     const lightFilter = Array.from(container.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('Light (8)')
@@ -164,6 +166,8 @@ describe('SettingsPage UI & 18 Themes Integration', () => {
     act(() => {
       gameplayTab!.click();
     });
+    expect(container.textContent).toContain('AI Move Hints (H Key)');
+    expect(container.textContent).not.toContain('Smart AI Hints');
 
     const switches = () =>
       Array.from(container.querySelectorAll<HTMLButtonElement>('button[role="switch"]'));
@@ -183,6 +187,10 @@ describe('SettingsPage UI & 18 Themes Integration', () => {
     act(() => {
       visualsTab!.click();
     });
+
+    expect(
+      container.querySelectorAll<HTMLButtonElement>('button[aria-pressed]').length
+    ).toBe(14);
 
     const monoBtn = Array.from(container.querySelectorAll('button')).find(
       (b) => b.textContent === 'Mono'

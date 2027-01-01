@@ -24,68 +24,68 @@ interface GameplayTabProps {
 }
 
 export const GameplayTab: React.FC<GameplayTabProps> = ({ settings, onUpdateSetting }) => (
-  <section className="surface-card rounded-2xl p-4 sm:p-5 space-y-2.5">
+  <section className="surface-card rounded-2xl p-4 sm:p-5 space-y-3">
     <div className="mb-2">
       <h3 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
         Gameplay &amp; Control Preferences
       </h3>
-      <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
-        Customize move speed, swipe thresholds, endless play, hints, and confirmations.
+      <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+        Customize move speed, swipe thresholds, endless play, hints, and confirmations
       </p>
     </div>
 
     <SettingToggleRow
-      icon={<FastForward size={15} strokeWidth={1.6} />}
+      icon={<FastForward size={16} strokeWidth={1.5} />}
       title="Auto-Continue Past 2048"
-      description="Play the 2048 victory fanfare without pausing gameplay with the Victory modal."
+      description="Play the 2048 victory fanfare without pausing gameplay with the Victory modal"
       checked={settings.autoContinue2048}
       onChange={(val) => onUpdateSetting('autoContinue2048', val)}
     />
 
     <SettingToggleRow
-      icon={<AlertTriangle size={15} strokeWidth={1.6} />}
+      icon={<AlertTriangle size={16} strokeWidth={1.5} />}
       title="Confirm Before Restart"
-      description="Ask for confirmation before resetting an active board with score or moves."
+      description="Ask for confirmation before resetting an active board with score or moves"
       checked={settings.confirmRestart}
       onChange={(val) => onUpdateSetting('confirmRestart', val)}
     />
 
     <SettingToggleRow
-      icon={<Lightbulb size={15} strokeWidth={1.6} />}
-      title="Smart AI Hints (H Key)"
-      description="Show the Hint button and enable pressing H for smart best-move suggestions."
+      icon={<Lightbulb size={16} strokeWidth={1.5} />}
+      title="AI Move Hints (H Key)"
+      description="Show the Hint button and enable pressing H for best-move suggestions"
       checked={settings.hintsEnabled}
       onChange={(val) => onUpdateSetting('hintsEnabled', val)}
     />
 
     <SettingToggleRow
-      icon={<Keyboard size={15} strokeWidth={1.6} />}
+      icon={<Keyboard size={16} strokeWidth={1.5} />}
       title="WASD Keyboard Controls"
-      description="Move tiles using W / A / S / D keys in addition to Arrow keys."
+      description="Move tiles using W / A / S / D keys in addition to Arrow keys"
       checked={settings.wasdEnabled}
       onChange={(val) => onUpdateSetting('wasdEnabled', val)}
     />
 
     <SettingToggleRow
-      icon={<Layers size={15} strokeWidth={1.6} />}
+      icon={<Layers size={16} strokeWidth={1.5} />}
       title="Tile Slide & Merge Animations"
-      description="Enable smooth sliding transitions, spawn transitions, and merge animations."
+      description="Enable smooth sliding transitions, spawn transitions, and merge animations"
       checked={settings.animationsEnabled}
       onChange={(val) => onUpdateSetting('animationsEnabled', val)}
     />
 
     <SettingToggleRow
-      icon={<PartyPopper size={15} strokeWidth={1.6} />}
+      icon={<PartyPopper size={16} strokeWidth={1.5} />}
       title="2048 Confetti Celebration"
-      description="Launch confetti particles across the screen when reaching 2048."
+      description="Launch confetti particles across the screen when reaching 2048"
       checked={settings.confettiEnabled}
       onChange={(val) => onUpdateSetting('confettiEnabled', val)}
     />
 
     <SettingSegmentedRow<AnimationSpeed>
-      icon={<Gauge size={15} strokeWidth={1.6} />}
+      icon={<Gauge size={16} strokeWidth={1.5} />}
       title="Tile Animation Speed"
-      description="Adjust slide transition cadence and move cooldown."
+      description="Adjust slide transition cadence and move cooldown"
       value={settings.animationSpeed}
       options={[
         { id: 'fast', label: 'Snappy' },
@@ -96,9 +96,9 @@ export const GameplayTab: React.FC<GameplayTabProps> = ({ settings, onUpdateSett
     />
 
     <SettingSegmentedRow<AutoPlaySpeed>
-      icon={<Bot size={15} strokeWidth={1.6} />}
+      icon={<Bot size={16} strokeWidth={1.5} />}
       title="AI Auto-Pilot Speed"
-      description="Control how quickly AI Auto-Pilot plays moves when active."
+      description="Control how quickly AI Auto-Pilot plays moves when active"
       value={settings.autoPlaySpeed}
       options={[
         { id: 'normal', label: 'Normal' },
@@ -109,9 +109,9 @@ export const GameplayTab: React.FC<GameplayTabProps> = ({ settings, onUpdateSett
     />
 
     <SettingSegmentedRow<SwipeSensitivity>
-      icon={<Hand size={15} strokeWidth={1.6} />}
+      icon={<Hand size={16} strokeWidth={1.5} />}
       title="Touch Swipe Sensitivity"
-      description="Distance needed on touchscreens to trigger a swipe move."
+      description="Distance needed on touchscreens to trigger a swipe move"
       value={settings.swipeSensitivity}
       options={[
         { id: 'low', label: 'Low' },

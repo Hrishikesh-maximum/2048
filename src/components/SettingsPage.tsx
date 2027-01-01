@@ -166,7 +166,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     if (!file || !onImportBackup) return;
     setErrorMessage(null);
     if (file.size > MAX_BACKUP_SERIALIZED_CHARS) {
-      setErrorMessage('Backup file exceeds 512 KB size limit.');
+      setErrorMessage('Backup file exceeds 512 KB size limit');
       return;
     }
     try {
@@ -179,7 +179,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         setErrorMessage(result.message);
       }
     } catch {
-      setErrorMessage('Failed to read the selected backup file.');
+      setErrorMessage('Failed to read the selected backup file');
     }
   };
 
@@ -219,30 +219,30 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       style={{ background: 'var(--bg-page)', color: 'var(--text-primary)' }}
     >
       <div className="relative z-10 w-full max-w-[840px] flex flex-col gap-4 my-auto">
-        {/* Sticky Top Header Pill (shrinks cleanly on scroll; buttons on one line) */}
+        {/* Sticky Top Header (shrinks cleanly on scroll; buttons on one line) */}
         <header
-          className={`surface-pill sticky top-2 z-30 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl transition-[padding,box-shadow] duration-200 ${
-            isScrolled ? 'px-3.5 py-2' : 'px-4 py-3'
+          className={`surface-pill sticky top-2 z-30 flex flex-wrap items-center justify-between gap-3 rounded-2xl ${
+            isScrolled ? 'px-4 py-2' : 'px-4 py-3'
           }`}
         >
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={onClose}
-              className="icon-btn-group inline-flex items-center gap-1.5 h-9 px-3 rounded-full font-medium text-xs sm:text-sm whitespace-nowrap shrink-0 hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] duration-150 cursor-pointer"
+              className="inline-flex items-center gap-2 min-h-11 sm:min-h-9 px-3 rounded-xl font-medium text-xs sm:text-sm whitespace-nowrap shrink-0 hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] duration-150 cursor-pointer"
               style={{
                 backgroundColor: 'var(--text-primary)',
                 color: 'var(--bg-page)',
                 boxShadow: 'var(--shadow-colored)',
               }}
             >
-              <ArrowLeft size={15} strokeWidth={1.75} className="icon-nudge-left" />
+              <ArrowLeft size={16} strokeWidth={1.5} />
               <span>{backLabel}</span>
             </button>
 
             <div className="min-w-0">
               <h1
-                className={`font-semibold tracking-tight leading-tight transition-[font-size] duration-200 truncate ${
+                className={`font-semibold leading-tight truncate ${
                   isScrolled ? 'text-base sm:text-lg' : 'text-lg sm:text-xl'
                 }`}
                 style={{ color: 'var(--text-primary)' }}
@@ -250,40 +250,40 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 Settings &amp; Themes
               </h1>
               {!isScrolled && (
-                <p className="text-xs mt-0.5 truncate" style={{ color: 'var(--text-muted)' }}>
+                <p className="text-xs mt-1 truncate" style={{ color: 'var(--text-muted)' }}>
                   Active theme: <span style={{ color: 'var(--text-secondary)' }}>{activeTheme.name}</span>
                 </p>
               )}
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={handleRandomTheme}
-              className="surface-raised icon-btn-group inline-flex items-center gap-1.5 h-9 px-3 rounded-full text-xs font-medium whitespace-nowrap hover:opacity-85 transition-opacity cursor-pointer"
+              className="surface-raised inline-flex items-center justify-center gap-2 min-h-11 min-w-11 sm:min-h-9 sm:min-w-0 px-3 rounded-xl text-xs font-medium whitespace-nowrap hover:opacity-85 transition-opacity cursor-pointer"
               style={{ color: 'var(--text-primary)' }}
               title="Pick a random theme from 18 themes"
             >
-              <Shuffle size={14} strokeWidth={1.6} className="icon-spin" style={{ color: 'var(--text-muted)' }} />
-              <span className="hidden sm:inline">Surprise me</span>
+              <Shuffle size={14} strokeWidth={1.5} style={{ color: 'var(--text-muted)' }} />
+              <span className="hidden sm:inline">Random theme</span>
             </button>
 
             <button
               type="button"
               onClick={onToggleLightDark}
-              className="surface-raised icon-btn-group inline-flex items-center gap-1.5 h-9 px-3 rounded-full text-xs font-medium whitespace-nowrap hover:opacity-85 transition-opacity cursor-pointer"
+              className="surface-raised inline-flex items-center justify-center gap-2 min-h-11 min-w-11 sm:min-h-9 sm:min-w-0 px-3 rounded-xl text-xs font-medium whitespace-nowrap hover:opacity-85 transition-opacity cursor-pointer"
               style={{ color: 'var(--text-primary)' }}
               title={activeTheme.isDark ? 'Switch to Light theme' : 'Switch to Dark theme'}
             >
               {activeTheme.isDark ? (
                 <>
-                  <Sun size={14} strokeWidth={1.6} className="icon-spin" style={{ color: 'var(--accent)' }} />
+                  <Sun size={14} strokeWidth={1.5} style={{ color: 'var(--text-secondary)' }} />
                   <span className="hidden sm:inline">Light</span>
                 </>
               ) : (
                 <>
-                  <Moon size={14} strokeWidth={1.6} className="icon-pop" style={{ color: 'var(--accent)' }} />
+                  <Moon size={14} strokeWidth={1.5} style={{ color: 'var(--text-secondary)' }} />
                   <span className="hidden sm:inline">Dark</span>
                 </>
               )}
@@ -292,18 +292,17 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             <button
               type="button"
               onClick={handleResetSettings}
-              className={`icon-btn-group inline-flex items-center gap-1.5 h-9 px-3 rounded-full text-xs font-medium whitespace-nowrap transition-opacity cursor-pointer ${
+              className={`inline-flex items-center justify-center gap-2 min-h-11 sm:min-h-9 px-3 rounded-xl text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
                 confirmResetSettings
                   ? 'bg-amber-600 hover:bg-amber-700 text-white'
                   : 'surface-raised hover:opacity-85'
               }`}
-              style={confirmResetSettings ? { boxShadow: 'var(--shadow-accent)' } : { color: 'var(--text-secondary)' }}
+              style={confirmResetSettings ? undefined : { color: 'var(--text-secondary)' }}
               title="Reset preferences to default values"
             >
               <RotateCcw
                 size={14}
-                strokeWidth={1.6}
-                className="icon-nudge-left"
+                strokeWidth={1.5}
                 style={confirmResetSettings ? undefined : { color: 'var(--text-muted)' }}
               />
               <span>{confirmResetSettings ? 'Confirm Reset?' : 'Reset'}</span>
@@ -311,7 +310,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           </div>
         </header>
 
-        {/* Live Theme & Tile Preview (soft theme gradient + colored shadows) */}
+        {/* Live Theme & Tile Preview */}
         <section
           aria-label="Live theme preview"
           className={`surface-soft-gradient rounded-2xl p-4 sm:p-5 ${
@@ -325,7 +324,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 <span>·</span>
                 <span>{activeTheme.isDark ? 'Dark palette' : 'Light palette'}</span>
               </div>
-              <h2 className="text-base font-semibold mt-0.5" style={{ color: 'var(--text-primary)' }}>
+              <h2 className="text-base font-semibold mt-1" style={{ color: 'var(--text-primary)' }}>
                 {activeTheme.name}{' '}
                 <span className="font-normal text-sm" style={{ color: 'var(--text-secondary)' }}>
                   — {activeTheme.tagline}
@@ -334,7 +333,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             </div>
 
             {showGameShortcuts && (
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
                 {onOpenStats && (
                   <button
                     type="button"
@@ -342,10 +341,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                       onClose();
                       onOpenStats();
                     }}
-                    className="surface-raised icon-btn-group inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium whitespace-nowrap hover:opacity-85 cursor-pointer"
+                    className="surface-raised inline-flex items-center gap-2 min-h-11 sm:min-h-9 px-3 rounded-lg text-xs font-medium whitespace-nowrap hover:opacity-85 cursor-pointer"
                     style={{ color: 'var(--text-primary)' }}
                   >
-                    <BarChart3 size={13} strokeWidth={1.6} className="icon-pop" style={{ color: 'var(--text-muted)' }} />
+                    <BarChart3 size={14} strokeWidth={1.5} style={{ color: 'var(--text-muted)' }} />
                     <span>Stats</span>
                   </button>
                 )}
@@ -356,10 +355,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                       onClose();
                       onOpenLeaderboard();
                     }}
-                    className="surface-raised icon-btn-group inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium whitespace-nowrap hover:opacity-85 cursor-pointer"
+                    className="surface-raised inline-flex items-center gap-2 min-h-11 sm:min-h-9 px-3 rounded-lg text-xs font-medium whitespace-nowrap hover:opacity-85 cursor-pointer"
                     style={{ color: 'var(--text-primary)' }}
                   >
-                    <Trophy size={13} strokeWidth={1.6} className="icon-pop" style={{ color: 'var(--text-muted)' }} />
+                    <Trophy size={14} strokeWidth={1.5} style={{ color: 'var(--text-muted)' }} />
                     <span>Scores</span>
                   </button>
                 )}
@@ -370,10 +369,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                       onClose();
                       onOpenHowToPlay();
                     }}
-                    className="surface-raised icon-btn-group inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium whitespace-nowrap hover:opacity-85 cursor-pointer"
+                    className="surface-raised inline-flex items-center gap-2 min-h-11 sm:min-h-9 px-3 rounded-lg text-xs font-medium whitespace-nowrap hover:opacity-85 cursor-pointer"
                     style={{ color: 'var(--text-primary)' }}
                   >
-                    <HelpCircle size={13} strokeWidth={1.6} className="icon-pop" style={{ color: 'var(--text-muted)' }} />
+                    <HelpCircle size={14} strokeWidth={1.5} style={{ color: 'var(--text-muted)' }} />
                     <span>Guide</span>
                   </button>
                 )}
@@ -382,7 +381,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           </div>
 
           <div
-            className={`grid grid-cols-4 sm:grid-cols-6 gap-2 p-2.5 ${previewBoardRadius} transition-colors duration-200`}
+            className={`grid grid-cols-4 sm:grid-cols-6 gap-2 p-3 ${previewBoardRadius} transition-colors duration-200`}
             style={{
               backgroundColor: activeTheme.boardBg,
               border: '1px solid var(--border-hairline)',
@@ -399,9 +398,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               );
               const display = formatTileDisplay(val, settings.tileSkin, 'progressive');
               const labelSize =
-                display.main.length >= 6 || val >= 100000
-                  ? 'text-[11px]'
-                  : display.main.length === 5 || val >= 10000
+                display.main.length >= 5 || val >= 10000
                   ? 'text-xs'
                   : 'text-xs sm:text-sm';
               return (
@@ -442,18 +439,17 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 role="tab"
                 aria-selected={isActive}
                 onClick={() => selectSettingsTab(id)}
-                className="icon-btn-group flex items-center justify-center gap-1.5 h-10 sm:h-9 px-3 rounded-lg text-xs sm:text-sm font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer"
+                className="flex items-center justify-center gap-2 min-h-11 sm:min-h-9 px-3 rounded-lg text-xs sm:text-sm font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer"
                 style={
                   isActive
                     ? {
                         backgroundColor: 'var(--text-primary)',
                         color: 'var(--bg-page)',
-                        boxShadow: 'var(--shadow-colored)',
                       }
                     : { color: 'var(--text-secondary)' }
                 }
               >
-                <Icon size={15} strokeWidth={1.6} className="icon-pop shrink-0" />
+                <Icon size={16} strokeWidth={1.5} className="shrink-0" />
                 <span className="truncate">{label}</span>
               </button>
             );
@@ -464,9 +460,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         {statusMessage && (
           <div
             role="status"
-            className="px-4 py-2.5 rounded-xl bg-emerald-500/12 border border-emerald-500/30 text-xs font-medium text-emerald-700 dark:text-emerald-300 flex items-center gap-2 animate-tab-panel"
+            className="px-4 py-3 rounded-xl bg-emerald-500/12 border border-emerald-500/30 text-xs font-medium text-emerald-700 dark:text-emerald-300 flex items-center gap-2 animate-tab-panel"
           >
-            <Check size={14} strokeWidth={1.75} />
+            <Check size={14} strokeWidth={1.5} />
             <span>{statusMessage}</span>
           </div>
         )}
@@ -474,9 +470,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         {errorMessage && (
           <div
             role="alert"
-            className="px-4 py-2.5 rounded-xl bg-red-500/12 border border-red-500/30 text-xs font-medium text-red-700 dark:text-red-300 flex items-center gap-2 animate-tab-panel"
+            className="px-4 py-3 rounded-xl bg-red-500/12 border border-red-500/30 text-xs font-medium text-red-700 dark:text-red-300 flex items-center gap-2 animate-tab-panel"
           >
-            <AlertTriangle size={14} strokeWidth={1.75} />
+            <AlertTriangle size={14} strokeWidth={1.5} />
             <span>{errorMessage}</span>
           </div>
         )}

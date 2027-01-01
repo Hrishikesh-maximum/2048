@@ -37,11 +37,11 @@ export const HighscoresSideCard: React.FC<HighscoresSideCardProps> = ({
   return (
     <section
       aria-label="Top highscores"
-      className="surface-card w-full rounded-2xl p-3.5"
+      className="surface-card w-full rounded-2xl p-4"
     >
       <div className="flex items-center justify-between gap-2 mb-2">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <Trophy size={14} strokeWidth={1.6} className="shrink-0" style={{ color: 'var(--accent)' }} />
+        <div className="flex items-center gap-2 min-w-0">
+          <Trophy size={14} strokeWidth={1.5} className="shrink-0" style={{ color: 'var(--text-secondary)' }} />
           <span className="text-xs font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
             {title}
           </span>
@@ -50,34 +50,34 @@ export const HighscoresSideCard: React.FC<HighscoresSideCardProps> = ({
         <button
           type="button"
           onClick={onOpenLeaderboard}
-          className="inline-flex items-center gap-0.5 min-h-10 sm:min-h-0 px-2 -mr-2 sm:px-0 sm:mr-0 text-xs font-medium hover:underline cursor-pointer shrink-0 whitespace-nowrap"
+          className="inline-flex items-center gap-1 min-h-11 sm:min-h-0 px-2 -mr-2 sm:px-0 sm:mr-0 text-xs font-medium hover:underline cursor-pointer shrink-0 whitespace-nowrap"
           style={{ color: 'var(--text-secondary)' }}
         >
           <span>View all</span>
-          <ChevronRight size={13} strokeWidth={1.6} />
+          <ChevronRight size={14} strokeWidth={1.5} />
         </button>
       </div>
 
       {isLocalOnlyMode && activeModeLabel && (
         <p className="text-xs mb-2 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-          {activeModeLabel} runs stay private · Standard modes sync to global ranks.
+          {activeModeLabel} runs stay private · Standard modes sync to global ranks
         </p>
       )}
 
       {offline ? (
         <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-          Offline — scores stay saved locally on this device.
+          Offline — scores stay saved locally on this device
         </p>
       ) : entries.length === 0 ? (
         <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-          No cloud scores recorded for this board yet.
+          No cloud scores recorded for this board yet
         </p>
       ) : (
-        <div className="space-y-1.5">
+        <div className="space-y-2">
           {entries.slice(0, 3).map((entry) => (
             <div
               key={`${entry.rank}-${entry.displayName}`}
-              className="flex items-center justify-between gap-2 h-8 px-2.5 rounded-lg text-xs"
+              className="flex items-center justify-between gap-2 h-8 px-3 rounded-lg text-xs"
               style={{
                 background: entry.isCurrentUser ? 'var(--soft-gradient)' : 'var(--surface-subtle)',
                 border: entry.isCurrentUser
@@ -88,7 +88,7 @@ export const HighscoresSideCard: React.FC<HighscoresSideCardProps> = ({
             >
               <span className="truncate font-medium">
                 <span
-                  className="font-mono mr-1.5 slashed-zero-nums"
+                  className="font-mono mr-2 slashed-zero-nums"
                   style={{ color: entry.rank === 1 ? 'var(--accent)' : 'var(--text-muted)' }}
                 >
                   #{entry.rank}

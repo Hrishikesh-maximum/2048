@@ -267,16 +267,16 @@ const DataTabInner: React.FC<DataTabProps> = ({
                 border: '1px solid var(--border-hairline)',
               }}
             >
-              <Mail size={16} strokeWidth={1.6} />
+              <Mail size={16} strokeWidth={1.5} />
             </div>
             <div>
               <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
                 {user ? `Signed in as ${user.displayName}` : 'Playing in Guest Mode'}
               </h3>
-              <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+              <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
                 {user
                   ? `Syncing highscores and stats (${user.email})`
-                  : 'Sign in with email & password or Google to save global highscores and sync stats.'}
+                  : 'Sign in with email & password or Google to save global highscores and sync stats'}
               </p>
             </div>
           </div>
@@ -288,7 +288,7 @@ const DataTabInner: React.FC<DataTabProps> = ({
                 onCloseSettings();
                 onOpenLogin();
               }}
-              className="h-9 px-3.5 rounded-lg text-xs font-medium hover:opacity-90 transition-opacity cursor-pointer"
+              className="min-h-11 sm:min-h-9 px-4 rounded-lg text-xs font-medium hover:opacity-90 transition-opacity cursor-pointer"
               style={{
                 backgroundColor: 'var(--text-primary)',
                 color: 'var(--bg-page)',
@@ -302,7 +302,7 @@ const DataTabInner: React.FC<DataTabProps> = ({
         {/* In-place Account Profile, Security & Linking Actions */}
         {user && (
           <div
-            className="pt-3 flex flex-col gap-2.5"
+            className="pt-3 flex flex-col gap-3"
             style={{ borderTop: '1px solid var(--border-hairline)' }}
           >
             <div className="flex flex-wrap items-center gap-2">
@@ -316,29 +316,29 @@ const DataTabInner: React.FC<DataTabProps> = ({
                   setDisplayNameInput(user.displayName);
                   setShowNameForm((prev) => !prev);
                 }}
-                className="surface-raised inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-xs font-medium hover:opacity-85 disabled:opacity-60 disabled:cursor-not-allowed transition-opacity cursor-pointer"
+                className="surface-raised inline-flex items-center gap-2 min-h-11 sm:min-h-9 px-3 rounded-lg text-xs font-medium hover:opacity-85 disabled:opacity-60 disabled:cursor-not-allowed transition-opacity cursor-pointer"
                 style={{ color: 'var(--text-primary)' }}
               >
-                <Pencil size={13} strokeWidth={1.6} />
+                <Pencil size={14} strokeWidth={1.5} />
                 <span>{showNameForm ? 'Cancel name edit' : 'Edit player name'}</span>
               </button>
 
               {user.hasGoogleLinked && (
                 <span
-                  className="surface-subtle inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium"
+                  className="surface-subtle inline-flex items-center gap-2 h-8 px-3 rounded-lg text-xs font-medium"
                   style={{ color: 'var(--text-secondary)' }}
                 >
-                  <ShieldCheck size={13} strokeWidth={1.6} className="text-emerald-600 dark:text-emerald-400" />
+                  <ShieldCheck size={14} strokeWidth={1.5} className="text-emerald-600 dark:text-emerald-400" />
                   <span>Google linked</span>
                 </span>
               )}
 
               {user.hasPassword && (
                 <span
-                  className="surface-subtle inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium"
+                  className="surface-subtle inline-flex items-center gap-2 h-8 px-3 rounded-lg text-xs font-medium"
                   style={{ color: 'var(--text-secondary)' }}
                 >
-                  <KeyRound size={13} strokeWidth={1.6} className="text-emerald-600 dark:text-emerald-400" />
+                  <KeyRound size={14} strokeWidth={1.5} className="text-emerald-600 dark:text-emerald-400" />
                   <span>Password enabled</span>
                 </span>
               )}
@@ -349,10 +349,10 @@ const DataTabInner: React.FC<DataTabProps> = ({
                   onClick={() => {
                     window.location.assign('/api/auth/google');
                   }}
-                  className="surface-raised inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-xs font-medium hover:opacity-85 transition-opacity cursor-pointer"
+                  className="surface-raised inline-flex items-center gap-2 min-h-11 sm:min-h-9 px-3 rounded-lg text-xs font-medium hover:opacity-85 transition-opacity cursor-pointer"
                   style={{ color: 'var(--text-primary)' }}
                 >
-                  <ShieldCheck size={13} strokeWidth={1.6} />
+                  <ShieldCheck size={14} strokeWidth={1.5} />
                   <span>Link Google account</span>
                 </button>
               )}
@@ -367,10 +367,10 @@ const DataTabInner: React.FC<DataTabProps> = ({
                     setShowDeleteForm(false);
                     setShowPasswordForm((prev) => !prev);
                   }}
-                  className="surface-raised inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-xs font-medium hover:opacity-85 disabled:opacity-60 disabled:cursor-not-allowed transition-opacity cursor-pointer"
+                  className="surface-raised inline-flex items-center gap-2 min-h-11 sm:min-h-9 px-3 rounded-lg text-xs font-medium hover:opacity-85 disabled:opacity-60 disabled:cursor-not-allowed transition-opacity cursor-pointer"
                   style={{ color: 'var(--text-primary)' }}
                 >
-                  <KeyRound size={13} strokeWidth={1.6} />
+                  <KeyRound size={14} strokeWidth={1.5} />
                   <span>
                     {showPasswordForm
                       ? 'Cancel password setup'
@@ -391,9 +391,9 @@ const DataTabInner: React.FC<DataTabProps> = ({
                     setShowPasswordForm(false);
                     setShowDeleteForm((prev) => !prev);
                   }}
-                  className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-xs font-medium bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 border border-red-500/25 disabled:opacity-60 cursor-pointer"
+                  className="inline-flex items-center gap-2 min-h-11 sm:min-h-9 px-3 rounded-lg text-xs font-medium bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 border border-red-500/25 disabled:opacity-60 cursor-pointer"
                 >
-                  <Trash2 size={13} strokeWidth={1.6} />
+                  <Trash2 size={14} strokeWidth={1.5} />
                   <span>{showDeleteForm ? 'Cancel account deletion' : 'Delete account'}</span>
                 </button>
               )}
@@ -415,13 +415,13 @@ const DataTabInner: React.FC<DataTabProps> = ({
                     onErrorMessage?.(null);
                   }}
                   placeholder="Player name (2–40 chars)"
-                  className="surface-subtle flex-1 min-w-[180px] h-10 px-3 rounded-lg text-xs sm:text-sm focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                  className="surface-subtle flex-1 min-w-[180px] h-11 sm:h-10 px-3 rounded-lg text-xs sm:text-sm focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
                   style={{ color: 'var(--text-primary)' }}
                 />
                 <button
                   type="submit"
                   disabled={isSavingName}
-                  className="h-10 px-4 rounded-lg text-xs font-medium whitespace-nowrap hover:opacity-90 disabled:opacity-60 cursor-pointer"
+                  className="min-h-11 sm:min-h-9 px-4 rounded-lg text-xs font-medium whitespace-nowrap hover:opacity-90 disabled:opacity-60 cursor-pointer"
                   style={{
                     backgroundColor: 'var(--text-primary)',
                     color: 'var(--bg-page)',
@@ -447,7 +447,7 @@ const DataTabInner: React.FC<DataTabProps> = ({
                       onErrorMessage?.(null);
                     }}
                     placeholder="Current password"
-                    className="surface-subtle flex-1 min-w-[160px] h-10 px-3 rounded-lg text-xs sm:text-sm focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                    className="surface-subtle flex-1 min-w-[160px] h-11 sm:h-10 px-3 rounded-lg text-xs sm:text-sm focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
                     style={{ color: 'var(--text-primary)' }}
                   />
                 )}
@@ -465,7 +465,7 @@ const DataTabInner: React.FC<DataTabProps> = ({
                       onErrorMessage?.(null);
                     }}
                     placeholder={user.hasPassword ? 'New password (min 8 chars)' : 'Choose password (min 8 chars)'}
-                    className="surface-subtle w-full h-10 pl-3 pr-10 rounded-lg text-xs sm:text-sm focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+                    className="surface-subtle w-full h-11 sm:h-10 pl-3 pr-10 rounded-lg text-xs sm:text-sm focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
                     style={{ color: 'var(--text-primary)' }}
                   />
                   <button
@@ -473,16 +473,16 @@ const DataTabInner: React.FC<DataTabProps> = ({
                     onClick={() => setShowNewPassword((prev) => !prev)}
                     aria-label={showNewPassword ? 'Hide new password' : 'Show new password'}
                     aria-pressed={showNewPassword}
-                    className="absolute right-1 top-1/2 -translate-y-1/2 w-8 h-8 inline-flex items-center justify-center rounded-md hover:bg-[var(--surface-raised)] cursor-pointer"
+                    className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 sm:w-8 sm:h-8 inline-flex items-center justify-center rounded-md hover:bg-[var(--surface-raised)] cursor-pointer"
                     style={{ color: 'var(--text-muted)' }}
                   >
-                    {showNewPassword ? <EyeOff size={14} /> : <Eye size={14} />}
+                    {showNewPassword ? <EyeOff size={14} strokeWidth={1.5} /> : <Eye size={14} strokeWidth={1.5} />}
                   </button>
                 </div>
                 <button
                   type="submit"
                   disabled={isSavingPassword}
-                  className="h-10 px-4 rounded-lg text-xs font-medium whitespace-nowrap hover:opacity-90 disabled:opacity-60 cursor-pointer"
+                  className="min-h-11 sm:min-h-9 px-4 rounded-lg text-xs font-medium whitespace-nowrap hover:opacity-90 disabled:opacity-60 cursor-pointer"
                   style={{
                     backgroundColor: 'var(--text-primary)',
                     color: 'var(--bg-page)',
@@ -499,7 +499,7 @@ const DataTabInner: React.FC<DataTabProps> = ({
                 className="p-3 rounded-xl bg-red-500/8 border border-red-500/25 flex flex-wrap items-center gap-2"
               >
                 <p className="w-full text-xs font-medium text-red-600 dark:text-red-400">
-                  Permanently deletes your cloud account, highscores, stats, and synced profile.
+                  Permanently deletes your cloud account, highscores, stats, and synced profile
                 </p>
                 {user.hasPassword && (
                   <input
@@ -514,14 +514,14 @@ const DataTabInner: React.FC<DataTabProps> = ({
                       onErrorMessage?.(null);
                     }}
                     placeholder="Confirm current password"
-                    className="surface-subtle flex-1 min-w-[180px] h-10 px-3 rounded-lg text-xs sm:text-sm focus-visible:ring-2 focus-visible:ring-red-500/40"
+                    className="surface-subtle flex-1 min-w-[180px] h-11 sm:h-10 px-3 rounded-lg text-xs sm:text-sm focus-visible:ring-2 focus-visible:ring-red-500/40"
                     style={{ color: 'var(--text-primary)' }}
                   />
                 )}
                 <button
                   type="submit"
                   disabled={isDeletingAccount}
-                  className="h-10 px-4 rounded-lg text-xs font-medium whitespace-nowrap bg-red-600 hover:bg-red-700 text-white disabled:opacity-60 cursor-pointer"
+                  className="min-h-11 sm:min-h-9 px-4 rounded-lg text-xs font-medium whitespace-nowrap bg-red-600 hover:bg-red-700 text-white disabled:opacity-60 cursor-pointer"
                 >
                   {isDeletingAccount ? 'Deleting…' : 'Confirm delete account'}
                 </button>
@@ -537,14 +537,14 @@ const DataTabInner: React.FC<DataTabProps> = ({
         type="button"
         aria-expanded={shortcutsExpanded}
         onClick={() => setShortcutsExpanded((prev) => !prev)}
-        className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+        className="w-full min-h-11 sm:min-h-9 flex items-center justify-between gap-2 text-left cursor-pointer"
       >
         <h3 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
           Keyboard Shortcuts
         </h3>
         <ChevronDown
           size={16}
-          strokeWidth={1.75}
+          strokeWidth={1.5}
           className={`shrink-0 transition-transform duration-200 ${shortcutsExpanded ? 'rotate-180' : ''}`}
           style={{ color: 'var(--text-muted)' }}
         />
@@ -574,7 +574,7 @@ const DataTabInner: React.FC<DataTabProps> = ({
             ].map((item) => (
               <div
                 key={item.keys}
-                className="surface-subtle flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl"
+                className="surface-subtle flex items-center justify-between gap-2 px-3 py-3 rounded-xl"
               >
                 <span className="font-medium" style={{ color: 'var(--text-secondary)' }}>
                   {item.action}
@@ -593,32 +593,32 @@ const DataTabInner: React.FC<DataTabProps> = ({
         <h3 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
           Local Data Management
         </h3>
-        <p className="text-xs mt-0.5 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+        <p className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
           {user
             ? 'Export JSON backups or clear saved boards on this browser. Your cloud leaderboard scores & synced badges remain on your account until deleted above.'
-            : 'Export your local best scores, stats, and preferences or clear saved browser data.'}
+            : 'Export your local best scores, stats, and preferences or clear saved browser data'}
         </p>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2.5">
+      <div className="flex flex-wrap items-center gap-3">
         {onExportBackup && (
           <button
             type="button"
             onClick={onExportBackup}
-            className="surface-raised inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg text-xs font-medium whitespace-nowrap hover:opacity-85 transition-opacity cursor-pointer"
+            className="surface-raised inline-flex items-center gap-2 min-h-11 sm:min-h-9 px-4 rounded-lg text-xs font-medium whitespace-nowrap hover:opacity-85 transition-opacity cursor-pointer"
             style={{ color: 'var(--text-primary)' }}
           >
-            <Download size={14} strokeWidth={1.6} />
+            <Download size={14} strokeWidth={1.5} />
             <span>Export Backup JSON</span>
           </button>
         )}
 
         {hasImportBackup && (
           <label
-            className="surface-raised inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg text-xs font-medium whitespace-nowrap hover:opacity-85 transition-opacity cursor-pointer"
+            className="surface-raised inline-flex items-center gap-2 min-h-11 sm:min-h-9 px-4 rounded-lg text-xs font-medium whitespace-nowrap hover:opacity-85 transition-opacity cursor-pointer"
             style={{ color: 'var(--text-primary)' }}
           >
-            <Upload size={14} strokeWidth={1.6} />
+            <Upload size={14} strokeWidth={1.5} />
             <span>Import Backup JSON</span>
             <input
               type="file"
@@ -633,13 +633,13 @@ const DataTabInner: React.FC<DataTabProps> = ({
           <button
             type="button"
             onClick={onClearScores}
-            className={`inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+            className={`inline-flex items-center gap-2 min-h-11 sm:min-h-9 px-4 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
               confirmClearData
                 ? 'bg-red-600 hover:bg-red-700 text-white'
                 : 'bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 border border-red-500/25'
             }`}
           >
-            <Trash2 size={14} strokeWidth={1.6} />
+            <Trash2 size={14} strokeWidth={1.5} />
             <span>
               {confirmClearData ? 'Click Again to Confirm Clear' : 'Clear Local Scores & Boards'}
             </span>
@@ -650,7 +650,7 @@ const DataTabInner: React.FC<DataTabProps> = ({
           <button
             type="button"
             onClick={onCancelClear}
-            className="h-9 px-3 rounded-lg text-xs font-medium whitespace-nowrap cursor-pointer"
+            className="min-h-11 sm:min-h-9 px-3 rounded-lg text-xs font-medium whitespace-nowrap cursor-pointer"
             style={{ color: 'var(--text-muted)' }}
           >
             Cancel

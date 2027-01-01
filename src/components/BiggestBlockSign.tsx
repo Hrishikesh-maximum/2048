@@ -67,7 +67,7 @@ export const BiggestBlockSign: React.FC<BiggestBlockSignProps> = ({
 
   let signFontSize = 'text-xl font-bold';
   if (display.main.length >= 6) {
-    signFontSize = 'text-[11px] font-bold tracking-tight';
+    signFontSize = 'text-xs font-bold';
   } else if (display.main.length === 5) {
     signFontSize = 'text-xs font-bold';
   } else if (display.main.length === 4) {
@@ -79,29 +79,28 @@ export const BiggestBlockSign: React.FC<BiggestBlockSignProps> = ({
   return (
     <section
       aria-label="Peak tile showcase"
-      className="surface-soft-gradient w-full rounded-2xl p-3.5"
+      className="surface-soft-gradient w-full rounded-2xl p-4"
     >
       {/* Header */}
-      <div className="flex items-center justify-between gap-2 mb-2.5">
-        <div className="flex items-center gap-1.5">
-          <Crown size={14} strokeWidth={1.6} style={{ color: 'var(--accent)' }} />
+      <div className="flex items-center justify-between gap-2 mb-3">
+        <div className="flex items-center gap-2">
+          <Crown size={14} strokeWidth={1.5} style={{ color: 'var(--text-secondary)' }} />
           <span className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
             Peak tile
           </span>
         </div>
-        <span className="font-mono text-[11px] font-medium slashed-zero-nums" style={{ color: 'var(--text-muted)' }}>
+        <span className="font-mono text-xs font-medium slashed-zero-nums" style={{ color: 'var(--text-muted)' }}>
           {playMode === 'daily' ? 'Daily' : playMode === 'duel' ? 'Duel' : `${gridSize}×${gridSize}`}
         </span>
       </div>
 
       {/* Tile Showcase + Goal Bar */}
-      <div className="flex items-center gap-2.5 mb-2.5">
+      <div className="flex items-center gap-3 mb-3">
         <div
           className="shrink-0 p-1 rounded-xl"
           style={{
             backgroundColor: 'var(--board-bg)',
             border: '1px solid var(--border-hairline)',
-            boxShadow: biggestValue >= 128 ? 'var(--shadow-colored)' : undefined,
           }}
         >
           <div
@@ -131,13 +130,13 @@ export const BiggestBlockSign: React.FC<BiggestBlockSignProps> = ({
           </div>
 
           <div
-            className="w-full h-1.5 rounded-full overflow-hidden"
+            className="w-full h-2 rounded-full overflow-hidden"
             style={{ backgroundColor: 'var(--surface-raised)' }}
           >
             <div
-              className="h-full rounded-full transition-[width] duration-300"
+              className="w-full h-full rounded-full origin-left transition-transform duration-300"
               style={{
-                width: `${progressPercent}%`,
+                transform: `scaleX(${progressPercent / 100})`,
                 backgroundColor: 'var(--accent)',
               }}
             />
@@ -146,11 +145,11 @@ export const BiggestBlockSign: React.FC<BiggestBlockSignProps> = ({
       </div>
 
       {/* Spawning Pool */}
-      <div className="pt-2.5" style={{ borderTop: '1px solid var(--border-hairline)' }}>
-        <div className="flex items-center justify-between gap-2 mb-1.5 text-[11px] font-medium">
+      <div className="pt-3" style={{ borderTop: '1px solid var(--border-hairline)' }}>
+        <div className="flex items-center justify-between gap-2 mb-2 text-xs font-medium">
           <span style={{ color: 'var(--text-secondary)' }}>Spawns</span>
           <span
-            className="inline-flex items-center gap-0.5 font-mono slashed-zero-nums"
+            className="inline-flex items-center gap-1 font-mono slashed-zero-nums"
             style={{ color: 'var(--text-muted)' }}
           >
             {spawnMode === 'classic' ? (
@@ -159,14 +158,14 @@ export const BiggestBlockSign: React.FC<BiggestBlockSignProps> = ({
               '1, 2 only'
             ) : (
               <>
-                <ArrowUpRight size={11} strokeWidth={1.6} />
+                <ArrowUpRight size={14} strokeWidth={1.5} />
                 {nextUnlockTarget} → +{nextUnlockTile}
               </>
             )}
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
           {spawnValues.map((val, idx, arr) => {
             const chipStyle = getTileStyle(
               val,
@@ -180,7 +179,7 @@ export const BiggestBlockSign: React.FC<BiggestBlockSignProps> = ({
             return (
               <span
                 key={val}
-                className={`min-w-[26px] h-6 px-1.5 rounded-md text-xs ${fontClass} font-semibold slashed-zero-nums inline-flex items-center justify-center ${
+                className={`min-w-[28px] h-6 px-2 rounded-md text-xs ${fontClass} font-semibold slashed-zero-nums inline-flex items-center justify-center ${
                   isLatest ? 'ring-1 ring-[var(--accent)]' : ''
                 }`}
                 style={{

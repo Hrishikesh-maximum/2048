@@ -244,13 +244,13 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
     >
       {/* Floating Header Pill (shrinks cleanly on scroll; buttons on one line) */}
       <header
-        className={`surface-pill sticky top-2 z-30 w-full max-w-[920px] flex items-center justify-between rounded-full transition-[padding,box-shadow] duration-200 ${
-          isScrolled ? 'px-3 py-1.5' : 'px-4 py-2'
+        className={`surface-pill sticky top-2 z-30 w-full max-w-[920px] flex items-center justify-between rounded-full ${
+          isScrolled ? 'px-3 py-2' : 'px-4 py-3'
         }`}
       >
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-3">
           <span
-            className="w-8 h-8 rounded-lg font-bold text-[11px] slashed-zero-nums inline-flex items-center justify-center select-none shrink-0"
+            className="w-8 h-8 rounded-lg font-bold text-xs slashed-zero-nums inline-flex items-center justify-center select-none shrink-0"
             style={{
               background: brandTileStyle.background,
               color: brandTileStyle.color,
@@ -261,7 +261,7 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
           </span>
           <div className="flex items-baseline gap-2">
             <span
-              className="text-lg font-bold tracking-tight leading-none slashed-zero-nums"
+              className="text-lg font-semibold leading-none slashed-zero-nums"
               style={{ color: 'var(--text-primary)' }}
             >
               2048
@@ -274,31 +274,31 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={onToggleTheme}
-            className="surface-card icon-btn-group inline-flex items-center justify-center w-10 h-10 sm:w-9 sm:h-9 rounded-full hover:bg-[var(--surface-raised)] transition-colors duration-150 cursor-pointer"
+            className="surface-card inline-flex items-center justify-center w-11 h-11 sm:w-9 sm:h-9 rounded-full hover:bg-[var(--surface-raised)] transition-colors duration-150 cursor-pointer"
             style={{ color: 'var(--text-secondary)' }}
             aria-label="Toggle theme"
             title={isDarkTheme ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
           >
             {isDarkTheme ? (
-              <Sun size={15} strokeWidth={1.6} className="icon-spin" style={{ color: 'var(--accent)' }} />
+              <Sun size={16} strokeWidth={1.5} style={{ color: 'var(--text-secondary)' }} />
             ) : (
-              <Moon size={15} strokeWidth={1.6} className="icon-pop" style={{ color: 'var(--accent)' }} />
+              <Moon size={16} strokeWidth={1.5} style={{ color: 'var(--text-secondary)' }} />
             )}
           </button>
 
           <button
             type="button"
             onClick={onOpenSettings}
-            className="surface-card icon-btn-group inline-flex items-center gap-2 h-10 sm:h-9 px-3 rounded-full hover:bg-[var(--surface-raised)] text-xs font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer"
+            className="surface-card inline-flex items-center gap-2 min-h-11 sm:min-h-9 px-3 rounded-full hover:bg-[var(--surface-raised)] text-xs font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer"
             style={{ color: 'var(--text-primary)' }}
             aria-label="Open Settings & Themes"
             title="Settings & 18 Themes"
           >
-            <Settings size={15} strokeWidth={1.6} className="icon-spin" style={{ color: 'var(--text-muted)' }} />
+            <Settings size={16} strokeWidth={1.5} style={{ color: 'var(--text-muted)' }} />
             <span>Settings</span>
           </button>
         </div>
@@ -326,15 +326,15 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
         >
           <div className="mb-4 sm:mb-5">
             <h1
-              className="text-xl sm:text-2xl font-semibold tracking-tight leading-tight"
+              className="text-xl sm:text-2xl font-semibold leading-tight"
               style={{ color: 'var(--text-primary)' }}
             >
               {authMode === 'signup' ? 'Create an account' : 'Sign in'}
             </h1>
             <p className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
               {isGoogleOAuthActive
-                ? 'Continue with Google or log in / sign up with your email and password.'
-                : 'Log in or create an account to save global highscores, badges, and preferences.'}
+                ? 'Continue with Google or log in / sign up with your email and password'
+                : 'Log in or create an account to save global highscores, badges, and preferences'}
             </p>
           </div>
 
@@ -344,7 +344,7 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
                 type="button"
                 onClick={handleGoogleOAuth}
                 disabled={isSubmitting}
-                className="surface-raised w-full min-h-11 px-4 py-2.5 rounded-lg font-medium text-sm hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] duration-150 flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60"
+                className="surface-raised w-full min-h-11 px-4 py-3 rounded-lg font-medium text-sm hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] duration-150 flex items-center justify-center gap-3 cursor-pointer disabled:opacity-60"
                 style={{ color: 'var(--text-primary)' }}
               >
                 <svg
@@ -378,7 +378,7 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
 
               <div className="my-4 flex items-center gap-3">
                 <div className="flex-1 h-px" style={{ backgroundColor: 'var(--border-hairline)' }} />
-                <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
                   or use email &amp; password
                 </span>
                 <div className="flex-1 h-px" style={{ backgroundColor: 'var(--border-hairline)' }} />
@@ -407,13 +407,12 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
                     setAuthMode(id);
                     clearErrors();
                   }}
-                  className="h-10 sm:h-9 rounded-lg text-xs sm:text-sm font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer"
+                  className="min-h-11 sm:min-h-9 rounded-lg text-xs sm:text-sm font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer"
                   style={
                     active
                       ? {
                           backgroundColor: 'var(--text-primary)',
                           color: 'var(--bg-page)',
-                          boxShadow: 'var(--shadow-colored)',
                         }
                       : { color: 'var(--text-secondary)' }
                   }
@@ -424,25 +423,25 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
             })}
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-3.5">
+          <form onSubmit={handleSubmit} className="space-y-4">
             {effectiveMode === 'legacy' && (
               <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                For older passwordless <span className="font-medium">@gmail.com</span> handles without a password or Google link.
+                For older passwordless <span className="font-medium">@gmail.com</span> handles without a password or Google link
               </p>
             )}
 
             <div>
               <label
                 htmlFor="gmail-input"
-                className="block text-xs font-medium mb-1.5"
+                className="block text-xs font-medium mb-2"
                 style={{ color: 'var(--text-secondary)' }}
               >
                 {effectiveMode === 'legacy' ? 'Gmail handle' : 'Email address'}
               </label>
               <div className="relative">
                 <Mail
-                  size={15}
-                  strokeWidth={1.6}
+                  size={16}
+                  strokeWidth={1.5}
                   className="absolute left-3 top-1/2 -translate-y-1/2"
                   style={{ color: 'var(--text-muted)' }}
                 />
@@ -467,15 +466,15 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
               <div>
                 <label
                   htmlFor="name-input"
-                  className="block text-xs font-medium mb-1.5"
+                  className="block text-xs font-medium mb-2"
                   style={{ color: 'var(--text-secondary)' }}
                 >
                   Player name <span style={{ color: 'var(--text-muted)' }}>(optional)</span>
                 </label>
                 <div className="relative">
                   <User
-                    size={15}
-                    strokeWidth={1.6}
+                    size={16}
+                    strokeWidth={1.5}
                     className="absolute left-3 top-1/2 -translate-y-1/2"
                     style={{ color: 'var(--text-muted)' }}
                   />
@@ -494,7 +493,7 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
                     style={{ color: 'var(--text-primary)' }}
                   />
                 </div>
-                <p className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>
+                <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
                   Shown on public leaderboards (2–40 chars). Defaults to your email prefix.
                 </p>
               </div>
@@ -504,15 +503,15 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
               <div>
                 <label
                   htmlFor="password-input"
-                  className="block text-xs font-medium mb-1.5"
+                  className="block text-xs font-medium mb-2"
                   style={{ color: 'var(--text-secondary)' }}
                 >
                   Password
                 </label>
                 <div className="relative">
                   <Lock
-                    size={15}
-                    strokeWidth={1.6}
+                    size={16}
+                    strokeWidth={1.5}
                     className="absolute left-3 top-1/2 -translate-y-1/2"
                     style={{ color: 'var(--text-muted)' }}
                   />
@@ -539,10 +538,10 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
                     onClick={() => setShowPassword((prev) => !prev)}
                     aria-label={showPassword ? 'Hide password' : 'Show password'}
                     aria-pressed={showPassword}
-                    className="absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 inline-flex items-center justify-center rounded-md hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
+                    className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 sm:w-9 sm:h-9 inline-flex items-center justify-center rounded-md hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
                     style={{ color: 'var(--text-muted)' }}
                   >
-                    {showPassword ? <EyeOff size={15} strokeWidth={1.6} /> : <Eye size={15} strokeWidth={1.6} />}
+                    {showPassword ? <EyeOff size={16} strokeWidth={1.5} /> : <Eye size={16} strokeWidth={1.5} />}
                   </button>
                 </div>
               </div>
@@ -560,7 +559,7 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
             <button
               type="submit"
               disabled={isSubmitting}
-              className="icon-btn-group w-full h-11 sm:h-10 px-4 rounded-lg font-medium text-sm whitespace-nowrap hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] duration-150 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+              className="w-full min-h-11 sm:min-h-10 px-4 rounded-lg font-medium text-sm whitespace-nowrap hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] duration-150 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
               style={{
                 backgroundColor: 'var(--text-primary)',
                 color: 'var(--bg-page)',
@@ -580,7 +579,7 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
                   ? 'Continue with Gmail handle'
                   : 'Log in and play'}
               </span>
-              <ArrowRight size={15} strokeWidth={1.75} />
+              <ArrowRight size={16} strokeWidth={1.5} />
             </button>
 
             {!isGoogleOAuthActive && effectiveMode === 'login' && (
@@ -614,7 +613,7 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
 
           <div className="my-4 flex items-center gap-3">
             <div className="flex-1 h-px" style={{ backgroundColor: 'var(--border-hairline)' }} />
-            <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
               or play without an account
             </span>
             <div className="flex-1 h-px" style={{ backgroundColor: 'var(--border-hairline)' }} />
@@ -623,17 +622,17 @@ export const GmailLoginPage: React.FC<GmailLoginPageProps> = ({
           <button
             type="button"
             onClick={onPlayAsGuest}
-            className="surface-raised w-full h-11 sm:h-10 px-4 rounded-lg text-sm font-medium hover:opacity-85 active:scale-[0.98] transition-opacity duration-150 cursor-pointer"
+            className="surface-raised w-full min-h-11 sm:min-h-10 px-4 rounded-lg text-sm font-medium hover:opacity-85 active:scale-[0.98] transition-opacity duration-150 cursor-pointer"
             style={{ color: 'var(--text-primary)' }}
           >
             Continue as Guest
           </button>
 
           <p
-            className="mt-4 flex items-center justify-center gap-1.5 text-xs"
+            className="mt-4 flex items-center justify-center gap-2 text-xs"
             style={{ color: 'var(--text-muted)' }}
           >
-            <ShieldCheck size={14} strokeWidth={1.6} className="shrink-0" />
+            <ShieldCheck size={14} strokeWidth={1.5} className="shrink-0" />
             <span>Your email stays private and never appears on public boards</span>
           </p>
         </section>

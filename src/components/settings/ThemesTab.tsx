@@ -52,7 +52,7 @@ export const ThemesTab: React.FC<ThemesTabProps> = ({
           <h3 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
             Choose board theme
           </h3>
-          <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+          <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
             {THEMES.length} curated themes ({lightCount} light, {darkCount} dark)
           </p>
         </div>
@@ -61,8 +61,8 @@ export const ThemesTab: React.FC<ThemesTabProps> = ({
           <div className="relative flex-1 sm:flex-initial">
             <Search
               size={14}
-              strokeWidth={1.6}
-              className="absolute left-2.5 top-1/2 -translate-y-1/2"
+              strokeWidth={1.5}
+              className="absolute left-3 top-1/2 -translate-y-1/2"
               style={{ color: 'var(--text-muted)' }}
             />
             <input
@@ -71,12 +71,12 @@ export const ThemesTab: React.FC<ThemesTabProps> = ({
               onChange={(e) => onChangeSearch(e.target.value)}
               placeholder="Search themes"
               aria-label="Search themes"
-              className="surface-raised w-full sm:w-44 h-10 sm:h-9 pl-8 pr-2.5 rounded-lg text-base sm:text-xs focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
+              className="surface-raised w-full sm:w-44 min-h-11 sm:min-h-9 pl-9 pr-3 rounded-lg text-base sm:text-xs focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
               style={{ color: 'var(--text-primary)' }}
             />
           </div>
 
-          <div className="surface-raised inline-flex p-0.5 rounded-lg">
+          <div className="surface-raised inline-flex gap-1 p-1 rounded-xl">
             {(
               [
                 { id: 'all', label: `All (${THEMES.length})` },
@@ -90,7 +90,7 @@ export const ThemesTab: React.FC<ThemesTabProps> = ({
                   key={item.id}
                   type="button"
                   onClick={() => onChangeFilter(item.id)}
-                  className="px-2.5 h-8 rounded-md text-xs font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer"
+                  className="px-3 min-h-11 sm:min-h-9 rounded-lg text-xs font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer"
                   style={
                     selected
                       ? {
@@ -109,8 +109,8 @@ export const ThemesTab: React.FC<ThemesTabProps> = ({
       </div>
 
       {filteredThemes.length === 0 ? (
-        <div className="py-10 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
-          No themes matched &ldquo;{themeSearch}&rdquo;. Try another keyword.
+        <div className="py-12 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
+          No themes match &ldquo;{themeSearch}&rdquo; — try another keyword
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -122,7 +122,7 @@ export const ThemesTab: React.FC<ThemesTabProps> = ({
                 type="button"
                 onClick={() => onSelectTheme(theme.id)}
                 aria-pressed={isSelected}
-                className="flex flex-col gap-2.5 p-3 rounded-xl text-left transition-colors duration-150 cursor-pointer"
+                className="flex flex-col gap-3 p-3 rounded-2xl text-left transition-colors duration-150 cursor-pointer"
                 style={{
                   backgroundColor: isSelected
                     ? 'var(--surface-raised)'
@@ -130,7 +130,6 @@ export const ThemesTab: React.FC<ThemesTabProps> = ({
                   border: isSelected
                     ? `1px solid ${theme.accentFrom}`
                     : '1px solid var(--border-hairline)',
-                  boxShadow: isSelected ? 'var(--shadow-colored)' : undefined,
                 }}
               >
                 <div
@@ -141,7 +140,7 @@ export const ThemesTab: React.FC<ThemesTabProps> = ({
                   }}
                 >
                   <div
-                    className="grid grid-cols-4 gap-1.5 p-1.5 rounded-md"
+                    className="grid grid-cols-4 gap-1 p-1 rounded"
                     style={{ backgroundColor: theme.boardBg }}
                   >
                     {PREVIEW_VALUES.map((val) => {
@@ -149,7 +148,7 @@ export const ThemesTab: React.FC<ThemesTabProps> = ({
                       return (
                         <span
                           key={val}
-                          className={`h-7 ${previewTileRadius} ${previewFontClass} flex items-center justify-center text-[11px] font-bold slashed-zero-nums`}
+                          className={`h-8 ${previewTileRadius} ${previewFontClass} flex items-center justify-center text-xs font-bold slashed-zero-nums`}
                           style={{
                             background: swatch.background,
                             color: swatch.color,
@@ -175,20 +174,20 @@ export const ThemesTab: React.FC<ThemesTabProps> = ({
                         {theme.isDark ? 'Dark' : 'Light'}
                       </span>
                     </div>
-                    <p className="text-xs truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                    <p className="text-xs truncate mt-1" style={{ color: 'var(--text-muted)' }}>
                       {theme.tagline}
                     </p>
                   </div>
 
                   {isSelected && (
                     <span
-                      className="w-5 h-5 rounded-md flex items-center justify-center shrink-0"
+                      className="w-6 h-6 rounded-md flex items-center justify-center shrink-0"
                       style={{
                         backgroundColor: theme.accentFrom,
                         color: theme.isDark ? '#0f1115' : '#ffffff',
                       }}
                     >
-                      <Check size={12} strokeWidth={2.25} />
+                      <Check size={14} strokeWidth={1.5} />
                     </span>
                   )}
                 </div>

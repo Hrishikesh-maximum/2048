@@ -20,11 +20,11 @@ export const SettingToggleRow: React.FC<ToggleRowProps> = ({
     role="switch"
     aria-checked={checked}
     onClick={() => onChange(!checked)}
-    className="surface-subtle w-full flex items-center justify-between gap-3 p-3.5 rounded-xl hover:bg-[var(--surface-raised)] transition-colors duration-150 text-left cursor-pointer"
+    className="surface-subtle w-full min-h-11 flex items-center justify-between gap-3 p-4 rounded-xl hover:bg-[var(--surface-raised)] transition-colors duration-150 text-left cursor-pointer"
   >
     <div className="flex items-start gap-3 min-w-0">
       <div
-        className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5"
+        className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
         style={{
           backgroundColor: 'var(--surface-raised)',
           color: 'var(--text-secondary)',
@@ -37,7 +37,7 @@ export const SettingToggleRow: React.FC<ToggleRowProps> = ({
         <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
           {title}
         </p>
-        <p className="text-xs leading-snug mt-0.5" style={{ color: 'var(--text-muted)' }}>
+        <p className="text-xs leading-snug mt-1" style={{ color: 'var(--text-muted)' }}>
           {description}
         </p>
       </div>
@@ -85,10 +85,10 @@ export function SettingSegmentedRow<T extends string>({
   onChange,
 }: SegmentedRowProps<T>) {
   return (
-    <div className="surface-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl">
+    <div className="surface-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl">
       <div className="flex items-start gap-3">
         <div
-          className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5"
+          className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
           style={{
             backgroundColor: 'var(--surface-raised)',
             color: 'var(--text-secondary)',
@@ -101,13 +101,13 @@ export function SettingSegmentedRow<T extends string>({
           <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
             {title}
           </p>
-          <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+          <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
             {description}
           </p>
         </div>
       </div>
 
-      <div className="surface-raised inline-flex p-0.5 rounded-lg self-end sm:self-center shrink-0">
+      <div className="surface-raised inline-flex gap-1 p-1 rounded-xl self-end sm:self-center shrink-0">
         {options.map((option) => {
           const selected = value === option.id;
           return (
@@ -115,7 +115,7 @@ export function SettingSegmentedRow<T extends string>({
               key={option.id}
               type="button"
               onClick={() => onChange(option.id)}
-              className="px-3 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 cursor-pointer"
+              className="min-h-11 sm:min-h-9 px-3 rounded-lg text-xs font-medium transition-colors duration-150 cursor-pointer"
               style={
                 selected
                   ? {

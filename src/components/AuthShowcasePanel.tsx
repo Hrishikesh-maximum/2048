@@ -80,7 +80,7 @@ export const AuthShowcasePanel: React.FC<AuthShowcasePanelProps> = ({
           <div className="flex flex-col justify-between gap-3">
             <div>
               <h2
-                className="text-xl sm:text-2xl font-semibold tracking-tight leading-snug"
+                className="text-xl sm:text-2xl font-semibold leading-snug"
                 style={{ color: 'var(--text-primary)' }}
               >
                 Slide tiles, build runs, beat the board
@@ -89,17 +89,17 @@ export const AuthShowcasePanel: React.FC<AuthShowcasePanelProps> = ({
                 className="text-xs leading-relaxed mt-2 max-w-[44ch]"
                 style={{ color: 'var(--text-secondary)' }}
               >
-                Play 4×4, 5×5, and 6×6 grids across Modern, Classic, Fibonacci, Arcade, Blitz, Maze, and Daily seeds.
+                Play 4×4, 5×5, and 6×6 grids across Modern, Classic, Fibonacci, Arcade, Blitz, Maze, and Daily seeds
               </p>
               <blockquote
-                className="hang-quote text-xs leading-relaxed mt-2.5 italic"
+                className="hang-quote text-xs leading-relaxed mt-3"
                 style={{ color: 'var(--text-muted)' }}
               >
-                “Keep your highest block anchored in a corner and build chains cleanly into it.”
+                “Keep your highest block anchored in a corner and build chains cleanly into it”
               </blockquote>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+            <div className="flex flex-wrap items-center gap-2 pt-1">
               {(['progressive', 'fibonacci', 'maze'] as PreviewPreset[]).map((key) => {
                 const active = previewPreset === key;
                 return (
@@ -108,13 +108,12 @@ export const AuthShowcasePanel: React.FC<AuthShowcasePanelProps> = ({
                     type="button"
                     aria-pressed={active}
                     onClick={() => onChangePreset(key)}
-                    className="h-9 sm:h-7 px-3 sm:px-2.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer"
+                    className="min-h-11 sm:min-h-8 px-3 rounded-lg text-xs font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer"
                     style={
                       active
                         ? {
                             backgroundColor: 'var(--text-primary)',
                             color: 'var(--bg-page)',
-                            boxShadow: 'var(--shadow-colored)',
                           }
                         : {
                             backgroundColor: 'var(--surface-raised)',
@@ -131,7 +130,7 @@ export const AuthShowcasePanel: React.FC<AuthShowcasePanelProps> = ({
 
           <div
             aria-label={`${activeShowcase.label} mode board preview`}
-            className="w-[184px] h-[184px] mx-auto sm:mx-0 shrink-0 rounded-2xl p-2 grid grid-cols-4 grid-rows-4 gap-1.5 select-none overflow-hidden"
+            className="w-[184px] h-[184px] mx-auto sm:mx-0 shrink-0 rounded-2xl p-2 grid grid-cols-4 grid-rows-4 gap-2 select-none overflow-hidden"
             style={{
               backgroundColor: 'var(--board-bg)',
               border: '1px solid var(--border-hairline)',
@@ -162,7 +161,7 @@ export const AuthShowcasePanel: React.FC<AuthShowcasePanelProps> = ({
                         : 'rgba(231, 229, 228, 0.75)',
                     }}
                   >
-                    <BrickWall size={13} strokeWidth={1.6} />
+                    <BrickWall size={14} strokeWidth={1.5} />
                   </div>
                 );
               }
@@ -175,14 +174,11 @@ export const AuthShowcasePanel: React.FC<AuthShowcasePanelProps> = ({
                 false,
                 activeShowcase.spawnMode === 'fibonacci' ? 'fibonacci' : 'progressive'
               );
-              const digits = String(cell).length;
-              const fontSizeClass =
-                digits >= 4 ? 'text-[11px] tracking-tight' : 'text-xs';
 
               return (
                 <div
                   key={`${previewPreset}-${idx}-${cell}`}
-                  className={`rounded-md font-bold slashed-zero-nums flex items-center justify-center ${fontSizeClass}`}
+                  className="rounded-md text-xs font-bold slashed-zero-nums flex items-center justify-center"
                   style={{
                     background: swatch.background,
                     color: swatch.color,
@@ -198,8 +194,8 @@ export const AuthShowcasePanel: React.FC<AuthShowcasePanelProps> = ({
 
       <section className="surface-card rounded-2xl p-5 flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            <Trophy size={16} strokeWidth={1.6} style={{ color: 'var(--accent)' }} />
+          <div className="flex items-center gap-3">
+            <Trophy size={16} strokeWidth={1.5} style={{ color: 'var(--text-secondary)' }} />
             <div>
               <h2
                 className="text-sm font-semibold leading-tight"
@@ -213,7 +209,7 @@ export const AuthShowcasePanel: React.FC<AuthShowcasePanelProps> = ({
             </div>
           </div>
 
-          <div className="surface-raised inline-flex p-0.5 rounded-lg">
+          <div className="surface-raised inline-flex gap-1 p-1 rounded-xl">
             {([4, 5, 6] as GridSize[]).map((size) => {
               const active = previewGrid === size;
               return (
@@ -222,7 +218,7 @@ export const AuthShowcasePanel: React.FC<AuthShowcasePanelProps> = ({
                   type="button"
                   aria-pressed={active}
                   onClick={() => onChangeGrid(size)}
-                  className="px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-md text-xs font-medium tabular-nums transition-colors duration-150 cursor-pointer"
+                  className="px-3 min-h-11 sm:min-h-8 rounded-lg text-xs font-medium tabular-nums transition-colors duration-150 cursor-pointer"
                   style={
                     active
                       ? {
@@ -248,21 +244,21 @@ export const AuthShowcasePanel: React.FC<AuthShowcasePanelProps> = ({
               <SkeletonLeaderboardRows rows={4} />
             </div>
           ) : dbOffline ? (
-            <div className="surface-subtle rounded-xl p-3.5 text-left space-y-1">
+            <div className="surface-subtle rounded-xl p-4 text-left space-y-1">
               <p className="text-xs font-medium" style={{ color: 'var(--text-primary)' }}>
                 Leaderboard offline
               </p>
               <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                Play as Guest to save scores, replays, and achievements locally in this browser.
+                Play as Guest to save scores, replays, and achievements locally in this browser
               </p>
             </div>
           ) : leaderboard.length === 0 ? (
-            <div className="surface-subtle rounded-xl p-3.5 text-left space-y-1">
+            <div className="surface-subtle rounded-xl p-4 text-left space-y-1">
               <p className="text-xs font-medium" style={{ color: 'var(--text-primary)' }}>
                 No {previewGrid}×{previewGrid} scores recorded yet
               </p>
               <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                Sign in and finish a game to claim the top rank.
+                Sign in and finish a game to claim the top rank
               </p>
             </div>
           ) : (
@@ -273,7 +269,7 @@ export const AuthShowcasePanel: React.FC<AuthShowcasePanelProps> = ({
                   key={`${entry.rank}-${entry.displayName}`}
                   className="surface-subtle flex items-center justify-between gap-3 h-11 px-3 rounded-xl"
                 >
-                  <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="flex items-center gap-3 min-w-0">
                     <span
                       className="w-6 text-center font-mono text-xs font-semibold slashed-zero-nums shrink-0"
                       style={{
@@ -289,13 +285,13 @@ export const AuthShowcasePanel: React.FC<AuthShowcasePanelProps> = ({
                       >
                         {entry.displayName}
                       </p>
-                      <p className="text-[11px] slashed-zero-nums" style={{ color: 'var(--text-muted)' }}>
+                      <p className="text-xs slashed-zero-nums" style={{ color: 'var(--text-muted)' }}>
                         {entry.moves} moves
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2.5 shrink-0">
+                  <div className="flex items-center gap-3 shrink-0">
                     <span
                       className="text-xs font-mono font-semibold slashed-zero-nums"
                       style={{ color: 'var(--text-primary)' }}
@@ -303,7 +299,7 @@ export const AuthShowcasePanel: React.FC<AuthShowcasePanelProps> = ({
                       {entry.bestScore.toLocaleString()}
                     </span>
                     <span
-                      className="min-w-[38px] h-6 px-1.5 rounded-md text-[11px] font-bold slashed-zero-nums inline-flex items-center justify-center"
+                      className="min-w-[40px] h-6 px-2 rounded-md text-xs font-bold slashed-zero-nums inline-flex items-center justify-center"
                       style={{
                         background: peakStyle.background,
                         color: peakStyle.color,

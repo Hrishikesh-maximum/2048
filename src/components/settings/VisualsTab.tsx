@@ -42,55 +42,55 @@ export const VisualsTab: React.FC<VisualsTabProps> = ({
   onUpdateSetting,
   onTestSound,
 }) => (
-  <section className="surface-card rounded-2xl p-4 sm:p-5 space-y-2.5">
+  <section className="surface-card rounded-2xl p-4 sm:p-5 space-y-3">
     <div className="mb-2">
       <h3 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
         Visual Style, Audio &amp; Layout
       </h3>
-      <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
-        Tune sound, tile legibility, shapes, and visible board cards.
+      <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+        Tune sound, tile legibility, shapes, and visible board cards
       </p>
     </div>
 
     <p
-      className="text-[11px] font-semibold uppercase tracking-wide pt-1"
+      className="text-xs font-medium pt-1"
       style={{ color: 'var(--text-muted)' }}
     >
-      Audio &amp; Feedback
+      Audio &amp; feedback
     </p>
 
     <SettingToggleRow
-      icon={<Volume2 size={15} strokeWidth={1.6} />}
+      icon={<Volume2 size={16} strokeWidth={1.5} />}
       title="Sound Effects"
-      description="Play synthesized tile slide whooshes, merge chimes, and victory fanfare."
+      description="Play synthesized tile slide whooshes, merge chimes, and victory fanfare"
       checked={settings.soundEnabled}
       onChange={(val) => onUpdateSetting('soundEnabled', val)}
     />
 
     {/* Master Volume Slider + Test Button */}
-    <div className="surface-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl">
+    <div className="surface-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl">
       <div className="flex items-start gap-3">
         <div
-          className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5"
+          className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
           style={{
             backgroundColor: 'var(--surface-raised)',
             color: 'var(--text-secondary)',
             border: '1px solid var(--border-hairline)',
           }}
         >
-          <Volume2 size={15} strokeWidth={1.6} />
+          <Volume2 size={16} strokeWidth={1.5} />
         </div>
         <div>
           <p className="text-sm font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>
             Master Sound Volume ({settings.soundVolume}%)
           </p>
-          <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
-            Scale synthesized sound loudness from subtle (10%) to full (100%).
+          <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+            Scale synthesized sound loudness from subtle (10%) to full (100%)
           </p>
         </div>
       </div>
 
-      <div className="flex items-center gap-2.5 self-end sm:self-center">
+      <div className="flex items-center gap-3 self-end sm:self-center">
         <input
           type="range"
           min={10}
@@ -105,41 +105,41 @@ export const VisualsTab: React.FC<VisualsTabProps> = ({
         <button
           type="button"
           onClick={onTestSound}
-          className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium hover:opacity-90 cursor-pointer"
+          className="inline-flex items-center gap-2 min-h-11 sm:min-h-9 px-3 rounded-lg text-xs font-medium hover:opacity-90 cursor-pointer"
           style={{
             backgroundColor: 'var(--text-primary)',
             color: 'var(--bg-page)',
           }}
         >
-          <Play size={12} strokeWidth={1.75} />
+          <Play size={14} strokeWidth={1.5} />
           Test
         </button>
       </div>
     </div>
 
     <SettingToggleRow
-      icon={<Vibrate size={15} strokeWidth={1.6} />}
+      icon={<Vibrate size={16} strokeWidth={1.5} />}
       title="Haptic Vibration"
       description={
         supportsVibration
-          ? 'Subtle mobile vibration feedback on merges, milestones, and game over.'
-          : 'Unavailable in this browser (unsupported on iOS Safari / desktop browsers).'
+          ? 'Subtle mobile vibration feedback on merges, milestones, and game over'
+          : 'Unavailable in this browser (unsupported on iOS Safari / desktop browsers)'
       }
       checked={settings.hapticsEnabled}
       onChange={(val) => onUpdateSetting('hapticsEnabled', val)}
     />
 
     <p
-      className="text-[11px] font-semibold uppercase tracking-wide pt-3"
+      className="text-xs font-medium pt-3"
       style={{ color: 'var(--text-muted)' }}
     >
-      Tile Appearance
+      Tile appearance
     </p>
 
     <SettingSegmentedRow<TileSkin>
-      icon={<Atom size={15} strokeWidth={1.6} />}
+      icon={<Atom size={16} strokeWidth={1.5} />}
       title="Tile Label Skin"
-      description="Display classic numbers, 2ⁿ exponents, periodic elements, or cosmic ranks."
+      description="Display classic numbers, 2ⁿ exponents, periodic elements, or cosmic ranks"
       value={settings.tileSkin}
       options={[
         { id: 'numbers', label: 'Numbers' },
@@ -151,9 +151,9 @@ export const VisualsTab: React.FC<VisualsTabProps> = ({
     />
 
     <SettingSegmentedRow<TileShape>
-      icon={<Square size={15} strokeWidth={1.6} />}
+      icon={<Square size={16} strokeWidth={1.5} />}
       title="Tile Corner Shape"
-      description="Choose sharp corners, rounded corners, or soft pill shapes."
+      description="Choose sharp corners, rounded corners, or soft pill shapes"
       value={settings.tileShape}
       options={[
         { id: 'sharp', label: 'Sharp' },
@@ -164,9 +164,9 @@ export const VisualsTab: React.FC<VisualsTabProps> = ({
     />
 
     <SettingSegmentedRow<TileFont>
-      icon={<Type size={15} strokeWidth={1.6} />}
+      icon={<Type size={16} strokeWidth={1.5} />}
       title="Tile Typography"
-      description="Switch tile numbers between Sans, Mono, or Serif."
+      description="Switch tile numbers between Sans, Mono, or Serif"
       value={settings.tileFont}
       options={[
         { id: 'sans', label: 'Sans' },
@@ -177,35 +177,35 @@ export const VisualsTab: React.FC<VisualsTabProps> = ({
     />
 
     <SettingToggleRow
-      icon={<Eye size={15} strokeWidth={1.6} />}
+      icon={<Eye size={16} strokeWidth={1.5} />}
       title="High-Contrast Tiles & Text"
-      description="Enforce WCAG-accessible text contrast and sharp outlines across every theme."
+      description="Enforce WCAG-accessible text contrast and sharp outlines across every theme"
       checked={settings.highContrastTiles}
       onChange={(val) => onUpdateSetting('highContrastTiles', val)}
     />
 
     <p
-      className="text-[11px] font-semibold uppercase tracking-wide pt-3"
+      className="text-xs font-medium pt-3"
       style={{ color: 'var(--text-muted)' }}
     >
-      Board Animal Companion
+      Board animal companion
     </p>
 
     <SettingToggleRow
-      icon={<Sparkles size={15} strokeWidth={1.6} />}
+      icon={<Sparkles size={16} strokeWidth={1.5} />}
       title="Show Animal Companion"
-      description="Display your animal buddy above the board to celebrate new tiles and flag tough moves (off to close it)."
+      description="Display your animal buddy above the board to celebrate new tiles and flag tough moves (off to close it)"
       checked={settings.companionEnabled}
       onChange={(val) => onUpdateSetting('companionEnabled', val)}
     />
 
-    <div className="surface-subtle p-3.5 rounded-xl space-y-2.5">
+    <div className="surface-subtle p-4 rounded-xl space-y-3">
       <div>
         <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
           Choose Companion Animal ({COMPANIONS.length} Characters)
         </p>
-        <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
-          Each buddy sits on top of the board with its own animated behavior.
+        <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+          Each buddy sits on top of the board with its own animated behavior
         </p>
       </div>
 
@@ -218,7 +218,7 @@ export const VisualsTab: React.FC<VisualsTabProps> = ({
               type="button"
               onClick={() => onUpdateSetting('companionCharacter', companion.id)}
               aria-pressed={isSelected}
-              className="flex items-center gap-2.5 p-2 rounded-xl border text-left transition-all min-h-[44px]"
+              className="flex items-center gap-3 p-2 rounded-xl border text-left transition-colors duration-150 min-h-11 cursor-pointer"
               style={{
                 backgroundColor: isSelected ? 'var(--accent-soft)' : 'var(--surface-card)',
                 borderColor: isSelected ? 'var(--accent)' : 'var(--border-hairline)',
@@ -235,7 +235,7 @@ export const VisualsTab: React.FC<VisualsTabProps> = ({
                 <AnimalAvatar
                   id={companion.id}
                   width={48}
-                  height={39}
+                  height={40}
                   animate={settings.animationsEnabled && isSelected}
                 />
               </span>
@@ -247,7 +247,7 @@ export const VisualsTab: React.FC<VisualsTabProps> = ({
                   {companion.name}
                 </span>
                 <span
-                  className="block text-xs truncate mt-0.5"
+                  className="block text-xs truncate mt-1"
                   style={{ color: 'var(--text-muted)' }}
                 >
                   {companion.species} · {companion.trait}
@@ -260,64 +260,64 @@ export const VisualsTab: React.FC<VisualsTabProps> = ({
     </div>
 
     <p
-      className="text-[11px] font-semibold uppercase tracking-wide pt-3"
+      className="text-xs font-medium pt-3"
       style={{ color: 'var(--text-muted)' }}
     >
-      Board &amp; HUD Cards
+      Board &amp; HUD cards
     </p>
 
     <SettingToggleRow
-      icon={<SunMedium size={15} strokeWidth={1.6} />}
+      icon={<SunMedium size={16} strokeWidth={1.5} />}
       title="Ambient Glow Aura"
-      description="Show a subtle milestone glow around 2048 and higher tiles on the board."
+      description="Show a subtle milestone glow around 2048 and higher tiles on the board"
       checked={settings.ambientGlowEnabled}
       onChange={(val) => onUpdateSetting('ambientGlowEnabled', val)}
     />
 
     <SettingToggleRow
-      icon={<Crown size={15} strokeWidth={1.6} />}
+      icon={<Crown size={16} strokeWidth={1.5} />}
       title="Biggest Block Side Card"
-      description="Show peak tile showcase, goal progress bar, and live spawning pool."
+      description="Show peak tile showcase, goal progress bar, and live spawning pool"
       checked={settings.showBiggestBlockCard}
       onChange={(val) => onUpdateSetting('showBiggestBlockCard', val)}
     />
 
     <SettingToggleRow
-      icon={<Trophy size={15} strokeWidth={1.6} />}
+      icon={<Trophy size={16} strokeWidth={1.5} />}
       title="Top Highscores Side Card"
-      description="Show live Top-3 leaderboard next to the board."
+      description="Show live Top-3 leaderboard next to the board"
       checked={settings.showHighscoresCard}
       onChange={(val) => onUpdateSetting('showHighscoresCard', val)}
     />
 
     <SettingToggleRow
-      icon={<Clock size={15} strokeWidth={1.6} />}
+      icon={<Clock size={16} strokeWidth={1.5} />}
       title="Game Timer (MM:SS)"
-      description="Display elapsed game time in the stats bar above the board."
+      description="Display elapsed game time in the stats bar above the board"
       checked={settings.showTimer}
       onChange={(val) => onUpdateSetting('showTimer', val)}
     />
 
     <SettingToggleRow
-      icon={<Zap size={15} strokeWidth={1.6} />}
+      icon={<Zap size={16} strokeWidth={1.5} />}
       title="Floating Score Popups"
-      description="Show animated +points indicators above the Score card on merges."
+      description="Show animated +points indicators above the Score card on merges"
       checked={settings.showScorePopups}
       onChange={(val) => onUpdateSetting('showScorePopups', val)}
     />
 
     <SettingToggleRow
-      icon={<Keyboard size={15} strokeWidth={1.6} />}
+      icon={<Keyboard size={16} strokeWidth={1.5} />}
       title="Footer Controls Tip"
-      description="Show the swipe and keyboard shortcut keycaps alongside the board."
+      description="Show the swipe and keyboard shortcut keycaps alongside the board"
       checked={settings.showKeyboardHint}
       onChange={(val) => onUpdateSetting('showKeyboardHint', val)}
     />
 
     <SettingToggleRow
-      icon={<Gamepad2 size={15} strokeWidth={1.6} />}
+      icon={<Gamepad2 size={16} strokeWidth={1.5} />}
       title="On-Screen D-Pad Controls"
-      description="Display clickable directional arrow buttons below the board for mouse or touch."
+      description="Display clickable directional arrow buttons below the board for mouse or touch"
       checked={settings.showDPad}
       onChange={(val) => onUpdateSetting('showDPad', val)}
     />
