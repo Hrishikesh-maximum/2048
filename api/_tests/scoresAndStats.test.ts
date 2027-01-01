@@ -1050,9 +1050,10 @@ describe('/api/scores & /api/stats Security & Validation', () => {
     );
     expect(legacyRematchRes.getStatus()).toBe(200);
     expect(legacyRematchRes.getJson().room.round).toBe(2);
-    const upgradedHost = (
-      duelStore.get('LEGACY-2048')?.players as Array<{ id: string; secretHash: string }>
-    ).find((p) => p.id === 'legacy_host_1');
+    const legacyPlayers = duelStore.get('LEGACY-2048')?.players as
+      | Array<{ id: string; secretHash: string }>
+      | undefined;
+    const upgradedHost = legacyPlayers?.find((p) => p.id === 'legacy_host_1');
     expect(upgradedHost?.secretHash).toBe(computeKeyedDigestHex(legacyHostSecret));
 
     // Delayed Round 1 sync (expectedRound: 1) and un-versioned sync cannot overwrite Round 2
