@@ -758,6 +758,7 @@ export const ReplayAndMistakesModal: React.FC<ReplayAndMistakesModalProps> = ({
                     {moveAnalytics.directions.map(({ dir, symbol, label, count, pct }) => (
                       <div
                         key={dir}
+                        role="group"
                         aria-label={`${label} moves: ${count} (${pct}%)`}
                         className="surface-raised rounded-lg px-2 py-1.5 text-center space-y-1"
                       >
