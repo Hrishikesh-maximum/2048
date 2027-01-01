@@ -120,8 +120,10 @@ describe('Game-Focused Header, Controls & Menu Accessibility', () => {
     expect(dialog?.textContent).toContain('6×6');
     expect(dialog?.textContent).toContain('Fibonacci');
     expect(dialog?.textContent).toContain('Arcade');
+    expect(dialog?.textContent).toContain('3x');
     expect(dialog?.textContent).toContain('Blitz');
     expect(dialog?.textContent).toContain('Maze');
+    expect(dialog?.textContent).toContain('Walls');
     expect(dialog?.textContent).toContain('Daily');
     expect(dialog?.textContent).toContain('Friend Duel');
 
@@ -162,7 +164,7 @@ describe('Game-Focused Header, Controls & Menu Accessibility', () => {
     expect(document.activeElement).toBe(trigger);
   });
 
-  it('keeps Controls to essential play buttons and shows Arcade power-ups only when active', () => {
+  it('keeps Controls to essential play buttons and shows Arcade power-ups only when active', async () => {
     const noop = () => undefined;
 
     act(() => {
@@ -221,6 +223,104 @@ describe('Game-Focused Header, Controls & Menu Accessibility', () => {
     });
     expect(container.querySelectorAll('button')).toHaveLength(6);
     expect(container.textContent).toContain('Hammer (2)');
+
+    // Stop AI button uses var(--accent-contrast) instead of hardcoded #ffffff
+    act(() => {
+      root!.render(
+        <Controls
+          moves={14}
+          timer={84}
+          onNewGame={noop}
+          onUndo={noop}
+          canUndo={true}
+          undoCount={2}
+          isDaily={false}
+          isDuel={false}
+          spawnMode="progressive"
+          hintsEnabled={true}
+          onHint={noop}
+          isAutoPlaying={true}
+          onToggleAutoPlay={noop}
+          powerUps={{ hammer: 1, swap: 1, freeze: 1 }}
+          freezeActive={false}
+          activePowerUpTool={null}
+          onActivatePowerUp={noop}
+        />
+      );
+    });
+    const stopAiBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+      b.textContent?.includes('Stop AI')
+    )!;
+    expect(stopAiBtn.style.color).toBe('var(--accent-contrast)');
+
+    // MoreMenu accent dot renders ONLY when isAutoPlaying is true (not for unlockedBadgeCount)
+    const { MoreMenu } = await import('./MoreMenu');
+    act(() => {
+      root!.render(
+        <MoreMenu
+          isOpen={false}
+          onOpenChange={noop}
+          isDarkTheme={true}
+          hintsEnabled={true}
+          isAutoPlaying={false}
+          autoPlayBlocked={false}
+          unlockedBadgeCount={12}
+          onOpenReplay={noop}
+          onToggleAutoPlay={noop}
+          onOpenStats={noop}
+          onOpenAchievements={noop}
+          onChallengeFriend={noop}
+          onToggleLightDark={noop}
+          onOpenHowToPlay={noop}
+        />
+      );
+    });
+    expect(
+      container.querySelector('button[aria-label="More options"] span.rounded-full')
+    ).toBeNull();
+    act(() => {
+      root!.render(
+        <MoreMenu
+          isOpen={false}
+          onOpenChange={noop}
+          isDarkTheme={true}
+          hintsEnabled={true}
+          isAutoPlaying={true}
+          autoPlayBlocked={false}
+          unlockedBadgeCount={0}
+          onOpenReplay={noop}
+          onToggleAutoPlay={noop}
+          onOpenStats={noop}
+          onOpenAchievements={noop}
+          onChallengeFriend={noop}
+          onToggleLightDark={noop}
+          onOpenHowToPlay={noop}
+        />
+      );
+    });
+    expect(
+      container.querySelector('button[aria-label="More options"] span.rounded-full')
+    ).not.toBeNull();
+
+    // TileView targeting uses ring highlight without infinite pulse or hover scale shrink
+    const { TileView } = await import('./TileView');
+    act(() => {
+      root!.render(
+        <TileView
+          tile={{ id: 't1', value: 16, row: 0, col: 0 }}
+          isDark={true}
+          gridSize={4}
+          isTargeting={true}
+          isSwapSelected={false}
+          onTileClick={noop}
+        />
+      );
+    });
+    const targetBtn = container.querySelector<HTMLElement>('[role="button"]')!;
+    expect(targetBtn.className).toContain('cursor-pointer');
+    expect(targetBtn.className).toContain('hover:ring-2');
+    expect(targetBtn.className).not.toContain('animate-tile-collapse');
+    expect(targetBtn.className).not.toContain('hover:scale-[0.94]');
   });
 
   it('keeps Stats, Achievements, Replay, AI, Duel, Light/Dark & Help organized inside the More menu in App', async () => {
@@ -248,6 +348,7 @@ describe('Game-Focused Header, Controls & Menu Accessibility', () => {
 
     const moreBtn = container.querySelector<HTMLButtonElement>('button[aria-label="More options"]')!;
     expect(moreBtn).not.toBeNull();
+    expect(moreBtn.querySelector('span.rounded-full')).toBeNull();
     expect(container.querySelector('[role="menu"]')).toBeNull();
 
     // Open More menu and confirm all secondary tools are present and clickable
@@ -1752,22 +1853,25 @@ describe('Game-Focused Header, Controls & Menu Accessibility', () => {
         root!.render(<App />);
         await Promise.resolve();
       });
-      expect(container.textContent).not.toContain('Rival just forged');
+      const getDuelToastBtn = () =>
+        Array.from(
+          container.querySelectorAll<HTMLButtonElement>('button[aria-label="Dismiss notification"]')
+        ).find((btn) => btn.parentElement?.textContent?.includes('Rival just forged 128'));
+
+      expect(getDuelToastBtn()).toBeUndefined();
 
       mockOppTile = 128;
       await act(async () => {
         root!.render(<App />);
       });
-      expect(container.textContent).toContain('Rival just forged 128!');
-
-      const dismissDuelBtn = Array.from(
-        container.querySelectorAll<HTMLButtonElement>('button[aria-label="Dismiss notification"]')
-      ).find((btn) => btn.parentElement?.textContent?.includes('Rival just forged 128!'));
+      const dismissDuelBtn = getDuelToastBtn();
       expect(dismissDuelBtn).toBeDefined();
+      expect(dismissDuelBtn!.parentElement?.textContent).not.toContain('!');
+
       act(() => {
         dismissDuelBtn!.click();
       });
-      expect(container.textContent).not.toContain('Rival just forged 128!');
+      expect(getDuelToastBtn()).toBeUndefined();
 
       // Round 2 resets tracking so 128 triggers again cleanly
       mockRound = 2;
@@ -1779,7 +1883,7 @@ describe('Game-Focused Header, Controls & Menu Accessibility', () => {
       await act(async () => {
         root!.render(<App />);
       });
-      expect(container.textContent).toContain('Rival just forged 128!');
+      expect(getDuelToastBtn()).toBeDefined();
     } finally {
       window.history.replaceState({}, '', '/');
     }
@@ -2039,7 +2143,7 @@ describe('Game-Focused Header, Controls & Menu Accessibility', () => {
 
       // Duel room & seed message preserved on share import failure
       expect(container.textContent).toContain('Duel room ready (');
-      expect(container.textContent).toContain('Waiting for opponent to join.');
+      expect(container.textContent).toContain('waiting for opponent to join');
 
       // Copy current duel link fallback toast executes cleanly
       const copyDuelBtn = container.querySelector<HTMLButtonElement>(
@@ -2052,7 +2156,7 @@ describe('Game-Focused Header, Controls & Menu Accessibility', () => {
         await Promise.resolve();
       });
       expect(container.textContent).toContain('Share seed ');
-      expect(container.textContent).toContain('with your friend to start the duel!');
+      expect(container.textContent).toContain('with your friend to start the duel');
       expect(copyDuelBtn.textContent).toContain('Invite');
     } finally {
       window.history.replaceState({}, '', '/');

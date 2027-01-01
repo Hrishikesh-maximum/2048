@@ -119,6 +119,10 @@ describe('Themes & Settings Utilities', () => {
       const pageRgb = parseHexRgb(theme.pageBg)!;
       expect(contrastRatio(relativeLuminance(inkRgb), relativeLuminance(pageRgb))).toBeGreaterThanOrEqual(4.5);
 
+      const accentContrast = pickReadableInk(ink, theme.isDark ? '#0f1115' : '#ffffff', 4.5);
+      const contrastRgb = parseHexRgb(accentContrast)!;
+      expect(contrastRatio(relativeLuminance(inkRgb), relativeLuminance(contrastRgb))).toBeGreaterThanOrEqual(4.5);
+
       for (const value of sampleValues) {
         const hcStyle = getTileStyle(value, theme.isDark, 4, theme.id, true);
         const minContrast = getMinContrastAcrossBackground(hcStyle.background, hcStyle.color);

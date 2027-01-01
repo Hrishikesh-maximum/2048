@@ -331,7 +331,7 @@ export const App: React.FC = () => {
 
   const handleOpponentJoined = useCallback(
     (oppName: string) => {
-      showDuelToast(`${oppName} joined the duel — match started!`);
+      showDuelToast(`${oppName} joined the duel — match started`);
     },
     [showDuelToast]
   );
@@ -366,7 +366,7 @@ export const App: React.FC = () => {
       }
       isDuelLockedRef.current = false;
       startDuel(nextDuel);
-      showDuelToast(`Round ${round} started! Seed ${roundSeed}.`);
+      showDuelToast(`Round ${round} started · Seed ${roundSeed}`);
     },
     [duel, startDuel, showDuelToast]
   );
@@ -421,7 +421,7 @@ export const App: React.FC = () => {
     }
     if (tier > duelOppMilestoneRef.current.peak) {
       duelOppMilestoneRef.current.peak = tier;
-      showDuelToast(`${duelOppPlayer.name} just forged ${tier}!`);
+      showDuelToast(`${duelOppPlayer.name} just forged ${tier}`);
     }
   }, [duelActiveKey, duelOppPlayer, duelRoundsAligned, isDuelWaiting, duelRoomError, showDuelToast]);
 
@@ -615,8 +615,8 @@ export const App: React.FC = () => {
     const ok = await copyDuelLink(url);
     showDuelToast(
       ok
-        ? `Duel link copied (${duel.seed})! Share it so both players join.`
-        : `Share seed ${duel.seed} with your friend to start the duel!`
+        ? `Duel link copied (${duel.seed}) — share it so both players join`
+        : `Share seed ${duel.seed} with your friend to start the duel`
     );
     return ok;
   }, [duel, user?.displayName, showDuelToast]);
@@ -658,8 +658,8 @@ export const App: React.FC = () => {
     const ok = await copyDuelLink(url);
     showDuelToast(
       ok
-        ? `Duel link copied (${activeDuel.seed})! Waiting for opponent to join.`
-        : `Duel room ready (${activeDuel.seed})! Waiting for opponent to join.`
+        ? `Duel link copied (${activeDuel.seed}) — waiting for opponent to join`
+        : `Duel room ready (${activeDuel.seed}) — waiting for opponent to join`
     );
     return ok;
   }, [duel, user?.displayName, gridSize, spawnMode, startDuel, showDuelToast]);
@@ -683,8 +683,8 @@ export const App: React.FC = () => {
     startDuel(matchedDuel);
     showDuelToast(
       room.players.length >= 2
-        ? `Matched! Duel room ${room.seed} started.`
-        : `Queued for Quick Match (${room.seed}) — waiting for opponent…`
+        ? `Matched — Duel room ${room.seed} started`
+        : `Queued for Quick Match (${room.seed}) — waiting for opponent`
     );
   }, [findQuickMatch, gridSize, spawnMode, startDuel, showDuelToast]);
 
@@ -839,28 +839,28 @@ export const App: React.FC = () => {
     if (isAutoPlaying) return '';
     if (gameState.isGameOver) {
       return gameState.timeUp
-        ? `Time up. Final score ${gameState.score}, peak tile ${biggestTile}.`
-        : `Game over. Final score ${gameState.score}, peak tile ${biggestTile}.`;
+        ? `Time up, final score ${gameState.score}, peak tile ${biggestTile}`
+        : `Game over, final score ${gameState.score}, peak tile ${biggestTile}`;
     }
     if (showVictoryDialog) {
-      return `Reached target tile ${biggestTile}! Score ${gameState.score}.`;
+      return `Reached target tile ${biggestTile}, score ${gameState.score}`;
     }
-    if (activePowerUpTool === 'hammer') return 'Hammer armed. Select a tile to smash or thaw ice.';
+    if (activePowerUpTool === 'hammer') return 'Hammer armed, select a tile to smash or thaw ice';
     if (activePowerUpTool === 'swap') {
       return swapFirstTileId
-        ? 'First tile selected. Choose a second tile to swap.'
-        : 'Swap armed. Choose the first tile.';
+        ? 'First tile selected, choose a second tile to swap'
+        : 'Swap armed, choose the first tile';
     }
-    if (gameState.freezeActive) return 'Spawn shield active for your next move.';
+    if (gameState.freezeActive) return 'Spawn shield active for your next move';
     if (gameState.moves > 0) {
-      return `Move ${gameState.moves}: score ${gameState.score}, peak tile ${biggestTile}.`;
+      return `Move ${gameState.moves}: score ${gameState.score}, peak tile ${biggestTile}`;
     }
     return '';
   })();
 
   return (
     <div
-      className="relative min-h-dvh flex flex-col items-center px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-5 transition-colors duration-200 overflow-x-clip"
+      className="relative min-h-dvh flex flex-col items-center px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:py-3 sm:px-4 transition-colors duration-200 overflow-x-clip"
       style={{ background: 'var(--bg-page)', color: 'var(--text-primary)' }}
     >
       <ToastDock
@@ -1057,7 +1057,7 @@ export const App: React.FC = () => {
               </p>
 
               <p
-                className="hidden sm:flex mt-2.5 text-center text-xs flex-wrap items-center justify-center gap-x-2 gap-y-1"
+                className="hidden sm:flex mt-2 text-center text-xs flex-wrap items-center justify-center gap-2"
                 style={{ color: 'var(--text-muted)' }}
               >
                 <span className="inline-flex items-center gap-1">
@@ -1098,7 +1098,7 @@ export const App: React.FC = () => {
                 setIsMobileRailOpen((o) => !o);
               }}
               aria-expanded={isMobileRailOpen}
-              className="surface-pill md:hidden w-full min-h-11 flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl text-xs font-medium whitespace-nowrap cursor-pointer"
+              className="surface-pill md:hidden w-full min-h-11 flex items-center justify-between gap-2 px-4 py-2 rounded-2xl text-xs font-medium whitespace-nowrap cursor-pointer"
               style={{ color: 'var(--text-primary)' }}
             >
               <span className="truncate slashed-zero-nums">
@@ -1110,8 +1110,8 @@ export const App: React.FC = () => {
                     : 'Highscores')}
               </span>
               <ChevronDown
-                size={15}
-                strokeWidth={1.75}
+                size={16}
+                strokeWidth={1.5}
                 className={`shrink-0 transition-transform duration-200 ${
                   isMobileRailOpen ? 'rotate-180' : ''
                 }`}
@@ -1162,7 +1162,7 @@ export const App: React.FC = () => {
                     style={{ color: 'var(--text-muted)' }}
                     aria-label="Close board snapshot drawer"
                   >
-                    <X size={16} />
+                    <X size={16} strokeWidth={1.5} />
                   </button>
                 </div>
               )}

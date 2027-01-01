@@ -12,6 +12,7 @@ import {
   BrickWall,
   Check,
   Copy,
+  Flame,
   Trophy,
 } from 'lucide-react';
 import type {
@@ -77,9 +78,9 @@ const MODE_OPTIONS: Array<{
   { id: 'progressive', label: 'Modern', hint: 'Milestone spawns', preview: '128+', Icon: Grid2x2 },
   { id: 'classic', label: 'Classic', hint: '2 & 4 spawns only', preview: '2·4', Icon: Layers },
   { id: 'fibonacci', label: 'Fibonacci', hint: 'Sum pairs to 2584', preview: '1+2', Icon: Sigma },
-  { id: 'arcade', label: 'Arcade', hint: 'Power-ups & 128+', preview: '⚡3', Icon: Zap },
+  { id: 'arcade', label: 'Arcade', hint: 'Power-ups & 128+', preview: '3x', Icon: Zap },
   { id: 'blitz', label: 'Blitz', hint: '2:00 timed rush', preview: '2:00', Icon: Timer },
-  { id: 'maze', label: 'Maze', hint: 'Stone wall blocks', preview: '🧱', Icon: BrickWall },
+  { id: 'maze', label: 'Maze', hint: 'Stone wall blocks', preview: 'Walls', Icon: BrickWall },
 ];
 
 const PRACTICE_DRILLS = [
@@ -235,7 +236,7 @@ export const Header: React.FC<HeaderProps> = ({
   const activeDescription = isPractice
     ? `Practice drill · Unranked (${MODE_OPTIONS.find((m) => m.id === spawnMode)?.label ?? 'Modern'})`
     : isDaily
-    ? `${dailyStreak && dailyStreak > 0 ? `🔥 ${dailyStreak}d streak · ` : ''}Seed ${dailyDate} · Resets in ${formatUtcResetCountdown(nowMs)}`
+    ? `${dailyStreak && dailyStreak > 0 ? `${dailyStreak}d streak · ` : ''}Seed ${dailyDate} · Resets in ${formatUtcResetCountdown(nowMs)}`
     : isDuel && duel
     ? `Round ${duelRoom?.round ?? duel.round ?? 1} · Seed ${duel.seed}${duel.challengerName ? ` vs ${duel.challengerName}` : ''}`
     : spawnMode === 'blitz'
@@ -261,13 +262,13 @@ export const Header: React.FC<HeaderProps> = ({
   };
 
   return (
-    <header className="w-full mb-2.5 space-y-2">
+    <header className="w-full mb-2 space-y-2">
       {/* Primary Row: Title + Floating Mode/Grid Pill (Left) & Aligned Score Boxes (Right) */}
       <div className="flex items-start justify-between gap-2 sm:gap-3">
         <div className="relative min-w-0 flex-1 flex flex-col items-start">
-          <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap">
+          <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
             <h1
-              className="text-2xl sm:text-[38px] font-bold tracking-tight leading-none select-none slashed-zero-nums"
+              className="text-2xl sm:text-[36px] font-semibold leading-none select-none slashed-zero-nums"
               style={{ color: 'var(--text-primary)' }}
             >
               2048
@@ -281,7 +282,7 @@ export const Header: React.FC<HeaderProps> = ({
               aria-haspopup="dialog"
               aria-expanded={isModeMenuOpen}
               aria-label="Choose board size and game mode"
-              className="surface-pill icon-btn-group inline-flex items-center gap-1.5 h-10 sm:h-8 px-3 rounded-full text-xs font-medium max-w-[172px] sm:max-w-none hover:opacity-95 transition-[transform,box-shadow,opacity] duration-150 active:scale-[0.98] whitespace-nowrap cursor-pointer"
+              className="surface-pill inline-flex items-center gap-2 h-10 sm:h-8 px-3 rounded-full text-xs font-medium max-w-[172px] sm:max-w-none hover:opacity-95 transition-[transform,opacity] duration-150 active:scale-[0.98] whitespace-nowrap cursor-pointer"
               style={{
                 color: 'var(--text-primary)',
                 borderColor: isModeMenuOpen ? 'var(--accent)' : undefined,
@@ -293,8 +294,8 @@ export const Header: React.FC<HeaderProps> = ({
               <span style={{ color: 'var(--text-muted)' }}>·</span>
               <span className="truncate">{modeLabel}</span>
               <ChevronDown
-                size={13}
-                strokeWidth={1.8}
+                size={14}
+                strokeWidth={1.5}
                 className={`shrink-0 transition-transform duration-200 ${
                   isModeMenuOpen ? 'rotate-180' : ''
                 }`}
@@ -315,7 +316,7 @@ export const Header: React.FC<HeaderProps> = ({
                 ref={modePanelRef}
                 role="dialog"
                 aria-label="Board size and mode selector"
-                className="surface-card fixed inset-x-0 bottom-0 pb-[max(1rem,env(safe-area-inset-bottom))] rounded-t-2xl sm:rounded-2xl sm:inset-x-auto sm:bottom-auto sm:pb-3.5 sm:absolute sm:left-0 sm:top-full sm:mt-1.5 [@media(orientation:landscape)_and_(max-height:540px)]:fixed [@media(orientation:landscape)_and_(max-height:540px)]:inset-x-4 [@media(orientation:landscape)_and_(max-height:540px)]:top-3 [@media(orientation:landscape)_and_(max-height:540px)]:bottom-auto [@media(orientation:landscape)_and_(max-height:540px)]:mt-0 [@media(orientation:landscape)_and_(max-height:540px)]:mx-auto [@media(orientation:landscape)_and_(max-height:540px)]:max-w-[420px] [@media(orientation:landscape)_and_(max-height:540px)]:max-h-[calc(100dvh-1.5rem)] z-50 sm:w-[348px] p-4 sm:p-3.5 animate-modal-card sm:animate-grow-menu max-h-[84dvh] overflow-y-auto"
+                className="surface-card fixed inset-x-0 bottom-0 pb-[max(1rem,env(safe-area-inset-bottom))] rounded-t-2xl sm:rounded-2xl sm:inset-x-auto sm:bottom-auto sm:pb-4 sm:absolute sm:left-0 sm:top-full sm:mt-2 [@media(orientation:landscape)_and_(max-height:540px)]:fixed [@media(orientation:landscape)_and_(max-height:540px)]:inset-x-4 [@media(orientation:landscape)_and_(max-height:540px)]:top-3 [@media(orientation:landscape)_and_(max-height:540px)]:bottom-auto [@media(orientation:landscape)_and_(max-height:540px)]:mt-0 [@media(orientation:landscape)_and_(max-height:540px)]:mx-auto [@media(orientation:landscape)_and_(max-height:540px)]:max-w-[420px] [@media(orientation:landscape)_and_(max-height:540px)]:max-h-[calc(100dvh-1.5rem)] z-50 sm:w-[348px] p-4 animate-modal-card sm:animate-grow-menu max-h-[84dvh] overflow-y-auto"
                 style={{ boxShadow: 'var(--modal-shadow)' }}
               >
                 <div className="flex items-center justify-between gap-2 mb-3 sm:hidden">
@@ -329,7 +330,7 @@ export const Header: React.FC<HeaderProps> = ({
                     style={{ color: 'var(--text-muted)' }}
                     aria-label="Close board selector"
                   >
-                    <X size={18} />
+                    <X size={16} strokeWidth={1.5} />
                   </button>
                 </div>
 
@@ -339,7 +340,7 @@ export const Header: React.FC<HeaderProps> = ({
                     Board size
                   </span>
                   <div
-                    className="surface-raised inline-flex items-center p-0.5 rounded-lg"
+                    className="surface-raised inline-flex items-center p-1 rounded-lg"
                     role="group"
                     aria-label="Board size"
                   >
@@ -355,7 +356,7 @@ export const Header: React.FC<HeaderProps> = ({
                             onChangeGridSize(size);
                             closeModeMenu(true);
                           }}
-                          className={`px-3 sm:px-2.5 h-10 sm:h-7 rounded-md text-xs font-medium slashed-zero-nums whitespace-nowrap transition-colors duration-150 ${
+                          className={`px-3 h-10 sm:h-7 rounded-md text-xs font-medium slashed-zero-nums whitespace-nowrap transition-colors duration-150 ${
                             disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
                           }`}
                           style={
@@ -377,15 +378,15 @@ export const Header: React.FC<HeaderProps> = ({
                 </div>
 
                   {/* Game Mode Grid */}
-                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <div className="flex items-center justify-between gap-2 mb-2">
                     <p className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
                       Game mode
                     </p>
-                    <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                      Progress auto-saves per mode
+                    <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                      Auto-saves per mode
                     </span>
                   </div>
-                  <div className="grid grid-cols-2 gap-1.5">
+                  <div className="grid grid-cols-2 gap-2">
                     {MODE_OPTIONS.map(({ id, label, hint, preview, Icon }) => {
                       const active = !isPractice && !isDaily && !isDuel && spawnMode === id;
                       return (
@@ -396,7 +397,7 @@ export const Header: React.FC<HeaderProps> = ({
                             onChangeSpawnMode(id);
                             closeModeMenu(true);
                           }}
-                          className="icon-btn-group flex items-start gap-2 p-2.5 sm:p-2 rounded-xl text-left transition-colors duration-150 cursor-pointer hover:bg-[var(--surface-raised)]"
+                          className="flex items-start gap-2 p-3 sm:p-2 rounded-xl text-left transition-colors duration-150 cursor-pointer hover:bg-[var(--surface-raised)]"
                           style={
                             active
                               ? {
@@ -410,13 +411,13 @@ export const Header: React.FC<HeaderProps> = ({
                           }
                         >
                           <span
-                            className="icon-pop w-7 h-7 rounded-lg flex items-center justify-center shrink-0 mt-0.5"
+                            className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
                             style={{
                               backgroundColor: active ? 'var(--accent-soft)' : 'var(--surface-raised)',
                               color: active ? 'var(--accent)' : 'var(--text-secondary)',
                             }}
                           >
-                            <Icon size={14} strokeWidth={1.7} />
+                            <Icon size={14} strokeWidth={1.5} />
                           </span>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center justify-between gap-1">
@@ -428,14 +429,14 @@ export const Header: React.FC<HeaderProps> = ({
                               </span>
                               {active ? (
                                 <Check
-                                  size={12}
-                                  strokeWidth={2}
+                                  size={14}
+                                  strokeWidth={1.5}
                                   className="shrink-0"
                                   style={{ color: 'var(--accent)' }}
                                 />
                               ) : (
                                 <span
-                                  className="text-[11px] font-mono font-medium slashed-zero-nums shrink-0"
+                                  className="text-xs font-mono font-medium slashed-zero-nums shrink-0"
                                   style={{ color: 'var(--text-muted)' }}
                                 >
                                   {preview}
@@ -443,7 +444,7 @@ export const Header: React.FC<HeaderProps> = ({
                               )}
                             </div>
                             <p
-                              className="text-[11px] leading-tight truncate mt-0.5"
+                              className="text-xs leading-tight truncate mt-0.5"
                               style={{ color: 'var(--text-muted)' }}
                             >
                               {hint}
@@ -459,7 +460,7 @@ export const Header: React.FC<HeaderProps> = ({
                         onToggleDaily();
                         closeModeMenu(true);
                       }}
-                      className="col-span-2 flex items-center justify-between gap-2 p-2.5 sm:p-2 rounded-xl text-left transition-colors duration-150 cursor-pointer hover:bg-[var(--surface-raised)]"
+                      className="col-span-2 flex items-center justify-between gap-2 p-3 sm:p-2 rounded-xl text-left transition-colors duration-150 cursor-pointer hover:bg-[var(--surface-raised)]"
                       style={
                         isDaily
                           ? {
@@ -474,8 +475,8 @@ export const Header: React.FC<HeaderProps> = ({
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <Calendar
-                          size={15}
-                          strokeWidth={1.6}
+                          size={16}
+                          strokeWidth={1.5}
                           className="shrink-0"
                           style={{ color: isDaily ? 'var(--accent)' : 'var(--text-muted)' }}
                         />
@@ -486,28 +487,28 @@ export const Header: React.FC<HeaderProps> = ({
                           >
                             Daily Challenge
                           </span>
-                          <p className="text-[11px] leading-tight truncate" style={{ color: 'var(--text-muted)' }}>
+                          <p className="text-xs leading-tight truncate" style={{ color: 'var(--text-muted)' }}>
                             Shared 4×4 seed for {dailyDate}
                           </p>
                         </div>
                       </div>
                       {isDaily && (
-                        <Check size={13} strokeWidth={2} style={{ color: 'var(--accent)' }} />
+                        <Check size={14} strokeWidth={1.5} style={{ color: 'var(--accent)' }} />
                       )}
                     </button>
                   </div>
 
                   {onStartPracticeDrill && (
-                    <div className="mt-2.5 pt-2.5" style={{ borderTop: '1px solid var(--border-hairline)' }}>
-                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <div className="mt-3 pt-3" style={{ borderTop: '1px solid var(--border-hairline)' }}>
+                      <div className="flex items-center justify-between gap-2 mb-2">
                         <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
                           Practice drills
                         </span>
-                        <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                        <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
                           Unranked
                         </span>
                       </div>
-                      <div className="grid grid-cols-3 gap-1.5">
+                      <div className="grid grid-cols-3 gap-2">
                         {PRACTICE_DRILLS.map(([id, label]) => (
                           <button
                             key={id}
@@ -516,7 +517,7 @@ export const Header: React.FC<HeaderProps> = ({
                               onStartPracticeDrill(id);
                               closeModeMenu(true);
                             }}
-                            className="surface-subtle px-2 py-2 sm:py-1.5 rounded-xl text-[11px] font-semibold text-center truncate transition-colors duration-150 cursor-pointer hover:bg-[var(--surface-raised)]"
+                            className="surface-subtle px-2 py-2 sm:py-1 rounded-xl text-xs font-medium text-center truncate transition-colors duration-150 cursor-pointer hover:bg-[var(--surface-raised)]"
                             style={{ color: 'var(--text-primary)' }}
                           >
                             {label}
@@ -527,14 +528,14 @@ export const Header: React.FC<HeaderProps> = ({
                   )}
 
                   {/* Separate Seeded Multiplayer Duel Action */}
-                  <div className="mt-3 pt-2.5" style={{ borderTop: '1px solid var(--border-hairline)' }}>
+                  <div className="mt-3 pt-3" style={{ borderTop: '1px solid var(--border-hairline)' }}>
                     <button
                       type="button"
                       onClick={() => {
                         onChallengeFriend();
                         closeModeMenu(true);
                       }}
-                      className="w-full flex items-center justify-between gap-2 p-2.5 sm:p-2 rounded-xl text-left transition-colors duration-150 cursor-pointer hover:bg-[var(--surface-raised)]"
+                      className="w-full flex items-center justify-between gap-2 p-3 sm:p-2 rounded-xl text-left transition-colors duration-150 cursor-pointer hover:bg-[var(--surface-raised)]"
                       style={
                         isDuel
                           ? {
@@ -549,8 +550,8 @@ export const Header: React.FC<HeaderProps> = ({
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <Swords
-                          size={15}
-                          strokeWidth={1.6}
+                          size={16}
+                          strokeWidth={1.5}
                           className="shrink-0"
                           style={{ color: isDuel ? 'var(--accent)' : 'var(--text-muted)' }}
                         />
@@ -561,13 +562,13 @@ export const Header: React.FC<HeaderProps> = ({
                           >
                             Friend Duel
                           </span>
-                          <p className="text-[11px] leading-tight truncate" style={{ color: 'var(--text-muted)' }}>
+                          <p className="text-xs leading-tight truncate" style={{ color: 'var(--text-muted)' }}>
                             Starts seeded race &amp; copies invite link
                           </p>
                         </div>
                       </div>
                       {isDuel && (
-                        <Check size={13} strokeWidth={2} style={{ color: 'var(--accent)' }} />
+                        <Check size={14} strokeWidth={1.5} style={{ color: 'var(--accent)' }} />
                       )}
                     </button>
 
@@ -578,7 +579,7 @@ export const Header: React.FC<HeaderProps> = ({
                           onQuickMatch();
                           closeModeMenu(true);
                         }}
-                        className="mt-2 w-full flex items-center justify-between gap-2 p-2.5 sm:p-2 rounded-xl text-left transition-colors duration-150 cursor-pointer hover:bg-[var(--surface-raised)]"
+                        className="mt-2 w-full flex items-center justify-between gap-2 p-3 sm:p-2 rounded-xl text-left transition-colors duration-150 cursor-pointer hover:bg-[var(--surface-raised)]"
                         style={{
                           backgroundColor: 'var(--surface-subtle)',
                           border: '1px solid var(--border-hairline)',
@@ -586,10 +587,10 @@ export const Header: React.FC<HeaderProps> = ({
                       >
                         <div className="flex items-center gap-2 min-w-0">
                           <Zap
-                            size={15}
-                            strokeWidth={1.6}
+                            size={16}
+                            strokeWidth={1.5}
                             className="shrink-0"
-                            style={{ color: 'var(--accent)' }}
+                            style={{ color: 'var(--text-muted)' }}
                           />
                           <div className="min-w-0">
                             <span
@@ -599,7 +600,7 @@ export const Header: React.FC<HeaderProps> = ({
                               Quick Match
                             </span>
                             <p
-                              className="text-[11px] leading-tight truncate"
+                              className="text-xs leading-tight truncate"
                               style={{ color: 'var(--text-muted)' }}
                             >
                               Auto-pair into a {gridSize}×{gridSize} Duel room
@@ -614,19 +615,22 @@ export const Header: React.FC<HeaderProps> = ({
           )}
 
           <p
-            className={`text-xs mt-1.5 truncate max-w-full ${
-              isPractice || isDaily || isDuel || spawnMode === 'blitz' ? 'block' : 'hidden sm:block'
+            className={`text-xs mt-1 truncate max-w-full ${
+              isPractice || isDaily || isDuel || spawnMode === 'blitz' ? 'flex items-center gap-1' : 'hidden sm:block'
             }`}
             style={{ color: 'var(--text-muted)' }}
           >
-            {activeDescription}
+            {isDaily && dailyStreak > 0 && (
+              <Flame size={14} strokeWidth={1.5} className="shrink-0" style={{ color: 'var(--text-muted)' }} />
+            )}
+            <span className="truncate">{activeDescription}</span>
           </p>
         </div>
 
         {/* Score & Best Counters */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <div className="surface-card relative flex flex-col items-end justify-center min-w-[68px] sm:min-w-[96px] px-2.5 sm:px-3 py-1.5 rounded-xl">
-            <span className="text-[11px] font-medium leading-none" style={{ color: 'var(--text-muted)' }}>
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="surface-card relative flex flex-col items-end justify-center min-w-[72px] sm:min-w-[96px] px-3 py-1 rounded-xl">
+            <span className="text-xs font-medium leading-none" style={{ color: 'var(--text-muted)' }}>
               Score
             </span>
             <span
@@ -649,7 +653,7 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
 
           <div
-            className="surface-card relative flex flex-col items-end justify-center min-w-[68px] sm:min-w-[96px] px-2.5 sm:px-3 py-1.5 rounded-xl transition-shadow duration-200"
+            className="surface-card relative flex flex-col items-end justify-center min-w-[72px] sm:min-w-[96px] px-3 py-1 rounded-xl"
             style={
               isNewBest
                 ? {
@@ -662,7 +666,7 @@ export const Header: React.FC<HeaderProps> = ({
             title="Best score for current mode"
           >
             <span
-              className="text-[11px] font-medium leading-none"
+              className="text-xs font-medium leading-none"
               style={{ color: isNewBest ? 'var(--accent)' : 'var(--text-muted)' }}
             >
               Best
@@ -681,17 +685,17 @@ export const Header: React.FC<HeaderProps> = ({
       {isDuel && duel && (
         <div
           data-testid="duel-scoreboard"
-          className="surface-soft-gradient px-3 py-2.5 rounded-xl text-xs space-y-2"
+          className="surface-soft-gradient px-3 py-2 rounded-xl text-xs space-y-2"
         >
           <div className="flex items-center justify-between gap-2">
             <span
-              className="inline-flex items-center gap-1.5 font-semibold"
+              className="inline-flex items-center gap-2 font-semibold"
               style={{ color: 'var(--text-primary)' }}
             >
-              <Swords size={14} strokeWidth={1.7} style={{ color: 'var(--accent)' }} />
+              <Swords size={14} strokeWidth={1.5} style={{ color: 'var(--accent)' }} />
               <span>2-Player Duel · R{duelRoom?.round ?? duel.round ?? 1}</span>
               <span
-                className="font-mono text-[11px] font-medium px-1.5 py-0.5 rounded"
+                className="font-mono text-xs font-medium px-2 py-0.5 rounded-md"
                 style={{
                   backgroundColor: 'var(--surface-raised)',
                   color: 'var(--text-muted)',
@@ -706,11 +710,11 @@ export const Header: React.FC<HeaderProps> = ({
                 <button
                   type="button"
                   onClick={() => void handleCopyDuel()}
-                  className="h-7 px-2 inline-flex items-center gap-1 rounded-md text-[11px] font-medium hover:bg-[var(--surface-raised)] cursor-pointer"
+                  className="h-7 px-2 inline-flex items-center gap-1 rounded-md text-xs font-medium hover:bg-[var(--surface-raised)] cursor-pointer"
                   style={{ color: 'var(--text-secondary)' }}
                   title="Copy Duel invite link"
                 >
-                  {duelCopied ? <Check size={12} /> : <Copy size={12} />}
+                  {duelCopied ? <Check size={14} strokeWidth={1.5} /> : <Copy size={14} strokeWidth={1.5} />}
                   <span>{duelCopied ? 'Copied' : 'Invite'}</span>
                 </button>
               )}
@@ -723,7 +727,7 @@ export const Header: React.FC<HeaderProps> = ({
                   title="Exit Duel Mode"
                   aria-label="Exit Duel Mode"
                 >
-                  <X size={14} />
+                  <X size={14} strokeWidth={1.5} />
                 </button>
               )}
             </div>
@@ -732,10 +736,12 @@ export const Header: React.FC<HeaderProps> = ({
           <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-stretch gap-2">
             {/* Left: You */}
             <div
-              className="surface-card px-2.5 py-2 rounded-lg min-w-0"
+              className="surface-card px-3 py-2 rounded-lg min-w-0"
               style={{
                 borderColor:
-                  oppPlayer && duelDelta > 0 ? 'rgba(22, 163, 74, 0.45)' : undefined,
+                  oppPlayer && duelDelta > 0
+                    ? 'color-mix(in srgb, var(--semantic-positive) 45%, transparent)'
+                    : undefined,
               }}
             >
               <div className="flex items-center justify-between gap-1">
@@ -748,7 +754,7 @@ export const Header: React.FC<HeaderProps> = ({
                 <div className="flex items-center gap-1 shrink-0">
                   {(mePlayer?.wins ?? 0) > 0 && (
                     <span
-                      className="px-1 py-0.5 rounded text-[10px] font-bold slashed-zero-nums"
+                      className="px-1.5 py-0.5 rounded-md text-xs font-semibold slashed-zero-nums"
                       style={{
                         backgroundColor: 'var(--surface-raised)',
                         color: 'var(--accent)',
@@ -758,18 +764,23 @@ export const Header: React.FC<HeaderProps> = ({
                     </span>
                   )}
                   {duelFinished && duelDelta > 0 && (
-                    <Trophy size={12} className="shrink-0 text-amber-500" />
+                    <Trophy
+                      size={14}
+                      strokeWidth={1.5}
+                      className="shrink-0"
+                      style={{ color: 'var(--accent)' }}
+                    />
                   )}
                 </div>
               </div>
               <div
-                className="text-base sm:text-lg font-bold slashed-zero-nums leading-tight mt-0.5"
+                className="text-base sm:text-lg font-semibold slashed-zero-nums leading-tight mt-0.5"
                 style={{ color: 'var(--text-primary)' }}
               >
                 {score.toLocaleString()}
               </div>
               <div
-                className="text-[11px] slashed-zero-nums truncate mt-0.5"
+                className="text-xs slashed-zero-nums truncate mt-0.5"
                 style={{ color: 'var(--text-muted)' }}
               >
                 Tile {duelBiggestTile} · {duelMoves}m ·{' '}
@@ -777,17 +788,17 @@ export const Header: React.FC<HeaderProps> = ({
               </div>
             </div>
 
-            {/* Center: VS + Lead / Status */}
+            {/* Center: Vs + Lead / Status */}
             <div className="flex flex-col items-center justify-center px-1 text-center shrink-0">
               <span
-                className="text-[10px] font-bold uppercase tracking-wider"
+                className="text-xs font-medium"
                 style={{ color: 'var(--text-muted)' }}
               >
-                VS
+                Vs
               </span>
               {!oppPlayer ? (
                 <span
-                  className="mt-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-semibold whitespace-nowrap"
+                  className="mt-1 px-2 py-0.5 rounded-lg text-xs font-medium whitespace-nowrap"
                   style={{
                     backgroundColor: 'var(--surface-raised)',
                     color: 'var(--accent)',
@@ -797,17 +808,17 @@ export const Header: React.FC<HeaderProps> = ({
                 </span>
               ) : duelFinished ? (
                 <span
-                  className="mt-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-semibold whitespace-nowrap"
+                  className="mt-1 px-2 py-0.5 rounded-lg text-xs font-medium whitespace-nowrap"
                   style={{
                     backgroundColor:
                       duelDelta > 0
-                        ? 'rgba(22, 163, 74, 0.14)'
+                        ? 'color-mix(in srgb, var(--semantic-positive) 14%, transparent)'
                         : duelDelta < 0
                           ? 'var(--accent-soft)'
                           : 'var(--surface-raised)',
                     color:
                       duelDelta > 0
-                        ? '#16a34a'
+                        ? 'var(--semantic-positive)'
                         : duelDelta < 0
                           ? 'var(--accent)'
                           : 'var(--text-primary)',
@@ -817,11 +828,11 @@ export const Header: React.FC<HeaderProps> = ({
                 </span>
               ) : (
                 <span
-                  className="mt-0.5 font-semibold slashed-zero-nums whitespace-nowrap text-[11px]"
+                  className="mt-1 font-semibold slashed-zero-nums whitespace-nowrap text-xs"
                   style={{
                     color:
                       duelDelta > 0
-                        ? '#16a34a'
+                        ? 'var(--semantic-positive)'
                         : duelDelta < 0
                           ? 'var(--accent)'
                           : 'var(--text-muted)',
@@ -838,7 +849,7 @@ export const Header: React.FC<HeaderProps> = ({
 
             {/* Right: Opponent */}
             <div
-              className="surface-card px-2.5 py-2 rounded-lg min-w-0 text-right"
+              className="surface-card px-3 py-2 rounded-lg min-w-0 text-right"
               style={{
                 borderColor:
                   oppPlayer && duelDelta < 0 ? 'var(--accent)' : undefined,
@@ -847,11 +858,16 @@ export const Header: React.FC<HeaderProps> = ({
               <div className="flex items-center justify-end gap-1">
                 <div className="flex items-center gap-1 shrink-0">
                   {duelFinished && duelDelta < 0 && (
-                    <Trophy size={12} className="shrink-0 text-amber-500" />
+                    <Trophy
+                      size={14}
+                      strokeWidth={1.5}
+                      className="shrink-0"
+                      style={{ color: 'var(--accent)' }}
+                    />
                   )}
                   {(oppPlayer?.wins ?? 0) > 0 && (
                     <span
-                      className="px-1 py-0.5 rounded text-[10px] font-bold slashed-zero-nums"
+                      className="px-1.5 py-0.5 rounded-md text-xs font-semibold slashed-zero-nums"
                       style={{
                         backgroundColor: 'var(--surface-raised)',
                         color: 'var(--accent)',
@@ -869,13 +885,13 @@ export const Header: React.FC<HeaderProps> = ({
                 </span>
               </div>
               <div
-                className="text-base sm:text-lg font-bold slashed-zero-nums leading-tight mt-0.5"
+                className="text-base sm:text-lg font-semibold slashed-zero-nums leading-tight mt-0.5"
                 style={{ color: oppPlayer ? 'var(--text-primary)' : 'var(--text-muted)' }}
               >
                 {oppPlayer ? oppPlayer.score.toLocaleString() : '—'}
               </div>
               <div
-                className="text-[11px] slashed-zero-nums truncate mt-0.5"
+                className="text-xs slashed-zero-nums truncate mt-0.5"
                 style={{ color: oppIdle ? 'var(--accent)' : 'var(--text-muted)' }}
               >
                 {oppPlayer
@@ -895,14 +911,15 @@ export const Header: React.FC<HeaderProps> = ({
 
           {oppPlayer && (
             <div
-              className="w-full h-1.5 rounded-full overflow-hidden flex"
+              className="w-full h-1 rounded-full overflow-hidden"
               style={{ backgroundColor: 'var(--surface-raised)' }}
             >
               <div
-                className="h-full transition-[width] duration-300"
+                className="w-full h-full origin-left transition-transform duration-300"
                 style={{
-                  width: `${duelSharePct}%`,
-                  backgroundColor: duelDelta >= 0 ? '#16a34a' : 'var(--accent)',
+                  transform: `scaleX(${duelSharePct / 100})`,
+                  backgroundColor:
+                    duelDelta >= 0 ? 'var(--semantic-positive)' : 'var(--accent)',
                 }}
               />
             </div>

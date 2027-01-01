@@ -1,5 +1,5 @@
 import type { ThemeDefinition, ThemeId, TilePalette, TileSwatch } from '../types/settings';
-import { pickAccessibleAccentInk } from './contrast';
+import { pickAccessibleAccentInk, pickReadableInk } from './contrast';
 
 function makePalette(
   tiers: Record<2 | 4 | 8 | 16 | 32 | 64 | 128 | 256 | 512 | 1024, [string, string]> & {
@@ -763,17 +763,26 @@ export function applyThemeToDocument(theme: ThemeDefinition): void {
   root.style.setProperty('--text-primary', theme.textPrimary);
   root.style.setProperty('--board-bg', theme.boardBg);
   root.style.setProperty('--cell-bg', theme.cellBg);
-  root.style.setProperty('--ambient-glow', theme.ambientGlow);
   root.style.setProperty('--accent-from', theme.accentFrom);
   root.style.setProperty('--accent-to', theme.accentTo);
   root.style.setProperty('--celebrate-glow', theme.celebrateGlow);
-  root.style.setProperty(
-    '--accent',
-    pickAccessibleAccentInk(theme.accentFrom, theme.pageBg, theme.isDark)
+  const accessibleAccent = pickAccessibleAccentInk(
+    theme.accentFrom,
+    theme.pageBg,
+    theme.isDark
   );
+  root.style.setProperty('--accent', accessibleAccent);
   root.style.setProperty(
     '--accent-contrast',
-    theme.isDark ? '#0f1115' : '#ffffff'
+    pickReadableInk(accessibleAccent, theme.isDark ? '#0f1115' : '#ffffff', 4.5)
+  );
+  root.style.setProperty(
+    '--semantic-positive',
+    theme.isDark ? '#4cc38a' : '#15803d'
+  );
+  root.style.setProperty(
+    '--semantic-negative',
+    theme.isDark ? '#e5484d' : '#dc2626'
   );
   root.style.setProperty(
     '--surface-card',

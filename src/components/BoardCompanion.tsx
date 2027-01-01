@@ -112,7 +112,7 @@ export const BoardCompanion: React.FC<BoardCompanionProps> = ({
 
   return (
     <div
-      className="board-companion relative z-20 w-full px-1 -mb-[10px] flex items-end gap-2 pointer-events-none"
+      className="board-companion relative z-20 w-full px-1 -mb-2 flex items-end gap-2 pointer-events-none"
       data-testid="board-companion"
       data-companion-id={character.id}
       data-companion-mood={effectiveMood}
@@ -124,7 +124,7 @@ export const BoardCompanion: React.FC<BoardCompanionProps> = ({
             type="button"
             onClick={handlePatPet}
             aria-label={`Pet ${character.name} (${character.species})`}
-            title={`${character.name} (${character.species} · ${character.trait}) — Click to pet!`}
+            title={`${character.name} (${character.species} · ${character.trait}) — Click to pet`}
             className={`pointer-events-auto relative flex items-end justify-center overflow-visible cursor-pointer bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-2 rounded-lg transition-transform ${
               animationsEnabled && (patBounce || effectiveMood === 'milestone')
                 ? 'pet-pat-hop'
@@ -140,7 +140,7 @@ export const BoardCompanion: React.FC<BoardCompanionProps> = ({
               height={68}
               animate={animationsEnabled}
               pose={effectiveMood}
-              className="w-[74px] h-[60px] sm:w-[88px] sm:h-[71px]"
+              className="w-[72px] h-[60px] sm:w-[84px] sm:h-[68px]"
             />
           </button>
         </div>
@@ -148,39 +148,39 @@ export const BoardCompanion: React.FC<BoardCompanionProps> = ({
 
       {/* Speech bubble cleanly beside the walking track */}
       <div
-        className="pointer-events-auto relative flex-1 min-w-0 mb-3 px-3 py-1.5 rounded-xl border transition-colors"
+        className="pointer-events-auto relative flex-1 min-w-0 mb-3 px-3 py-2 rounded-xl border transition-colors"
         style={{
           backgroundColor: 'var(--surface-card)',
           borderColor:
             effectiveMood === 'milestone' || effectiveMood === 'good' || effectiveMood === 'pat'
-              ? 'var(--accent)'
+              ? 'color-mix(in srgb, var(--accent) 45%, var(--border-hairline))'
               : 'var(--border-hairline)',
           boxShadow: 'var(--card-shadow)',
         }}
       >
         <span
           aria-hidden="true"
-          className="absolute -left-[6px] bottom-2.5 w-2.5 h-2.5 rotate-45 border-l border-b"
+          className="absolute -left-[5px] bottom-3 w-2 h-2 rotate-45 border-l border-b"
           style={{
             backgroundColor: 'var(--surface-card)',
             borderColor:
               effectiveMood === 'milestone' || effectiveMood === 'good' || effectiveMood === 'pat'
-                ? 'var(--accent)'
+                ? 'color-mix(in srgb, var(--accent) 45%, var(--border-hairline))'
                 : 'var(--border-hairline)',
           }}
         />
 
         <div className="min-w-0">
-          <div className="flex items-center gap-1.5 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
             <span
-              className="text-xs font-bold leading-tight shrink-0"
+              className="text-xs font-semibold leading-tight shrink-0"
               style={{ color: 'var(--text-primary)' }}
             >
               {character.name}
             </span>
             {badge && (
               <span
-                className="px-1.5 py-0.5 rounded-full text-[11px] font-semibold leading-none shrink-0"
+                className="px-2 py-0.5 rounded-lg text-xs font-medium leading-none shrink-0"
                 style={{
                   color: badge.color,
                   backgroundColor: badge.bg,

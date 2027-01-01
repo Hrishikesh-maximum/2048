@@ -107,8 +107,8 @@ export const TileView: React.FC<TileViewProps> = React.memo(
 
     const targetingClasses = isTargeting
       ? isSwapSelected
-        ? 'cursor-pointer ring-2 ring-[var(--accent)] scale-[0.95]'
-        : 'cursor-pointer hover:ring-2 hover:ring-[var(--accent)]/60 hover:scale-[0.94] animate-tile-collapse'
+        ? 'cursor-pointer ring-2 ring-[var(--accent)]'
+        : 'cursor-pointer hover:ring-2 hover:ring-[var(--accent)]/70'
       : '';
 
     const frozenStyle = tile.frozen
@@ -192,7 +192,7 @@ export const TileView: React.FC<TileViewProps> = React.memo(
                 gridSize === 6 ? 'w-3.5 h-3.5 sm:w-4 sm:h-4' : 'w-4 h-4'
               } rounded-sm bg-sky-600 text-white flex items-center justify-center`}
             >
-              <Snowflake size={gridSize === 6 ? 9 : 10} strokeWidth={1.75} />
+              <Snowflake size={gridSize === 6 ? 10 : 12} strokeWidth={1.5} />
             </span>
           )}
 

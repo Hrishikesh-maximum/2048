@@ -14,10 +14,12 @@
     --text-muted: #786d62;
     --board-bg: #bbada0;
     --cell-bg: rgba(205, 193, 180, 0.65);
-    --ambient-glow: rgba(251, 191, 36, 0.14);
     --accent: #b45309;
+    --accent-contrast: #ffffff;
     --accent-from: #f59e0b;
     --accent-to: #f97316;
+    --semantic-positive: #15803d;
+    --semantic-negative: #dc2626;
     --celebrate-glow: rgba(237, 194, 46, 0.75);
     --card-shadow: 0 2px 10px -2px color-mix(in srgb, var(--accent-from) 10%, rgba(51, 44, 38, 0.08));
     --modal-shadow: 0 18px 42px -10px color-mix(in srgb, var(--accent-from) 16%, rgba(51, 44, 38, 0.18));
@@ -44,10 +46,12 @@
     --text-muted: color-mix(in srgb, var(--text-primary) 70%, var(--bg-page));
     --board-bg: #1e293b;
     --cell-bg: rgba(51, 65, 85, 0.45);
-    --ambient-glow: rgba(245, 158, 11, 0.1);
     --accent: #f59e0b;
+    --accent-contrast: #0f1115;
     --accent-from: #f59e0b;
     --accent-to: #ea580c;
+    --semantic-positive: #4cc38a;
+    --semantic-negative: #e5484d;
     --celebrate-glow: rgba(251, 191, 36, 0.85);
     --card-shadow: 0 2px 10px -2px rgba(2, 6, 23, 0.45);
     --modal-shadow: 0 20px 48px -10px color-mix(in srgb, var(--accent-from) 10%, rgba(2, 6, 23, 0.72));
@@ -73,10 +77,12 @@
       --text-muted: color-mix(in srgb, var(--text-primary) 70%, var(--bg-page));
       --board-bg: #1e293b;
       --cell-bg: rgba(51, 65, 85, 0.45);
-      --ambient-glow: rgba(245, 158, 11, 0.1);
       --accent: #f59e0b;
+      --accent-contrast: #0f1115;
       --accent-from: #f59e0b;
       --accent-to: #ea580c;
+      --semantic-positive: #4cc38a;
+      --semantic-negative: #e5484d;
       --celebrate-glow: rgba(251, 191, 36, 0.85);
       --card-shadow: 0 2px 10px -2px rgba(2, 6, 23, 0.45);
       --modal-shadow: 0 20px 48px -10px color-mix(in srgb, var(--accent-from) 10%, rgba(2, 6, 23, 0.72));
@@ -176,12 +182,13 @@ html {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    padding: 1px 6px;
-    border-radius: 5px;
+    min-height: 20px;
+    padding: 0 8px;
+    border-radius: 4px;
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 500;
-    line-height: 1.4;
+    line-height: 16px;
     font-variant-numeric: tabular-nums slashed-zero;
     font-feature-settings: "tnum" 1, "zero" 1;
     background-color: var(--surface-card);
@@ -253,16 +260,6 @@ html {
   }
   100% {
     transform: translate3d(var(--tile-to-x), var(--tile-to-y), 0) scale(1);
-  }
-}
-
-@keyframes tile-collapse-pulse {
-  0%,
-  100% {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(0.91);
   }
 }
 
@@ -342,10 +339,6 @@ html {
   animation: tile-slide-merge calc(var(--tile-slide-duration, 150ms) + 80ms) var(--ease-ui) both;
 }
 
-.animate-tile-collapse {
-  animation: tile-collapse-pulse 700ms var(--ease-ui) infinite;
-}
-
 .animate-score-float {
   animation: score-float 700ms var(--ease-ui) forwards;
 }
@@ -384,25 +377,6 @@ html {
   transition-property: transform;
   transition-duration: var(--tile-slide-duration, 150ms);
   transition-timing-function: var(--ease-ui);
-}
-
-/* Tactile micro-animated icons */
-@media (hover: hover) {
-  .icon-btn-group:hover .icon-spin {
-    transform: rotate(35deg);
-  }
-  .icon-btn-group:hover .icon-nudge-left {
-    transform: translateX(-2px) rotate(-14deg);
-  }
-  .icon-btn-group:hover .icon-pop {
-    transform: scale(1.14) translateY(-1px);
-  }
-}
-
-.icon-spin,
-.icon-nudge-left,
-.icon-pop {
-  transition: transform 180ms var(--ease-ui);
 }
 
 .collapsible-grid {
@@ -457,19 +431,19 @@ html {
 .board-stage {
   width: 100%;
   margin-inline: auto;
-  max-width: min(100%, 500px, calc(100dvh - 205px));
+  max-width: min(100%, 500px, calc(100dvh - 244px));
 }
 
 .board-stage-with-companion {
-  max-width: min(100%, 500px, calc(100dvh - 266px));
+  max-width: min(100%, 500px, calc(100dvh - 320px));
 }
 
 .board-stage-with-dpad {
-  max-width: min(100%, 500px, calc(100dvh - 285px));
+  max-width: min(100%, 500px, calc(100dvh - 320px));
 }
 
 .board-stage-with-dpad.board-stage-with-companion {
-  max-width: min(100%, 500px, calc(100dvh - 346px));
+  max-width: min(100%, 500px, calc(100dvh - 384px));
 }
 
 @media (orientation: landscape) and (max-height: 540px) {
@@ -515,7 +489,7 @@ html {
   }
 
   .board-stage-with-companion .board-tray-shell {
-    width: min(46vw, 500px, calc(100dvh - 166px));
+    width: min(46vw, 500px, calc(100dvh - 168px));
   }
 
   .board-stage-with-dpad {
@@ -530,7 +504,7 @@ html {
   }
 
   .board-stage-with-dpad.board-stage-with-companion .board-tray-shell {
-    width: min(38vw, 500px, calc(100dvh - 166px));
+    width: min(38vw, 500px, calc(100dvh - 168px));
   }
 
   .board-stage-with-dpad .board-dpad {
