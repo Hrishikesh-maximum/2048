@@ -81,21 +81,23 @@ export const ToastDock: React.FC<ToastDockProps> = ({
 
     {swUpdateReady && onApplySwUpdate && (
       <div
+        role="status"
+        aria-live="polite"
         className="surface-card pointer-events-auto flex items-center gap-2 pl-3 pr-1.5 py-2 rounded-2xl max-w-xs w-full sm:w-auto animate-modal-card text-xs font-medium"
         style={{ color: 'var(--text-primary)', boxShadow: 'var(--shadow-colored)' }}
       >
         <RefreshCw size={14} strokeWidth={1.6} className="shrink-0" style={{ color: 'var(--accent)' }} />
-        <span className="flex-1 min-w-0">Update available</span>
+        <span className="flex-1 min-w-0">New update ready</span>
         <button
           type="button"
           onClick={onApplySwUpdate}
-          className="h-8 px-2.5 rounded-lg text-xs font-medium whitespace-nowrap cursor-pointer hover:opacity-90"
+          className="min-h-11 sm:min-h-0 sm:h-8 px-2.5 rounded-lg text-xs font-medium whitespace-nowrap cursor-pointer hover:opacity-90"
           style={{
             backgroundColor: 'var(--text-primary)',
             color: 'var(--bg-page)',
           }}
         >
-          Reload
+          Refresh
         </button>
         {onDismissSwUpdate && (
           <button

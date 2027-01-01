@@ -40,10 +40,12 @@ interface HeaderProps {
   duelPlayerName?: string;
   duelMoves?: number;
   duelBiggestTile?: number;
+  isPractice?: boolean;
   showScorePopups?: boolean;
   onModeMenuOpenChange?: (isOpen: boolean) => void;
   onChangeGridSize: (size: GridSize) => void;
   onChangeSpawnMode: (mode: SpawnMode) => void;
+  onStartPracticeDrill?: (id: 'corner-1024' | 'escape-tight' | 'fibonacci-987') => void;
   onToggleDaily: () => void;
   onChallengeFriend: () => void;
   onQuickMatch?: () => void;
@@ -80,6 +82,12 @@ const MODE_OPTIONS: Array<{
   { id: 'maze', label: 'Maze', hint: 'Stone wall blocks', preview: '🧱', Icon: BrickWall },
 ];
 
+const PRACTICE_DRILLS = [
+  ['corner-1024', 'Corner 1024'],
+  ['escape-tight', 'Escape Tight'],
+  ['fibonacci-987', 'Fib 987'],
+] as const;
+
 export const Header: React.FC<HeaderProps> = ({
   score,
   bestScore,
@@ -95,10 +103,12 @@ export const Header: React.FC<HeaderProps> = ({
   duelPlayerName,
   duelMoves = 0,
   duelBiggestTile = 2,
+  isPractice = false,
   showScorePopups = true,
   onModeMenuOpenChange,
   onChangeGridSize,
   onChangeSpawnMode,
+  onStartPracticeDrill,
   onToggleDaily,
   onChallengeFriend,
   onQuickMatch,
@@ -214,13 +224,17 @@ export const Header: React.FC<HeaderProps> = ({
     oppPlayer && !oppPlayer.finished && !oppPlayer.left && nowMs - oppPlayer.lastSeen > 15_000
   );
 
-  const modeLabel = isDaily
+  const modeLabel = isPractice
+    ? 'Practice'
+    : isDaily
     ? `Daily ${dailyDate.slice(5)}`
     : isDuel
     ? `Duel R${duelRoom?.round ?? duel?.round ?? 1}`
     : MODE_OPTIONS.find((m) => m.id === spawnMode)?.label ?? 'Modern';
 
-  const activeDescription = isDaily
+  const activeDescription = isPractice
+    ? `Practice drill · Unranked (${MODE_OPTIONS.find((m) => m.id === spawnMode)?.label ?? 'Modern'})`
+    : isDaily
     ? `${dailyStreak && dailyStreak > 0 ? `🔥 ${dailyStreak}d streak · ` : ''}Seed ${dailyDate} · Resets in ${formatUtcResetCountdown(nowMs)}`
     : isDuel && duel
     ? `Round ${duelRoom?.round ?? duel.round ?? 1} · Seed ${duel.seed}${duel.challengerName ? ` vs ${duel.challengerName}` : ''}`
@@ -373,7 +387,7 @@ export const Header: React.FC<HeaderProps> = ({
                   </div>
                   <div className="grid grid-cols-2 gap-1.5">
                     {MODE_OPTIONS.map(({ id, label, hint, preview, Icon }) => {
-                      const active = !isDaily && !isDuel && spawnMode === id;
+                      const active = !isPractice && !isDaily && !isDuel && spawnMode === id;
                       return (
                         <button
                           key={id}
@@ -483,6 +497,35 @@ export const Header: React.FC<HeaderProps> = ({
                     </button>
                   </div>
 
+                  {onStartPracticeDrill && (
+                    <div className="mt-2.5 pt-2.5" style={{ borderTop: '1px solid var(--border-hairline)' }}>
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+                          Practice drills
+                        </span>
+                        <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                          Unranked
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {PRACTICE_DRILLS.map(([id, label]) => (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={() => {
+                              onStartPracticeDrill(id);
+                              closeModeMenu(true);
+                            }}
+                            className="surface-subtle px-2 py-2 sm:py-1.5 rounded-xl text-[11px] font-semibold text-center truncate transition-colors duration-150 cursor-pointer hover:bg-[var(--surface-raised)]"
+                            style={{ color: 'var(--text-primary)' }}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   {/* Separate Seeded Multiplayer Duel Action */}
                   <div className="mt-3 pt-2.5" style={{ borderTop: '1px solid var(--border-hairline)' }}>
                     <button
@@ -572,7 +615,7 @@ export const Header: React.FC<HeaderProps> = ({
 
           <p
             className={`text-xs mt-1.5 truncate max-w-full ${
-              isDaily || isDuel || spawnMode === 'blitz' ? 'block' : 'hidden sm:block'
+              isPractice || isDaily || isDuel || spawnMode === 'blitz' ? 'block' : 'hidden sm:block'
             }`}
             style={{ color: 'var(--text-muted)' }}
           >

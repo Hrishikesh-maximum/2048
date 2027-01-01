@@ -16,6 +16,7 @@ import {
 import type {
   BestReplayRecord,
   DuelChallenge,
+  GameState,
   GridSize,
   SpawnMode,
   UnlockedAchievementsMap,
@@ -36,8 +37,6 @@ import {
   maybeSaveBestReplay,
 } from './utils/backup';
 import { buildDuelShareUrl, generateDuelSeed } from './utils/duel';
-import { parseOAuthQueryError } from './utils/oauthErrors';
-import { copyShareSummary } from './utils/share';
 import { Header } from './components/Header';
 import { Controls } from './components/Controls';
 import { Board } from './components/Board';
@@ -52,6 +51,12 @@ import {
 import { ToastDock } from './components/ToastDock';
 import { SuspenseFallback } from './components/SuspenseOverlays';
 import { ChunkErrorBoundary } from './components/ErrorBoundary';
+
+type PracticeDrillIdLocal = 'corner-1024' | 'escape-tight' | 'fibonacci-987';
+type UseGameWithPractice = ReturnType<typeof useGame> & {
+  gameState: GameState & { isPractice?: boolean };
+  startPracticeDrill?: (drillId: PracticeDrillIdLocal) => Promise<void>;
+};
 
 const SettingsPage = lazy(() =>
   import('./components/SettingsPage').then((m) => ({ default: m.SettingsPage }))
@@ -72,10 +77,11 @@ export const App: React.FC = () => {
     resetSettings,
   } = useSettings();
 
-  const [oauthLoginError, setOauthLoginError] = useState<string | null>(() =>
-    typeof window === 'undefined' ? null : parseOAuthQueryError(window.location.search)
+  const [oauthLoginError, setOauthLoginError] = useState<string | null>(null);
+  const [isLoginOpen, setIsLoginOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).has('authError')
   );
-  const [isLoginOpen, setIsLoginOpen] = useState<boolean>(() => Boolean(oauthLoginError));
   const [isMobileRailOpen, setIsMobileRailOpen] = useState(false);
 
   const [unlockedAchievements, setUnlockedAchievements] = useState<UnlockedAchievementsMap>(() =>
@@ -194,6 +200,7 @@ export const App: React.FC = () => {
     clearLocalSavedData,
     changeGridSize,
     changeSpawnMode,
+    startPracticeDrill,
     toggleDailyChallenge,
     startDuel,
     exitDuel,
@@ -226,14 +233,17 @@ export const App: React.FC = () => {
     onAchievementCheck: handleAchievementCheck,
     onBestReplayCandidate: handleBestReplayCandidate,
     onMoveCommitted: handleMoveCommitted,
-  });
+  }) as UseGameWithPractice;
 
-  const companionGameKey = `${playMode}:${playMode === 'daily' ? dailyDate : ''}:${duel?.roundSeed || duel?.seed || ''}:${gridSize}:${spawnMode}`;
+  const isPractice = Boolean(gameState.isPractice);
+
+  const companionGameKey = `${playMode}:${playMode === 'daily' ? dailyDate : ''}:${duel?.roundSeed || duel?.seed || ''}:${duel?.round ?? ''}:${gridSize}:${spawnMode}${isPractice ? ':practice' : ''}`;
 
   const activeLeaderboardMode: LeaderboardMode =
     playMode === 'daily' ? 'daily' : spawnMode;
 
-  const supportsCloudLeaderboard = playMode === 'daily' || playMode === 'standard';
+  const supportsCloudLeaderboard =
+    !isPractice && (playMode === 'daily' || playMode === 'standard');
 
   const leaderboardGridSize: GridSize = playMode === 'daily' ? 4 : gridSize;
 
@@ -378,6 +388,34 @@ export const App: React.FC = () => {
     playMode === 'duel' && duelRoom
       ? duelRoom.players.find((p) => p.id !== duelPlayerId) ?? null
       : null;
+  const duelRoundsAligned =
+    !duelRoom?.round || !duel?.round || duelRoom.round === duel.round;
+  const duelActiveKey =
+    playMode === 'duel' && duel
+      ? `${duel.seed}:${duelRoom?.round ?? duel.round ?? 1}`
+      : '';
+  const duelOppMilestoneRef = useRef<{ key: string; peak: number }>({ key: '', peak: 0 });
+
+  useEffect(() => {
+    if (!duelActiveKey) {
+      duelOppMilestoneRef.current = { key: '', peak: 0 };
+      return;
+    }
+    if (duelOppMilestoneRef.current.key !== duelActiveKey) {
+      duelOppMilestoneRef.current = { key: duelActiveKey, peak: 0 };
+    }
+    if (!duelOppPlayer || !duelRoundsAligned || isDuelWaiting || duelRoomError) return;
+    const tier = duelOppPlayer.biggestTile;
+    if (tier < 128) {
+      duelOppMilestoneRef.current.peak = 0;
+      return;
+    }
+    if (tier > duelOppMilestoneRef.current.peak) {
+      duelOppMilestoneRef.current.peak = tier;
+      showDuelToast(`${duelOppPlayer.name} just forged ${tier}!`);
+    }
+  }, [duelActiveKey, duelOppPlayer, duelRoundsAligned, isDuelWaiting, duelRoomError, showDuelToast]);
+
   const duelScoreDelta =
     playMode === 'duel' && duelOppPlayer ? gameState.score - duelOppPlayer.score : null;
   const isDuelWon = Boolean(
@@ -398,6 +436,7 @@ export const App: React.FC = () => {
     blitzSeconds: gameState.timer,
     isGameOver: gameState.isGameOver,
     duelScoreDelta,
+    duelOppBiggestTile: duelRoundsAligned ? duelOppPlayer?.biggestTile : undefined,
     isDuelWon,
   });
 
@@ -422,12 +461,16 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.location.search) return;
-    const params = new URLSearchParams(window.location.search);
+    const rawSearch = window.location.search;
+    const params = new URLSearchParams(rawSearch);
     if (!params.has('authError')) return;
     params.delete('authError');
     const cleanQuery = params.toString();
     const nextUrl = `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ''}${window.location.hash}`;
     window.history.replaceState({}, '', nextUrl);
+    void import('./utils/oauthErrors').then(({ parseOAuthQueryError }) => {
+      setOauthLoginError(parseOAuthQueryError(rawSearch));
+    });
   }, []);
 
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
@@ -547,6 +590,7 @@ export const App: React.FC = () => {
       ...duel,
       challengerName: user?.displayName || duel.challengerName,
     });
+    const { copyShareSummary } = await import('./utils/share');
     const ok = await copyShareSummary(url);
     showDuelToast(
       ok
@@ -590,6 +634,7 @@ export const App: React.FC = () => {
       startDuel(activeDuel);
     }
 
+    const { copyShareSummary } = await import('./utils/share');
     const ok = await copyShareSummary(url);
     showDuelToast(
       ok
@@ -874,6 +919,7 @@ export const App: React.FC = () => {
             duelPlayerName={duelYourName}
             duelMoves={gameState.moves}
             duelBiggestTile={biggestTile}
+            isPractice={isPractice}
             showScorePopups={settings.showScorePopups}
             onModeMenuOpenChange={(open) => {
               setIsModeMenuOpen(open);
@@ -884,6 +930,7 @@ export const App: React.FC = () => {
             }}
             onChangeGridSize={changeGridSize}
             onChangeSpawnMode={changeSpawnMode}
+            onStartPracticeDrill={startPracticeDrill}
             onToggleDaily={toggleDailyChallenge}
             onChallengeFriend={handleChallengeFriend}
             onQuickMatch={handleQuickMatch}
@@ -1123,7 +1170,7 @@ export const App: React.FC = () => {
                   mode={activeLeaderboardMode}
                   offline={dbOffline}
                   isLocalOnlyMode={!supportsCloudLeaderboard}
-                  activeModeLabel={playMode === 'duel' ? 'Duel' : undefined}
+                  activeModeLabel={isPractice ? 'Practice' : playMode === 'duel' ? 'Duel' : undefined}
                   onOpenLeaderboard={() => {
                     setIsMobileRailOpen(false);
                     setActiveModal('leaderboard');

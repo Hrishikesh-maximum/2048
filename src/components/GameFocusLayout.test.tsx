@@ -66,6 +66,8 @@ describe('Game-Focused Header, Controls & Menu Accessibility', () => {
     vi.doUnmock('../utils/api');
     vi.doUnmock('./LeaderboardModal');
     vi.doUnmock('../utils/replayAndAnalysis');
+    vi.doUnmock('../hooks/useGame');
+    vi.doUnmock('../hooks/useDuelRoom');
     vi.unstubAllGlobals();
     vi.resetModules();
   });
@@ -1487,5 +1489,287 @@ describe('Game-Focused Header, Controls & Menu Accessibility', () => {
     expect(
       companionEl?.querySelector('button[aria-label="Close Barnaby companion"]')
     ).toBeNull();
+  });
+
+  it('renders Practice Drill launcher in Header & App and keeps Practice runs off cloud leaderboards', async () => {
+    const onStartPracticeDrill = vi.fn();
+
+    act(() => {
+      root!.render(
+        <Header
+          score={1200}
+          bestScore={4096}
+          scorePopups={[]}
+          gridSize={4}
+          spawnMode="progressive"
+          playMode="standard"
+          dailyDate="2026-12-21"
+          duel={null}
+          isPractice={true}
+          onChangeGridSize={() => undefined}
+          onChangeSpawnMode={() => undefined}
+          onStartPracticeDrill={onStartPracticeDrill}
+          onToggleDaily={() => undefined}
+          onChallengeFriend={() => undefined}
+        />
+      );
+    });
+
+    const trigger = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Choose board size and game mode"]'
+    )!;
+    expect(trigger.textContent).toContain('Practice');
+    expect(container.textContent).toContain('Practice drill');
+
+    act(() => {
+      trigger.click();
+    });
+    const dialog = container.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('Practice drills');
+    expect(dialog.textContent).toContain('Corner 1024');
+    expect(dialog.textContent).toContain('Escape Tight');
+    expect(dialog.textContent).toContain('Fib 987');
+
+    const cornerBtn = Array.from(dialog.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+      b.textContent?.includes('Corner 1024')
+    )!;
+    act(() => {
+      cornerBtn.click();
+    });
+    expect(onStartPracticeDrill).toHaveBeenCalledWith('corner-1024');
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+
+    // Wire through App: launching a practice drill invokes startPracticeDrill and disables cloud score sync
+    vi.useFakeTimers();
+    try {
+      const submitHighscore = vi.fn().mockResolvedValue({ ok: true });
+      const startPracticeDrillMock = vi.fn().mockResolvedValue(undefined);
+      const React = await import('react');
+
+      vi.doMock('../utils/api', () => ({
+        fetchSession: vi.fn().mockResolvedValue({
+          ok: true,
+          user: { id: 7, email: 'pro@example.com', displayName: 'Pro', authProvider: 'local' },
+          oauthProviders: { google: false },
+        }),
+        loginWithGmail: vi.fn(),
+        logoutSession: vi.fn().mockResolvedValue(undefined),
+        fetchLeaderboard: vi.fn().mockResolvedValue({ ok: true, leaderboard: [] }),
+        submitHighscore,
+        fetchPlayerStats: vi.fn().mockResolvedValue({ ok: true, stats: {} }),
+        syncPlayerStats: vi.fn().mockResolvedValue({ ok: true }),
+        fetchCloudProfile: vi.fn().mockResolvedValue({ ok: true, profile: null }),
+        syncCloudProfile: vi.fn().mockResolvedValue({ ok: true }),
+      }));
+
+      vi.doMock('../hooks/useGame', async () => {
+        const actual = await vi.importActual<typeof import('../hooks/useGame')>('../hooks/useGame');
+        return {
+          ...actual,
+          useGame: (opts: Parameters<typeof actual.useGame>[0]) => {
+            const base = actual.useGame(opts);
+            const [practiceActive, setPracticeActive] = React.useState(false);
+            return {
+              ...base,
+              gameState: practiceActive
+                ? { ...base.gameState, isPractice: true, score: 640, moves: 12 }
+                : base.gameState,
+              startPracticeDrill: async (id: 'corner-1024' | 'escape-tight' | 'fibonacci-987') => {
+                setPracticeActive(true);
+                await startPracticeDrillMock(id);
+              },
+            };
+          },
+        };
+      });
+
+      const { default: App } = await import('../App');
+      await act(async () => {
+        root!.render(<App />);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      const appModeTrigger = container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Choose board size and game mode"]'
+      )!;
+      act(() => {
+        appModeTrigger.click();
+      });
+      const fibBtn = Array.from(
+        container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')
+      ).find((b) => b.textContent?.includes('Fib 987'))!;
+      await act(async () => {
+        fibBtn.click();
+        await Promise.resolve();
+      });
+
+      expect(startPracticeDrillMock).toHaveBeenCalledWith('fibonacci-987');
+      expect(container.textContent).toContain('Practice drill');
+      expect(container.textContent).toContain('Practice runs stay private');
+
+      await act(async () => {
+        vi.advanceTimersByTime(1000);
+        await Promise.resolve();
+      });
+      expect(submitHighscore).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows accessible PWA update toast on game2048:sw-update and posts SKIP_WAITING on Refresh or dismisses cleanly', async () => {
+    vi.doMock('../utils/api', () => ({
+      fetchSession: vi.fn().mockResolvedValue({ ok: true, user: null }),
+      loginWithGmail: vi.fn(),
+      logoutSession: vi.fn().mockResolvedValue(undefined),
+      fetchLeaderboard: vi.fn().mockResolvedValue({ ok: true, leaderboard: [] }),
+      submitHighscore: vi.fn().mockResolvedValue({ ok: true }),
+      fetchPlayerStats: vi.fn().mockResolvedValue({ ok: false }),
+      syncPlayerStats: vi.fn().mockResolvedValue({ ok: true }),
+      fetchCloudProfile: vi.fn().mockResolvedValue({ ok: false }),
+      syncCloudProfile: vi.fn().mockResolvedValue({ ok: true }),
+    }));
+
+    const { default: App } = await import('../App');
+    await act(async () => {
+      root!.render(<App />);
+      await Promise.resolve();
+    });
+
+    const postMessage = vi.fn();
+    const mockWorker = { postMessage } as unknown as ServiceWorker;
+
+    const findSwToast = () =>
+      Array.from(container.querySelectorAll<HTMLElement>('[role="status"]')).find((el) =>
+        el.textContent?.includes('New update ready')
+      ) ?? null;
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent('game2048:sw-update', { detail: mockWorker }));
+    });
+
+    const statusToast = findSwToast();
+    expect(statusToast).not.toBeNull();
+    expect(statusToast?.textContent).toContain('New update ready');
+    const refreshBtn = Array.from(statusToast!.querySelectorAll<HTMLButtonElement>('button')).find(
+      (b) => b.textContent === 'Refresh'
+    )!;
+    expect(refreshBtn).toBeTruthy();
+
+    act(() => {
+      refreshBtn.click();
+    });
+    expect(postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
+    expect(findSwToast()).toBeNull();
+
+    // Dispatch again and dismiss without triggering SKIP_WAITING
+    const postMessage2 = vi.fn();
+    const mockWorker2 = { postMessage: postMessage2 } as unknown as ServiceWorker;
+    act(() => {
+      window.dispatchEvent(new CustomEvent('game2048:sw-update', { detail: mockWorker2 }));
+    });
+    const statusToast2 = findSwToast();
+    expect(statusToast2).not.toBeNull();
+    const dismissBtn = statusToast2!.querySelector<HTMLButtonElement>(
+      'button[aria-label="Dismiss notification"]'
+    )!;
+    expect(dismissBtn).not.toBeNull();
+    act(() => {
+      dismissBtn.click();
+    });
+    expect(postMessage2).not.toHaveBeenCalled();
+    expect(findSwToast()).toBeNull();
+  });
+
+  it('triggers Duel opponent milestone toast on >=128 progression and resets across rounds in App', async () => {
+    let mockOppTile = 64;
+    let mockRound = 1;
+
+    vi.doMock('../utils/api', () => ({
+      fetchSession: vi.fn().mockResolvedValue({ ok: true, user: null }),
+      loginWithGmail: vi.fn(),
+      logoutSession: vi.fn().mockResolvedValue(undefined),
+      fetchLeaderboard: vi.fn().mockResolvedValue({ ok: true, leaderboard: [] }),
+      submitHighscore: vi.fn().mockResolvedValue({ ok: true }),
+      fetchPlayerStats: vi.fn().mockResolvedValue({ ok: false }),
+      syncPlayerStats: vi.fn().mockResolvedValue({ ok: true }),
+      fetchCloudProfile: vi.fn().mockResolvedValue({ ok: false }),
+      syncCloudProfile: vi.fn().mockResolvedValue({ ok: true }),
+    }));
+
+    vi.doMock('../hooks/useDuelRoom', () => ({
+      useDuelRoom: () => ({
+        duelPlayerId: 'p1',
+        duelRoom: {
+          seed: 'NOVA-1234',
+          round: mockRound,
+          roundSeed: mockRound === 1 ? 'NOVA-1234' : 'NOVA-1234-R2',
+          gridSize: 4,
+          spawnMode: 'progressive',
+          status: 'active',
+          createdAt: 1,
+          updatedAt: 1,
+          players: [
+            {
+              id: 'p1',
+              name: 'You',
+              score: 500,
+              biggestTile: 64,
+              moves: 10,
+              finished: false,
+              lastSeen: Date.now(),
+            },
+            {
+              id: 'p2',
+              name: 'Rival',
+              score: 620,
+              biggestTile: mockOppTile,
+              moves: 12,
+              finished: false,
+              lastSeen: Date.now(),
+            },
+          ],
+        },
+        isDuelWaiting: false,
+        duelRoomError: null,
+        mePlayer: null,
+        opponentPlayer: null,
+        leaveActiveDuelRoom: vi.fn().mockResolvedValue(undefined),
+        triggerDuelRematch: vi.fn().mockResolvedValue(true),
+        findQuickMatch: vi.fn().mockResolvedValue(null),
+      }),
+    }));
+
+    window.history.replaceState({}, '', '/?seed=NOVA-1234&grid=4&mode=progressive');
+    try {
+      const { default: App } = await import('../App');
+      await act(async () => {
+        root!.render(<App />);
+        await Promise.resolve();
+      });
+      expect(container.textContent).not.toContain('Rival just forged');
+
+      mockOppTile = 128;
+      await act(async () => {
+        root!.render(<App />);
+      });
+      expect(container.textContent).toContain('Rival just forged 128!');
+
+      // Round 2 resets tracking so 128 triggers again cleanly
+      mockRound = 2;
+      mockOppTile = 2;
+      await act(async () => {
+        root!.render(<App />);
+      });
+      mockOppTile = 128;
+      await act(async () => {
+        root!.render(<App />);
+      });
+      expect(container.textContent).toContain('Rival just forged 128!');
+    } finally {
+      window.history.replaceState({}, '', '/');
+    }
   });
 });

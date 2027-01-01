@@ -557,6 +557,7 @@ export type ContextReactionEvent =
   | { kind: 'blitz-crunch'; secondsLeft: number }
   | { kind: 'combo-fever'; comboStreak: number }
   | { kind: 'duel-overtake'; ahead: boolean }
+  | { kind: 'duel-milestone'; tileValue: number }
   | { kind: 'duel-finish'; won: boolean }
   | { kind: 'game-over'; biggestTile: number };
 
@@ -584,6 +585,11 @@ export function buildContextReaction(
       return event.ahead
         ? { mood: 'good', message: `Lead flipped! Ahead now — hold your corner.` }
         : { mood: 'bad', message: `Rival just surged ahead — chase a big merge!` };
+    case 'duel-milestone':
+      return {
+        mood: 'bad',
+        message: `Rival just forged ${event.tileValue} — stay sharp!`,
+      };
     case 'duel-finish':
       return event.won
         ? { mood: 'milestone', message: `Duel victory locked in! Ready for the next round.` }

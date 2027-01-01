@@ -43,6 +43,7 @@ interface UseBoardCompanionOptions {
   blitzSeconds?: number;
   isGameOver?: boolean;
   duelScoreDelta?: number | null;
+  duelOppBiggestTile?: number;
   isDuelWon?: boolean;
 }
 
@@ -72,6 +73,7 @@ export function useBoardCompanion({
   blitzSeconds = 0,
   isGameOver = false,
   duelScoreDelta = null,
+  duelOppBiggestTile,
   isDuelWon = false,
 }: UseBoardCompanionOptions) {
   const [scopedReaction, setScopedReaction] = useState<ScopedReaction | null>(null);
@@ -107,6 +109,10 @@ export function useBoardCompanion({
   const blitzWarnedRef = useRef<boolean>(false);
   const gameOverNotifiedRef = useRef<boolean>(false);
   const prevDuelAheadRef = useRef<boolean | null>(null);
+  const prevDuelOppRef = useRef<{ gameKey: string; peak: number }>({
+    gameKey,
+    peak: duelOppBiggestTile ?? 0,
+  });
   const latestMovesRef = useRef<number>(moves);
   const latestEnabledRef = useRef<boolean>(enabled);
   const latestCompanionIdRef = useRef<CompanionId>(companionId);
@@ -275,6 +281,41 @@ export function useBoardCompanion({
     showReaction,
   ]);
 
+  useEffect(() => {
+    if (prevDuelOppRef.current.gameKey !== gameKey) {
+      prevDuelOppRef.current = {
+        gameKey,
+        peak: duelOppBiggestTile ?? 0,
+      };
+      return;
+    }
+    if (duelOppBiggestTile === undefined) return;
+    if (duelOppBiggestTile < 128) {
+      if (duelOppBiggestTile > prevDuelOppRef.current.peak) {
+        prevDuelOppRef.current.peak = duelOppBiggestTile;
+      }
+      return;
+    }
+    if (duelOppBiggestTile <= prevDuelOppRef.current.peak) return;
+    prevDuelOppRef.current.peak = duelOppBiggestTile;
+    if (!enabled || isGameOver) return;
+    cancelPendingEvaluation();
+    const ctxReply = buildContextReaction(companionId, {
+      kind: 'duel-milestone',
+      tileValue: duelOppBiggestTile,
+    });
+    showReaction(ctxReply.mood, ctxReply.message, moves, companionId, gameKey);
+  }, [
+    enabled,
+    duelOppBiggestTile,
+    isGameOver,
+    companionId,
+    gameKey,
+    moves,
+    cancelPendingEvaluation,
+    showReaction,
+  ]);
+
   const notifyMoveCommitted = useCallback(
     (ctx: MoveCommittedContext) => {
       const targetGameKey = latestGameKeyRef.current;
@@ -388,8 +429,8 @@ export function useBoardCompanion({
 
   const visibleReaction =
     enabled &&
-    moves > 0 &&
     scopedReaction &&
+    (moves > 0 || scopedReaction.reaction.moveNumber === 0) &&
     scopedReaction.companionId === companionId &&
     scopedReaction.gameKey === gameKey
       ? scopedReaction.reaction

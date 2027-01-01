@@ -4,6 +4,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import * as aiWorkerClient from './aiWorkerClient';
 import {
   COMPANIONS,
+  buildContextReaction,
   buildMilestoneReactionMessage,
   evaluateMoveForCompanion,
   getCompanionBodyType,
@@ -160,6 +161,7 @@ describe('Animal Companions & Move Feedback', () => {
       blitzSeconds = 0,
       isGameOver = false,
       duelScoreDelta = null,
+      duelOppBiggestTile,
       isDuelWon = false,
     }: {
       enabled: boolean;
@@ -171,6 +173,7 @@ describe('Animal Companions & Move Feedback', () => {
       blitzSeconds?: number;
       isGameOver?: boolean;
       duelScoreDelta?: number | null;
+      duelOppBiggestTile?: number;
       isDuelWon?: boolean;
     }) {
       const { reaction, notifyMoveCommitted } = useBoardCompanion({
@@ -183,6 +186,7 @@ describe('Animal Companions & Move Feedback', () => {
         blitzSeconds,
         isGameOver,
         duelScoreDelta,
+        duelOppBiggestTile,
         isDuelWon,
       });
       latestNotify = notifyMoveCommitted;
@@ -665,6 +669,141 @@ describe('Animal Companions & Move Feedback', () => {
         await Promise.resolve();
       });
       expect(latestMessage).toContain('Lead flipped');
+    });
+
+    it('reacts to Duel opponent milestone crossings (>= 128), cancels pending move evaluation, and resets across rounds', async () => {
+      const direct = buildContextReaction('barnaby', { kind: 'duel-milestone', tileValue: 512 });
+      expect(direct.mood).toBe('bad');
+      expect(direct.message).toContain('512');
+
+      let resolveEval!: (candidates: Array<{ dir: 'LEFT' | 'RIGHT'; score: number }>) => void;
+      let capturedSignal: AbortSignal | undefined;
+      vi.spyOn(aiWorkerClient, 'scoreCandidateMovesAsync').mockImplementation(
+        (_tiles, _size, _mode, _blocked, signal) => {
+          capturedSignal = signal;
+          return new Promise((resolve) => {
+            resolveEval = resolve;
+          });
+        }
+      );
+
+      // Start Duel Round 1 at move 1, then advance to move 6 so move-eval cooldown is satisfied
+      await act(async () => {
+        root!.render(
+          <CompanionHookHarness
+            enabled={true}
+            companionId="barnaby"
+            gameKey="duel::DUEL-M1:1:4:progressive"
+            moves={1}
+            tiles={[{ id: 'm1', value: 32, row: 0, col: 0 }]}
+            duelOppBiggestTile={64}
+          />
+        );
+      });
+      await act(async () => {
+        root!.render(
+          <CompanionHookHarness
+            enabled={true}
+            companionId="barnaby"
+            gameKey="duel::DUEL-M1:1:4:progressive"
+            moves={6}
+            tiles={[{ id: 'm1', value: 32, row: 0, col: 0 }]}
+            duelOppBiggestTile={64}
+          />
+        );
+      });
+      expect(latestMood).toBe('idle');
+
+      // Kick off an in-flight move evaluation
+      await act(async () => {
+        latestNotify?.({
+          beforeTiles: [{ id: 'm1', value: 32, row: 0, col: 0 }],
+          direction: 'LEFT',
+          gridSize: 4,
+          spawnMode: 'progressive',
+          blockedCells: [],
+          mergedCount: 0,
+          highestMergedTile: 0,
+          biggestTile: 32,
+          comboStreak: 0,
+          moveNumber: 6,
+          fromAutoPlay: false,
+          isGameOver: false,
+        });
+      });
+      expect(capturedSignal?.aborted).toBe(false);
+
+      // Opponent crosses 128 -> aborts pending eval and shows duel-milestone reaction
+      await act(async () => {
+        root!.render(
+          <CompanionHookHarness
+            enabled={true}
+            companionId="barnaby"
+            gameKey="duel::DUEL-M1:1:4:progressive"
+            moves={6}
+            tiles={[{ id: 'm1', value: 32, row: 0, col: 0 }]}
+            duelOppBiggestTile={128}
+          />
+        );
+      });
+      expect(capturedSignal?.aborted).toBe(true);
+      expect(latestMood).toBe('bad');
+      expect(latestMessage).toContain('128');
+
+      // Stale evaluation resolving afterwards must not clobber opponent milestone
+      await act(async () => {
+        resolveEval([
+          { dir: 'LEFT', score: 10 },
+          { dir: 'RIGHT', score: 90 },
+        ]);
+        await Promise.resolve();
+      });
+      expect(latestMessage).toContain('128');
+
+      // Opponent advancing to 256 triggers another milestone reaction
+      await act(async () => {
+        root!.render(
+          <CompanionHookHarness
+            enabled={true}
+            companionId="barnaby"
+            gameKey="duel::DUEL-M1:1:4:progressive"
+            moves={7}
+            tiles={[{ id: 'm1', value: 32, row: 0, col: 0 }]}
+            duelOppBiggestTile={256}
+          />
+        );
+      });
+      expect(latestMessage).toContain('256');
+
+      // Switching to Round 2 resets tracking so 128 triggers again in Round 2 (even at moves=0)
+      await act(async () => {
+        root!.render(
+          <CompanionHookHarness
+            enabled={true}
+            companionId="barnaby"
+            gameKey="duel::DUEL-M1-R2:2:4:progressive"
+            moves={0}
+            tiles={[{ id: 'm2', value: 2, row: 0, col: 0 }]}
+            duelOppBiggestTile={2}
+          />
+        );
+      });
+      expect(latestMood).toBe('idle');
+
+      await act(async () => {
+        root!.render(
+          <CompanionHookHarness
+            enabled={true}
+            companionId="barnaby"
+            gameKey="duel::DUEL-M1-R2:2:4:progressive"
+            moves={0}
+            tiles={[{ id: 'm2', value: 2, row: 0, col: 0 }]}
+            duelOppBiggestTile={128}
+          />
+        );
+      });
+      expect(latestMood).toBe('bad');
+      expect(latestMessage).toContain('128');
     });
   });
 });
